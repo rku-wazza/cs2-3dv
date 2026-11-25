@@ -40,7 +40,8 @@ The Linux AppImage is copied to the project root as `CS2-Demo-Viewer-x86_64.AppI
 - Left / right: seek 5 seconds; Shift + left / right: previous / next round
 - Comma / period: previous / next sampled frame
 - `-` / `=`: decrease / increase playback speed
-- F: cycle POV, follow, tactical and free camera; V: POV; C: free camera
+- F: toggle fullscreen; V: POV; C: free camera
+- Up / down arrows: spectate the next / previous (alive) player, wrapping around; with nobody followed, up picks the first
 - 1–9: follow the matching player slot
 - Click a player in the left or right roster to switch POV. During playback, POV follows the killer when the watched player dies.
 - `SKIP FREEZE` jumps to the first live-play tick. Arrow controls step sampled frames; play/pause use icon buttons.
