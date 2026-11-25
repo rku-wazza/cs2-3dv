@@ -32,7 +32,7 @@ window.addEventListener("unhandledrejection", e=>window.__warns.push("REJECTION 
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { VIEWMODEL_TRANSFORM as T, applyHandIK } from '/modules/app/viewmodel.ts'
+import { VIEWMODEL_TRANSFORM as T, applyHandIK, captureIKChainRest } from '/modules/app/viewmodel.ts'
 import * as T3 from 'three'
 window.__T3 = T3
 
@@ -73,6 +73,9 @@ loader.load('/models/'+modelFile+'?v='+Date.now(), gltf => {
   gltf.scene.traverse(o => { if (o.name === 'silencer') silencer = o })
   mixer = new THREE.AnimationMixer(gltf.scene)
   for (const clip of gltf.animations) actions[clip.name] = mixer.clipAction(clip)
+  // Capture the IK chain's authored pose before any mixer.update — the IK
+  // needs it to restore un-keyed chain bones (see applyHandIK).
+  captureIKChainRest(gltf.scene)
   // Transition durations from the game's animgraphs (m_flDurationSeconds):
   // Reload 0.2, Idle 0.2, Attack 0.2, Inspect 0.3, Deploy 0.0.
   const TRANSITION_IN = { reload: 0.2, reload_silent: 0.2, idle: 0.2, shoot: 0.2, shoot1: 0.2, shoot2: 0.2, shoot3: 0.2, inspect: 0.3, draw: 0 }
@@ -266,7 +269,7 @@ function loop() {
   mixer.update(dt)
   // Game layer: IK-solve the arms onto the weapon grips. Left IK follows
   // the game's WPN_DISABLE_LEFT_HAND_IK (off while reload plays).
-  if (window.__scene) applyHandIK(window.__scene, !(actions['reload']?.isRunning()))
+  if (window.__scene) applyHandIK(window.__scene, !(actions['reload']?.isRunning()), mixer)
   const pov = document.getElementById('pov').checked
   if (pov) {
     camera.position.set(0, 0, 0)

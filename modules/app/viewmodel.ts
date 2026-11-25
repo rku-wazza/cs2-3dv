@@ -41,6 +41,20 @@ function setWorldQuat(obj: THREE.Object3D, qWorld: THREE.Quaternion) {
   obj.quaternion.copy(pq.invert().multiply(qWorld))
 }
 
+// The IK writes into chain bones; the mixer only RESETS bones its running
+// clips key. For bones no clip keys, our own IK output persists into the
+// next frame's FK input — the solve then feeds back into itself and lands
+// on two alternating solutions: the visible hand shiver. Restore the
+// authored pose on un-keyed chain bones before every solve.
+const IK_CHAIN_BONES = ['arm_upper_R', 'arm_lower_R', 'hand_R', 'arm_upper_L', 'arm_lower_L', 'hand_L']
+const ikChainRest = new Map<string, THREE.Quaternion>()
+export function captureIKChainRest(root: THREE.Object3D) {
+  for (const n of IK_CHAIN_BONES) {
+    const b = root.getObjectByName(n)
+    if (b) ikChainRest.set(n, b.quaternion.clone())
+  }
+}
+
 /** Two-bone IK: rotate `upper` and `lower` so `eff` (the wrist) reaches
  *  `target` (world space). Elbow bend side follows the FK pose (pole = the
  *  FK elbow direction, matching the graph's blendMode 'Effector'). */
@@ -51,6 +65,13 @@ function solveTwoBoneIK(upper: THREE.Object3D, lower: THREE.Object3D, eff: THREE
   const upperLen = E0.distanceTo(S)
   const lowerLen = H0.distanceTo(E0)
   if (upperLen < 1e-6 || lowerLen < 1e-6) return
+  // Already at the grip: leave the FK pose alone. Forcing the last
+  // sub-centimetre step straightens the elbow to full extension (the idle
+  // grip target sits exactly at the arm's reach), where the elbow pole
+  // degenerates and the solve flickers between two solutions — the hand
+  // shiver. The IK only earns its keep when the gun has genuinely moved
+  // away from the arms (reload, draw).
+  if (H0.distanceTo(target) < 0.02 * (upperLen + lowerLen)) return
   const dirST = target.clone().sub(S)
   const D = THREE.MathUtils.clamp(dirST.length(), Math.abs(upperLen - lowerLen) + 1e-4, upperLen + lowerLen - 1e-4)
   dirST.normalize()
@@ -85,7 +106,18 @@ function solveTwoBoneIK(upper: THREE.Object3D, lower: THREE.Object3D, eff: THREE
 /** The game's RightHandIK/LeftHandIK layer, applied after the mixer pose.
  *  `leftIK` mirrors the graph's WPN_DISABLE_LEFT_HAND_IK event (the game
  *  frees the left hand from the grip while the clip handles the mag). */
-export function applyHandIK(root: THREE.Object3D, leftIK = true) {
+export function applyHandIK(root: THREE.Object3D, leftIK = true, mixer?: THREE.AnimationMixer) {
+  const animated = new Set<string>()
+  if (mixer) {
+    for (const a of (mixer as unknown as { _actions: { isRunning(): boolean; getClip(): { tracks: { name: string }[] } }[] })._actions) {
+      if (a?.isRunning()) for (const tr of a.getClip().tracks) animated.add(tr.name.split('.')[0])
+    }
+  }
+  for (const n of IK_CHAIN_BONES) {
+    const b = root.getObjectByName(n)
+    const q0 = ikChainRest.get(n)
+    if (b && q0 && mixer && !animated.has(n)) b.quaternion.copy(q0)
+  }
   const upR = root.getObjectByName('arm_upper_R')
   const loR = root.getObjectByName('arm_lower_R')
   const haR = root.getObjectByName('hand_R')
@@ -213,6 +245,9 @@ export class WeaponViewmodel {
       if (done && done !== 'idle') this.play('idle')
     })
     gltfScene.traverse(o => { if (o.name === (config.silencerBone ?? 'silencer')) this.silencer = o })
+    // Capture the IK chain's authored pose before any mixer.update (see
+    // applyHandIK).
+    captureIKChainRest(gltfScene)
     // Full FP rigs ship an idle clip (hands breathe); play it so the
     // viewmodel isn't a frozen pose between shots.
     this.actions['idle']?.reset().play()
@@ -282,7 +317,7 @@ export class WeaponViewmodel {
     // fires WPN_DISABLE_LEFT_HAND_IK when the mag ejects).
     const reloadName = this.config.anims?.reload ?? 'reload'
     const reloading = this.actions[reloadName]?.isRunning() ?? false
-    applyHandIK(this.root, !reloading)
+    applyHandIK(this.root, !reloading, this.mixer)
     this.lastT = t
   }
 
