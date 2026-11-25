@@ -99,6 +99,13 @@ inspect, dropped…):
     accessor and reskinning one layer overwrote the other (the
     "rubber-hose arms" bug). pack-viewmodel.mjs clones shared accessors
     per prim before reskinning (detachSharedAttributes).
+  * The clip scene holds the weapon skeleton as a SIBLING of the arms
+    rig with its own authored world transform (Source 2's arms
+    root_motion carries a built-in 120-degree orientation). The packer
+    re-parents the weapon root under the arms rig's 'wpn' grip node
+    CARRYING that transform (inv(wpn world) * weapon-root world).
+    Dropping it twists every gun barrel-up — the 25 Nov "90 degrees
+    facing up" bug.
   * Deformation is verified against Valve's own skin data: applying the
     raw clip + Valve's inverse-bind matrices to the raw arms mesh gives
     bit-equal results (median error 0.0).

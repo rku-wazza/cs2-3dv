@@ -407,3 +407,16 @@ Everything else in this file is polish or cosmetics by comparison.
   idle autoplay, silenced reload mapping).
 - Known gaps (deliberate): per-knife viewmodels need item-definition-
   index parser work; characters/third-person models not requested yet.
+
+25 NOVEMBER 2026 (LATE) — WEAPON ORIENTATION + HUD FIXES
+========================================================
+- Weapons rendered barrel-up (~120° twisted) in POV: the packer attached the
+  weapon skeleton under the arms rig's 'wpn' grip node with a BLANK local
+  transform, dropping the clip scene's authored weapon-root world transform
+  (Source 2 arms root_motion carries a built-in 120° orientation). The packer
+  now composes local-under-wpn = inv(wpn world) * weapon-root world; all 35
+  GLBs re-packed and verified in the harness (idle + reload correct).
+- Killfeed was invisible: its positioning rule was lost in the style.css
+  consolidation. Restored (upper right, under the radar row).
+- BOMB DEFUSED text was squeezed inside the scoreboard bar; it now drops in
+  as a green pill below the bar (smooth transform+opacity animation).
