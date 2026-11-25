@@ -282,29 +282,31 @@ async function graftMesh(meshDocPath, templateSkin, refNames, skinKind, opts = {
   for (const jn of srcNodeList) {
     for (const c of jn.listChildren()) parentNode.set(c, jn)
   }
-  const maxIdx = srcNodeList.length + 8
-  const remap = new Array(maxIdx).fill(-1)
-  for (let i = 0; i < srcNodeList.length; i++) {
-    const n = srcNodeList[i]
-    let mapped = templateByName.get(n.getName())
-    // Twist bones (e.g. arm_lower_L_TWIST1) often sit as siblings, not
-    // children, of the bone they twist — map them by their name prefix.
-    if (mapped == null && n.getName().includes('TWIST')) {
-      const base = n.getName().split('_TWIST')[0]
-      mapped = templateByName.get(base) ?? null
+  // Vertex JOINTS_0 values index the SOURCE SKIN's joint list (standard
+  // glTF: accessor value k = skin.joints[k]). Building the remap over the
+  // node list instead shifted every bone assignment by one entry — hands,
+  // fingers and twist regions followed neighbour bones and sheared into
+  // bent tubes, and the root_motion weights were dropped entirely.
+  const srcSkinJoints = srcSkin.listJoints()
+  const remap = srcSkinJoints.map(jn => {
+    let mapped = templateByName.get(jn.getName())
+    // Twist bones (e.g. arm_lower_L_TWIST1) sit as siblings of the bone
+    // they twist and the FP template has none — map by name prefix.
+    if (mapped == null && jn.getName().includes('TWIST')) {
+      mapped = templateByName.get(jn.getName().split('_TWIST')[0]) ?? null
     }
-    let node = n
+    let node = jn
     let guard = 0
-    // Unmapped node (twist/body/aim bones): transfer weight to the nearest
-    // mapped ancestor so the mesh still follows the animated skeleton.
+    // Unmapped joint (body/aim bones the FP rig doesn't carry): transfer
+    // the weight to the nearest mapped ancestor.
     while (mapped == null && guard++ < 20) {
       const p = parentNode.get(node)
       if (!p) break
       node = p
       mapped = templateByName.get(node.getName())
     }
-    remap[i] = mapped ?? -1
-  }
+    return mapped ?? -1
+  })
   const before = doc.getRoot().listNodes().length
   await mergeDocuments(doc, src)
   const mergedIn = doc.getRoot().listNodes().slice(before)
@@ -313,12 +315,12 @@ async function graftMesh(meshDocPath, templateSkin, refNames, skinKind, opts = {
   const world = new Map()
   {
     const roots = srcNodeList.filter(n => !parentNode.get(n))
-    const m = new THREE.Matrix4()
+    
     const walk = (node, parentM) => {
       const t = node.getTranslation()
       const r = node.getRotation()
       const sc = node.getScale()
-      m.compose(
+      const m = new THREE.Matrix4().compose(
         new THREE.Vector3(t[0], t[1], t[2]),
         new THREE.Quaternion(r[0], r[1], r[2], r[3]),
         new THREE.Vector3(sc[0], sc[1], sc[2]))

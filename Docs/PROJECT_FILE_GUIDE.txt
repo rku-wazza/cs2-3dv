@@ -4,7 +4,8 @@
 ║          Viewmodel chapter updated: 25 November 2026 (late)        ║
 ╚════════════════════════════════════════════════════════════════════╝
 Purpose: explain every file and folder in the project, what it controls,
-and HOW to change things — written for a non-coder, no knowledge assumed.
+and HOW to change things.
+
 Companions: CS2_Demo_Viewer_Project_Summary.txt (full history),
 CS2_Demo_Viewer_Project_Summary_Condensed.txt (current status),
 CHECKLIST.txt (demo data vs implemented, append-only).
