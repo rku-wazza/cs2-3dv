@@ -628,3 +628,25 @@ select:focus-visible{outline:1px solid #49d9b9;outline-offset:1px}
 .parse-track.indeterminate{position:relative;overflow:hidden}
 .parse-track.indeterminate>div{width:100%!important;opacity:.35;animation:parse-shimmer 1.4s ease-in-out infinite;transform-origin:left}
 @keyframes parse-shimmer{0%{transform:scaleX(.1)}55%{transform:scaleX(.7)}100%{transform:scaleX(1)}}
+
+/* ===== Restored base blocks (lost in the dead-CSS sweep; the layered
+   override rules above depend on these foundations). ===== */
+
+/* Roster card foundation: grid shell, dark card, team border, and the
+   health fill band that the side overrides repaint (left teal default,
+   right gold). --health-fill is set inline per card from its HP. */
+.roster-player{position:relative;display:grid;align-items:stretch;background:#0d1219f2;border:2px solid #39718d;border-radius:2px;overflow:hidden;cursor:pointer;min-width:0}
+.roster-player::before{content:'';position:absolute;top:0;left:0;bottom:0;width:var(--health-fill,0%);background:#69b9e7;opacity:.5;pointer-events:none}
+.roster-player.disconnected{cursor:default}
+.ct-roster{align-self:start}
+.t-roster{align-self:end}
+
+/* Parsing overlay: centered column, ring spinner, progress bar. */
+.parsing-state{display:flex;flex-direction:column;align-items:center;gap:10px}
+.parse-spinner{width:42px;height:42px;border-radius:50%;border:3px solid #23413a;border-top-color:#49d9b9;animation:parse-spin .9s linear infinite}
+@keyframes parse-spin{to{transform:rotate(360deg)}}
+.parsing-state h2{font-size:18px;letter-spacing:-.02em;margin:0}
+.parsing-state p{font-size:11px;color:#8794a1;margin:0}
+.parse-track{width:min(380px,60%);height:4px;border-radius:2px;background:#1c2634;overflow:hidden}
+.parse-track>div{height:100%;background:#49d9b9;border-radius:2px;transition:width .2s ease}
+.parsing-state span{font-size:11px;color:#52ddbc}

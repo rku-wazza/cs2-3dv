@@ -84,3 +84,27 @@
   (load-on-first-use) before 30+ models are registered, and knife
   variants share one demo label (all CKnife → 'Faca') so per-knife
   viewmodels need item-definition-index work in the parser first.
+
+25 NOVEMBER 2026 — CSS-SWEEP COLLATERAL REPAIRED (05:00 BUILD REGRESSION)
+=======================================================================
+- The 05:00 build shipped a broken UI: the dead-CSS sweep's FIRST pass
+  (broken detector) had removed foundation blocks that WERE alive —
+  .parsing-state/.parse-spinner (no loading screen), the .roster-player
+  base rule (grid shell, dark card, team border, health-fill ::before
+  band), and .ct-roster/.t-roster alignment — while their many layered
+  override rules survived, producing the half-styled rosters the user
+  screenshotted. Git could not restore them (style.css was committed only
+  after the sweep).
+- Fix: rebuilt the foundations by hand (roster card grid + team borders +
+  --health-fill band behind the big white HP number; parsing overlay with
+  the teal ring spinner, shimmer track, labels) and verified in the dev
+  harness with computed styles and screenshots — spinner animating, track
+  shimmering, roster card grid/colors matching the pre-sweep look. The
+  harness can now load a REAL replay: a valid 281 MB cache blob is served
+  to ?mocktauri=1 through a dev-only vite middleware (dev-fixtures/,
+  gitignored) instead of publicDir, so it never enters the bundle — the
+  first attempt briefly shipped it inside the AppImage (+13 MB, caught by
+  size check, rebuilt: 206.99 MiB).
+- The cancel-load "not clickable" during decode remains the known
+  main-thread decode block (~13 s, queued with the decode rework).
+- AppImage rebuilt 06:28; tsc clean.

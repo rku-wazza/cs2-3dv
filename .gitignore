@@ -10,3 +10,5 @@ ParsedOutput/
 # Editor/agent state
 .aider*
 .continue/
+assets/cache-test.bin
+dev-fixtures/
