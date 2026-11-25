@@ -56,6 +56,7 @@ if (!templateArmsSkin || !templateWeaponSkin) throw new Error('template skins no
 const weaponJointNames = templateWeaponSkin.listJoints().map(j => j.getName())
 const magBone = weaponJointNames.includes('magazine') ? 'magazine' : (weaponJointNames.includes('clip') ? 'clip' : null)
 const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0]
+let bodyMagVerts = 0
 
 // The clip rig keeps the weapon hierarchy as a scene-root SIBLING of the
 // arms rig, but the engine attaches the weapon to the arms rig's 'wpn'
@@ -379,6 +380,31 @@ async function graftMesh(meshDocPath, templateSkin, refNames, skinKind, opts = {
     scene.addChild(n)
     grafted++
   }
+  // Does the body doc already carry the magazine (clip/magazine-weighted
+  // verts)? The decompiler exports the mag TWICE — integrated in body_hd
+  // AND as a separate _mag doc with its own bind offset. Both follow the
+  // mag bone during reload and drift apart into TWO visible magazines.
+  // The game renders one: the body's own, riding the mag bone. Record the
+  // count so the caller can skip the redundant _mag grafts.
+  if (skinKind === 'weapon' && !opts.staticBone && magBone) {
+    const mi = templateNodes.findIndex(n => n.getName() === magBone)
+    if (mi >= 0) {
+      let magVerts = 0
+      for (const n of mergedIn) {
+        const mesh = n.getMesh()
+        if (!mesh || !n.getSkin()) continue
+        for (const prim of mesh.listPrimitives()) {
+          const si = prim.getAttribute('JOINTS_0')
+          const w = prim.getAttribute('WEIGHTS_0')
+          if (!si || !w) continue
+          for (let v = 0; v < si.getCount(); v++) {
+            if (si.getScalar(v * 4) === mi && w.getScalar(v * 4) > 0.5) magVerts++
+          }
+        }
+      }
+      bodyMagVerts = magVerts
+    }
+  }
   if (!grafted) throw new Error('no skinned mesh node grafted from ' + meshDocPath)
   // Drop the merged-in skin and its joint-node clones (not referenced any
   // more). KEEP the grafted mesh nodes (they carry the real geometry).
@@ -445,9 +471,17 @@ await graftMesh(armsPath, templateArmsSkin, armsRef, 'arms')
 let weaponWorld = null
 await graftMesh(path.join(modelDir, bodyGltf), templateWeaponSkin, weaponRef, 'weapon',
   { saveWorldMap: (m) => { weaponWorld = m } })
-if (magBone) for (const f of magGltfs) await graftMesh(path.join(modelDir, f), templateWeaponSkin, weaponRef, 'weapon',
-  { staticBone: magBone, worldMap: weaponWorld })
-else for (const f of magGltfs) await graftMesh(path.join(modelDir, f), templateWeaponSkin, weaponRef, 'weapon')
+if (magBone && bodyMagVerts >= 500) {
+  // The body doc already carries the mag (clip/magazine-skinned, rides the
+  // mag bone) — the separate _mag doc is a duplicate with a second bind
+  // offset that drifts apart from the body's mag during reloads.
+  console.log(`skip _mag graft (body already carries ${bodyMagVerts} mag verts)`)
+} else if (magBone) {
+  for (const f of magGltfs) await graftMesh(path.join(modelDir, f), templateWeaponSkin, weaponRef, 'weapon',
+    { staticBone: magBone, worldMap: weaponWorld })
+} else {
+  for (const f of magGltfs) await graftMesh(path.join(modelDir, f), templateWeaponSkin, weaponRef, 'weapon')
+}
 
 // ---- bring in every other clip's animations, re-targeted -------------------
 // The weapon model doc embedded weapon-only clips (shoot/reload/…) —
