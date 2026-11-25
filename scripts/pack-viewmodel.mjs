@@ -89,6 +89,13 @@ const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0]
     weaponRoot.setTranslation([pos.x, pos.y, pos.z])
     weaponRoot.setRotation([rot.x, rot.y, rot.z, rot.w])
     if (scl.x !== 1 || scl.y !== 1 || scl.z !== 1) weaponRoot.setScale([scl.x, scl.y, scl.z])
+    // The clip decompile relocates 'wpn' to [0.4318,0,0] (the real game
+    // weapon-mount offset) while composing the local against the weapon
+    // doc's arbitrary scene-root placement cancels it back out (-0.4318).
+    // The game attaches the weapon model AT the wpn bone: zero the local
+    // translation and let the wpn animation keys carry the position —
+    // verified: the user's eye-tuned gx=0.45 ≈ this 0.4318.
+    weaponRoot.setTranslation([0, 0, 0])
     wpn.addChild(weaponRoot)
   }
 }
