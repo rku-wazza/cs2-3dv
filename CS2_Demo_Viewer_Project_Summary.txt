@@ -60,3 +60,27 @@
   the git repo (only some files are committed) — the scare showed the
   value of committing everything; offered to the user.
 - Not built into an AppImage yet (user is still reporting problems).
+
+25 NOVEMBER 2026 — GITHUB BACKUP + APPIMAGE 05:00
+=================================================
+- The project is now on GitHub (user's first repo):
+  https://github.com/rku-wazza/cs2-3dv — a full snapshot (2054 files,
+  assets included; build artifacts and the 953 MB ParsedOutput test data
+  are .gitignored) plus a README controls correction. Credential helper
+  'store' is configured, so future pushes happen without the user's
+  involvement. Nothing was recoverable from git before this (the repo
+  was an empty init) — the CSS-scare lesson applied.
+- Dead-code sweep details and the ammo decode fix (see the 25 Nov sweep
+  section above) are part of this snapshot.
+- AppImage rebuilt 05:00 (206.99 MiB) with everything since 03:19: the
+  ammo m_iClip1 sign-decode, snappy reload tilt with overshoot, alive-only
+  Up/Down spectate cycling, WEAPON POV disabled without a demo, cache-load
+  cancel hook, deprecated-parser-API rename and the CSS sweep. The
+  regenerated wasm file changed and is committed.
+- WEAPON VIEWMODEL EXPANSION (all export guns/knives → GLB) was started
+  and HALTED by user decision: no conversions ran, registry/loader
+  unchanged. Note for later: the loader preloads every registered model
+  at startup (App.tsx viewmodels.preload()); that must become lazy
+  (load-on-first-use) before 30+ models are registered, and knife
+  variants share one demo label (all CKnife → 'Faca') so per-knife
+  viewmodels need item-definition-index work in the parser first.
