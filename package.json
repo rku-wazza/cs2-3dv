@@ -23,6 +23,10 @@
     "vite": "latest"
   },
   "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
     "@tauri-apps/cli": "^2.12.5",
     "@types/react": "latest",
     "@types/react-dom": "latest",

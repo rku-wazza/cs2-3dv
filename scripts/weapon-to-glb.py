@@ -35,7 +35,15 @@ def main() -> None:
     src, out = sys.argv[1], sys.argv[2]
     max_dim = int(sys.argv[3]) if len(sys.argv) > 3 else 1024
 
-    gltf_path = os.path.join(src, [f for f in os.listdir(src) if f.endswith(".gltf") and "_mag" not in f and "_physics" not in f][0])
+    # Match the WEAPON gltf only: ends with _mag.gltf / _physics.gltf are the
+    # magazine and physics proxies (mag7's own name contains _mag7 — filter on
+    # the SUFFIX, not a substring).
+    import re as _re
+    _cands=[f for f in os.listdir(src) if f.endswith(".gltf") and not _re.search(r"_(mag|physics)(\.gltf)?$", f)]
+    # Deterministic: the actual weapon model is the weapon_* gltf when present
+    # (elite also ships an eholster gltf in the same folder).
+    _cands.sort(key=lambda f: (not f.startswith("weapon_"), f))
+    gltf_path = os.path.join(src, _cands[0])
     gltf = json.load(open(gltf_path))
     base = os.path.dirname(gltf_path)
 

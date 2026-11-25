@@ -7,6 +7,7 @@
 // to WEAPON_VIEWMODELS below.
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import type { Round, ShotEvent } from './schema'
 
 // Meters (the models' native space) to CS units. The player capsule stands
@@ -52,8 +53,48 @@ export interface WeaponViewmodelConfig {
 }
 
 export const WEAPON_VIEWMODELS: Record<string, WeaponViewmodelConfig> = {
+  // Labels = the parser's display names (weapons.rs) — they must match
+  // demoAudio.ts exactly. Files are the compressed (meshopt+webp) GLBs in
+  // assets/models/ (~0.4-1.1 MB each; raw exports were ~8-12 MB).
   'USP-S': { label: 'USP-S', file: 'usp_silencer.glb', unsilencedRaw: 'weapon_usp' },
+  'AK-47': { label: 'AK-47', file: 'ak47.glb' },
+  'AUG': { label: 'AUG', file: 'aug.glb' },
+  'AWP': { label: 'AWP', file: 'awp.glb' },
+  'PP-Bizon': { label: 'PP-Bizon', file: 'bizon.glb' },
+  'CZ75-Auto': { label: 'CZ75-Auto', file: 'cz75a.glb' },
+  'Deagle': { label: 'Deagle', file: 'deagle.glb' },
+  'Dual Berettas': { label: 'Dual Berettas', file: 'elite.glb' },
+  'FAMAS': { label: 'FAMAS', file: 'famas.glb' },
+  'Five-SeveN': { label: 'Five-SeveN', file: 'fiveseven.glb' },
+  'G3SG1': { label: 'G3SG1', file: 'g3sg1.glb' },
+  'Galil AR': { label: 'Galil AR', file: 'galilar.glb' },
+  'Glock-18': { label: 'Glock-18', file: 'glock18.glb' },
+  'P2000': { label: 'P2000', file: 'hkp2000.glb' },
+  'M249': { label: 'M249', file: 'm249.glb' },
+  'M4A1-S': { label: 'M4A1-S', file: 'm4a1_silencer.glb', unsilencedRaw: 'weapon_m4a1' },
+  'M4A4': { label: 'M4A4', file: 'm4a4.glb' },
+  'MAC-10': { label: 'MAC-10', file: 'mac10.glb' },
+  'MAG-7': { label: 'MAG-7', file: 'mag7.glb' },
+  'MP5-SD': { label: 'MP5-SD', file: 'mp5sd.glb' },
+  'MP7': { label: 'MP7', file: 'mp7.glb' },
+  'MP9': { label: 'MP9', file: 'mp9.glb' },
+  'Negev': { label: 'Negev', file: 'negev.glb' },
+  'Nova': { label: 'Nova', file: 'nova.glb' },
+  'P250': { label: 'P250', file: 'p250.glb' },
+  'P90': { label: 'P90', file: 'p90.glb' },
+  'R8 Revolver': { label: 'R8 Revolver', file: 'revolver.glb' },
+  'Sawed-Off': { label: 'Sawed-Off', file: 'sawedoff.glb' },
+  'SCAR-20': { label: 'SCAR-20', file: 'scar20.glb' },
+  'SG 553': { label: 'SG 553', file: 'sg556.glb' },
+  'SSG 08': { label: 'SSG 08', file: 'ssg08.glb' },
+  'Tec-9': { label: 'Tec-9', file: 'tec9.glb' },
+  'UMP-45': { label: 'UMP-45', file: 'ump45.glb' },
+  'XM1014': { label: 'XM1014', file: 'xm1014.glb' },
+  'Zeus x27': { label: 'Zeus x27', file: 'taser.glb' },
 }
+// Knives deliberately absent: the parser reports every knife as 'Faca'
+// (no item-definition-index distinction yet), so per-knife viewmodels
+// need parser work first.
 
 type VmEvent = { t: number; kind: 'shot' | 'reload'; silenced?: boolean; raw?: string }
 
@@ -97,6 +138,9 @@ export class WeaponViewmodel {
   static async load(config: WeaponViewmodelConfig): Promise<WeaponViewmodel | null> {
     try {
       const loader = new GLTFLoader()
+      // Compressed viewmodels (meshopt + webp via gltf-transform) need the
+      // meshopt decoder registered on every load.
+      loader.setMeshoptDecoder(MeshoptDecoder)
       const gltf = await loader.loadAsync(`/models/${config.file}`)
       // The shipped shoot AND reload clips move the whole weapon rig
       // (weapon / weapon_offset bones) — authored for the game's own rig
@@ -226,10 +270,9 @@ export class ViewmodelManager {
   private camera: THREE.Camera | null = null
   private lastKey = ''
 
-  /** Kick off loading for every configured weapon (idempotent). */
-  preload(): Promise<unknown> {
-    return Promise.all(Object.values(WEAPON_VIEWMODELS).map(config => this.ensure(config)))
-  }
+  /* Loading is LAZY: ensure() runs from update() the first time a followed
+   player actually holds a weapon. With 30+ registered models, eager
+   preloading at startup would fetch hundreds of MB before the first frame. */
 
   private ensure(config: WeaponViewmodelConfig): Promise<WeaponViewmodel | null> {
     let p = this.loaded.get(config.label)

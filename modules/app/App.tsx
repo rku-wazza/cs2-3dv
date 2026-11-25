@@ -918,7 +918,7 @@ function App() {
     api.viewmodel = viewmodels
     scene.add(camera)
     viewmodels.attach(camera)
-    void viewmodels.preload().then(() => api.invalidate())
+    // Viewmodels load lazily on first use (30+ models must not preload).
     let pointerId=-1,startX=0,startY=0
     const onDown=(e:PointerEvent)=>{if(runtimeRef.current.cameraMode!=='pov'||e.button!==0)return;pointerId=e.pointerId;startX=e.clientX;startY=e.clientY;renderer.domElement.setPointerCapture(e.pointerId);e.preventDefault()}
     const onUp=(e:PointerEvent)=>{if(pointerId===e.pointerId){const clicked=Math.hypot(e.clientX-startX,e.clientY-startY)<6;pointerId=-1;if(renderer.domElement.hasPointerCapture(e.pointerId))renderer.domElement.releasePointerCapture(e.pointerId);if(clicked){const rect=renderer.domElement.getBoundingClientRect(),pointer=new THREE.Vector2((e.clientX-rect.left)/rect.width*2-1,-((e.clientY-rect.top)/rect.height)*2+1),picker=new THREE.Raycaster();picker.setFromCamera(pointer,camera);const hit=picker.intersectObjects([...api.playerMeshes.values()],true).find(item=>item.object.visible);if(hit){for(const[id,root]of api.playerMeshes){if(hit.object===root||root.children.includes(hit.object as THREE.Object3D)){setFollowId(id);setCameraMode('pov');break}}}}}}

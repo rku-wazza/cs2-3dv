@@ -1889,3 +1889,32 @@ Baseline measured on mir.dem (226 MB): full parse = ~97 s (dominated by the coll
   the complete sound-placement recipes (which file goes where and which
   demoAudio.ts table to register it in).
 - tsc clean. NOT built into an AppImage yet.
+
+25 NOVEMBER 2026 — ALL 34 WEAPON VIEWMODELS IN (COMPRESSED, LAZY)
+=================================================================
+- User lifted the viewmodel-expansion halt ("first priority: get all
+  the models in").
+- LAZY LOADING first: ViewmodelManager.preload() removed from the startup
+  path — models now load on first use (update() -> ensure()), the known
+  prerequisite for 30+ models.
+- COMPRESSION PIPELINE established: pnpm packages @gltf-transform (core/
+  extensions/functions/cli). Pipeline = weapon-to-glb.py (1024px cap)
+  then gltf-transform optimize --compress meshopt --texture-compress webp.
+  RESULT: ~8-12 MB raw -> 0.4-1.1 MB per weapon; ALL 34 guns total
+  21 MB (would have been ~270 MB). assets/models/ holds the optimized
+  GLBs; the app registers MeshoptDecoder on every GLTFLoader load.
+- weapon-to-glb.py fixes: mag7 failed because its model file is
+  weapon_shot_mag7.gltf (the old "_mag not in name" substring filter
+  excluded it — now a suffix match); elite packed the tiny eholster gltf
+  (candidates now sort weapon_* first, deterministic).
+- Registered ALL 34 guns in WEAPON_VIEWMODELS with the parser's exact
+  display labels; M4A1-S carries unsilencedRaw 'weapon_m4a1' (silencer
+  toggle like the USP-S). Knives deliberately absent: the parser reports
+  every knife as 'Faca' — per-knife viewmodels need parser work first.
+- Verified: the compressed ak47.glb loads and animates in the dev tuner
+  (vmtest.html now takes ?model=<file> and registers the meshopt
+  decoder).
+- Next: arms integration (shared/arms/weapon_arms.gltf + glove
+  textures), then the full first-person clip set (draw/idle/inspect)
+  and re-anchoring the sound sequences to clip keyframes.
+- tsc clean. NOT built into an AppImage yet.
