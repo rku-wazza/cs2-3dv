@@ -68,8 +68,7 @@ ADD A WEAPON VIEWMODEL YOURSELF (recipe, no coding knowledge needed)
   — sliders adjust position/rotation/scale live; copy the numbers into
   VIEWMODEL_TRANSFORM in modules/app/viewmodel.ts. Buttons fire the
   animations; 'h' toggles the silencer. Nothing there ships in the app.
-assets/maps/ (mesh .bin.gz
-                                                     + _radar.png)
+assets/maps/ (mesh .bin.gz + _radar.png)
 Add/replace HUD icons ................................ assets/icons/cs2/ (SVG)
 
 

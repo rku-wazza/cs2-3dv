@@ -12,3 +12,4 @@ ParsedOutput/
 .continue/
 assets/cache-test.bin
 dev-fixtures/
+*.kate-swp
