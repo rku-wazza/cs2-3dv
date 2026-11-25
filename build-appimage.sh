@@ -9,6 +9,11 @@ echo "==> [1/4] Checking dependencies"
 pnpm install
 
 echo "==> [2/4] Compiling the app (frontend + Rust)"
+# Tauri embeds the whole frontend (assets included) INTO the Rust binary at
+# compile time. Force cargo to recompile so a build can never wrap stale
+# embedded assets (the 25 Nov incident: a "successful" build shipped the
+# previous binary because cargo considered itself up to date).
+touch src-tauri/src/main.rs
 # Tauri's own bundling step fails on this machine, so we tolerate its failure:
 # it still compiles everything and prepares the AppDir that we bundle ourselves.
 pnpm exec tauri build --bundles appimage || true
@@ -16,10 +21,24 @@ pnpm exec tauri build --bundles appimage || true
 BUNDLE_DIR="src-tauri/target/release/bundle/appimage"
 APPDIR="$PWD/$BUNDLE_DIR/CS2 Demo Viewer.AppDir"
 BINARY="$APPDIR/usr/bin/cs2_demo_viewer"
+RELEASE_BIN="$PWD/src-tauri/target/release/cs2_demo_viewer"
 LINUXDEPLOY=$(ls "$HOME"/.cache/tauri/linuxdeploy-*-x86_64.AppImage 2>/dev/null | head -n 1 || true)
 
-if [ ! -x "$BINARY" ]; then
+if [ ! -x "$RELEASE_BIN" ]; then
     echo "ERROR: the app binary was not built. Look for compiler errors above." >&2
+    exit 1
+fi
+# Deploy the FRESH binary into the AppDir ourselves — never trust that the
+# tolerated tauri-bundle failure left the AppDir current.
+mkdir -p "$APPDIR/usr/bin"
+cp -f "$RELEASE_BIN" "$BINARY"
+# Freshness gate: the binary must embed the CURRENT frontend. If the binary
+# is older than the last frontend build, abort loudly instead of shipping a
+# stale app.
+FRONTEND="$PWD/build/web/index.html"
+if [ -f "$FRONTEND" ] && [ "$RELEASE_BIN" -ot "$FRONTEND" ]; then
+    echo "ERROR: the compiled binary is OLDER than the frontend in build/web." >&2
+    echo "       It would embed stale weapon models/assets. Re-run this script." >&2
     exit 1
 fi
 if [ -z "$LINUXDEPLOY" ]; then
