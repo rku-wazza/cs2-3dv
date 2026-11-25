@@ -63,7 +63,7 @@ let gltfSceneRef = null
 // compressed GLBs (meshopt) need the decoder registered.
 const modelFile=new URLSearchParams(location.search).get('model')||'usp_silencer.glb'
 const loader=new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder)
-loader.load('/models/'+modelFile, gltf => {
+loader.load('/models/'+modelFile+'?v='+Date.now(), gltf => {
   gltfSceneRef = gltf.scene
   vmRoot = new THREE.Group()
   vmRoot.add(gltf.scene)
