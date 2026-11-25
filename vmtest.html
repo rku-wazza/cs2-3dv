@@ -141,8 +141,9 @@ function buildGunTuners() {
   host.innerHTML = ''
   if (!gunNode) { document.getElementById('gunout').textContent = 'no gun node'; return }
   gunBase = { p: gunNode.position.toArray(), q: gunNode.quaternion.clone(), s: gunNode.scale.x }
+  for (const k of Object.keys(gunState)) gunState[k] = GUN_DEFAULTS[k]
   const rows = [
-    ['gx', 'GX', -4, 4, 0.05], ['gy', 'GY', -4, 4, 0.05], ['gz', 'GZ', -4, 4, 0.05],
+    ['gx', 'GX', -2, 2, 0.05], ['gy', 'GY', -2, 2, 0.05], ['gz', 'GZ', -2, 2, 0.05],
     ['gs', 'GSCALE', 0.2, 3, 0.01], ['grx', 'GROTX', -3.15, 3.15, 0.01], ['gry', 'GROTY', -3.15, 3.15, 0.01], ['grz', 'GROTZ', -3.15, 3.15, 0.01],
   ]
   for (const [key, label, min, max, step] of rows) {
@@ -167,11 +168,6 @@ function buildGunTuners() {
   const reset = document.createElement('button'); reset.textContent = 'RESET GUN'; reset.style.marginLeft = '8px'
   reset.onclick = () => {
     Object.assign(gunState, GUN_DEFAULTS)
-    for (const w of host.querySelectorAll('span')) {
-      const inputs = w.querySelectorAll('input')
-      if (inputs.length === 2) { inputs[0].value = gunState[Object.keys(gunState)[[...host.querySelectorAll('span')].indexOf(w)]] ; inputs[1].value = inputs[0].value }
-    }
-    // simplest: rebuild the tuner rows with default values
     buildGunTuners()
     applyGun(); showGun()
   }
