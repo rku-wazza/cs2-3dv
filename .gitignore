@@ -13,3 +13,4 @@ ParsedOutput/
 assets/cache-test.bin
 dev-fixtures/
 *.kate-swp
+arms_test/
