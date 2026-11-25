@@ -60,11 +60,37 @@ const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0]
 // The clip rig keeps the weapon hierarchy as a scene-root SIBLING of the
 // arms rig, but the engine attaches the weapon to the arms rig's 'wpn'
 // attach node at runtime (that is where the hands grip it). Re-parent the
-// weapon root under 'wpn' so the gun lands exactly where the hands hold it.
+// weapon root under 'wpn' CARRYING ITS AUTHORED WORLD TRANSFORM: local
+// under wpn = inv(wpn world) * weapon-root world. Skipping the composition
+// drops the arms root_motion's built-in orientation (Source 2 convention)
+// and the gun renders twisted ~120° inside the rig (barrel up).
 {
   const wpn = doc.getRoot().listNodes().find(n => n.getName() === 'wpn')
   const weaponRoot = scene.listChildren().find(n => n.getName() !== 'viewmodel' && !/empty/.test(n.getName()))
-  if (wpn && weaponRoot) wpn.addChild(weaponRoot)
+  if (wpn && weaponRoot) {
+    const worldOf = (node) => {
+      const chain = []
+      for (let n = node; n; n = n.listParents().find(p => p.propertyType === 'Node')) chain.unshift(n)
+      const m = new THREE.Matrix4()
+      for (const n of chain) {
+        const t = n.getTranslation() ?? [0, 0, 0]
+        const r = n.getRotation() ?? [0, 0, 0, 1]
+        const s = n.getScale() ?? [1, 1, 1]
+        m.multiply(new THREE.Matrix4().compose(
+          new THREE.Vector3(...t),
+          new THREE.Quaternion(...r),
+          new THREE.Vector3(...s)))
+      }
+      return m
+    }
+    const local = worldOf(wpn).invert().multiply(worldOf(weaponRoot))
+    const pos = new THREE.Vector3(); const rot = new THREE.Quaternion(); const scl = new THREE.Vector3()
+    local.decompose(pos, rot, scl)
+    weaponRoot.setTranslation([pos.x, pos.y, pos.z])
+    weaponRoot.setRotation([rot.x, rot.y, rot.z, rot.w])
+    if (scl.x !== 1 || scl.y !== 1 || scl.z !== 1) weaponRoot.setScale([scl.x, scl.y, scl.z])
+    wpn.addChild(weaponRoot)
+  }
 }
 // Skins we create during grafting must survive the merged-in cleanup below.
 const keepSkins = new Set([templateArmsSkin, templateWeaponSkin])
