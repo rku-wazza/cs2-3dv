@@ -175,6 +175,8 @@ select:focus-visible{outline:1px solid #49d9b9;outline-offset:1px}
 .fps-menu-panel>button:disabled{opacity:.45;cursor:not-allowed}
 
 /* Keep the killfeed in the upper right while giving both rosters a clear row below it. */
+.killfeed{position:absolute;z-index:8;top:clamp(10px,1cqh,14px);right:14px;display:flex;flex-direction:column;align-items:flex-end;gap:4px;padding:4px 6px;border-radius:4px;background:rgba(7,12,18,.65);pointer-events:none}
+.killfeed:empty{display:none}
 .mini-radar{top:clamp(10px,1cqh,14px);bottom:auto;width:clamp(160px,16cqw,210px)}
 .broadcast-rosters{top:clamp(260px,40cqh,320px);bottom:auto;align-items:flex-start;gap:clamp(4px,.5cqh,6px)}
 .roster-side{width:clamp(172px,17cqw,230px);max-width:24%;gap:clamp(3px,.5cqh,5px)}
@@ -577,11 +579,11 @@ select:focus-visible{outline:1px solid #49d9b9;outline-offset:1px}
 .error-banner .error-log-copy{flex:0 0 auto;padding:6px 9px;border:1px solid #8b514b;background:#351e1d;color:#ffe1dc;font:700 9px 'Segoe UI',Arial,sans-serif;cursor:pointer;}
 .error-banner .error-log-copy:hover{background:#472522;border-color:#ba6a5e;}
 
-/* The defused label grows from the bomb bar's lower edge as a connected cell. */
+/* The defused confirmation drops in as a pill below the scoreboard bar. */
 .round-clock{position:relative}
-.bomb-status.defused{grid-template-rows:4px 18px}
-.bomb-defused-label{height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#163c2b;color:#d8ffe7;font:700 8px/1 'Segoe UI',Arial,sans-serif;letter-spacing:.06em;opacity:0;transition:height 280ms cubic-bezier(.2,.75,.25,1),opacity 180ms ease}
-.bomb-status.defused .bomb-defused-label{height:18px;opacity:1}
+
+.bomb-defused-label{position:absolute;z-index:3;top:100%;left:50%;transform:translate(-50%,-12px);margin-top:6px;padding:5px 12px;border:1px solid #2a6548;border-radius:3px;background:#163c2b;color:#d8ffe7;font:700 9px/1 'Segoe UI',Arial,sans-serif;letter-spacing:.06em;white-space:nowrap;opacity:0;pointer-events:none;transition:transform 320ms cubic-bezier(.2,.75,.25,1),opacity 220ms ease}
+.bomb-status.defused .bomb-defused-label{transform:translate(-50%,0);opacity:1}
 
 /* Killfeed rows keep their identity so newly inserted kills can push older rows down. */
 .killfeed>div{will-change:transform,opacity}
@@ -598,11 +600,10 @@ select:focus-visible{outline:1px solid #49d9b9;outline-offset:1px}
 .utility-panel>.throw-list{flex:1;min-height:0;}
 .utility-panel>.selected-summary{flex:0 0 auto;}
 
-/* The defuse confirmation grows as a second cell beneath the clock's progress bar. */
+/* The defuse confirmation drops in as a pill below the scoreboard bar. */
 .round-clock{z-index:2;overflow:visible;}
 .cs-hud{overflow:visible;}
-.bomb-status.defused{grid-template-rows:4px 18px;}
-.bomb-defused-label{border-top:1px solid #2a6548;}
+
 
 /* Blind time is shown as a temporary white wash over the roster card. */
 .roster-player.flash-blinded::after{opacity:var(--flash-opacity,0);}
