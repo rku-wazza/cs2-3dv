@@ -64,11 +64,44 @@ const grenadeSounds: Record<string, { throw: string; detonate: string[] }> = {
   fire: { throw:'molotov/grenade_throw.wav', detonate:['molotov/molotov_detonate_1.wav','molotov/molotov_detonate_2.wav','molotov/molotov_detonate_3.wav'] },
 }
 
-export type DemoSoundCue = { t: number; sounds: string[]; position?: Point3; steamId?: string; kind: CueKind; local?: boolean | number; distant?: { sounds: string[]; gain: number } }
+export type DemoSoundCue = { t: number; sounds: string[]; position?: Point3; steamId?: string; kind: CueKind; local?: boolean | number; distant?: { sounds: string[]; gain: number }; gain?: number; pitch?: number; curve?: DistanceCurve }
+/** Ground-truth playback overrides, transcribed from CS2's decompiled
+ *  soundevent definitions (Vauff/cs2_dumps). gain multiplies the kind's base
+ *  volume, pitch is the exact playback rate (beats the random shot-rate
+ *  jitter), curve selects the soundevent's distance_volume_mapping_curve. */
+export type DistanceCurve = 'linear1300' | 'c4plant' | 'c4arm' | 'c4disarm' | 'flat'
+export type DemoSoundCueGroundTruth = { gain?: number; pitch?: number; curve?: DistanceCurve }
 
 /** Cue categories decide the base volume (the game mixes handling sounds quieter
  * than gunfire) and clip choice. */
 export type CueKind = 'shot' | 'grenade' | 'footstep' | 'jump' | 'land' | 'equip' | 'reload' | 'pickup' | 'bomb'
+
+/** distance_volume_mapping_curve copies, straight from the decompiled C4
+ *  soundevents: [distance, gainScale] points, linear between, hold beyond
+ *  the last point (the engine clamps the same way). */
+const DISTANCE_CURVES: Record<DistanceCurve, [number, number][]> = {
+  // C4.PlantSound/_10sec + B variants: linear from full at 0 to silence at 1300u.
+  linear1300: [[0, 1], [1300, 0]],
+  // c4.plant: flat to ~105u, 0.397 at 1089u, gone at 4100u.
+  c4plant: [[0, 1], [105, 1], [1089, 0.397], [4100, 0]],
+  // c4.initiate (arm click): flat to ~104u, gone at 1102u.
+  c4arm: [[0, 1], [104, 1], [1102, 0]],
+  // c4.disarmstart/finish: flat to 200u, 0.463 at 657u, gone at 2000u.
+  c4disarm: [[0, 1], [200, 1], [657, 0.463], [2000, 0]],
+  // c4.explode: full volume everywhere (the blast is map-wide).
+  flat: [[0, 1], [1100, 1]],
+}
+function sampleDistanceCurve(curve: DistanceCurve, distance: number): number {
+  const pts = DISTANCE_CURVES[curve]
+  if (distance <= pts[0][0]) return pts[0][1]
+  for (let i = 1; i < pts.length; i++) {
+    if (distance <= pts[i][0]) {
+      const [d0, v0] = pts[i - 1], [d1, v1] = pts[i]
+      return v0 + (v1 - v0) * ((distance - d0) / (d1 - d0))
+    }
+  }
+  return pts[pts.length - 1][1]
+}
 
 const FOOTSTEP_CLIPS = Array.from({ length: 17 }, (_, i) => `../player/footsteps/concrete_ct_${String(i + 1).padStart(2, '0')}.wav`)
 const SWITCH_CLIPS = ['auto_semiauto_switch_01.wav', 'auto_semiauto_switch_02.wav', 'auto_semiauto_switch_03.wav']
@@ -723,7 +756,7 @@ export class DemoAudio {
     // land/jump placeholders at 1.9/1.1 were audible while 1.5 footsteps were
     // not, so the threshold sits between: footsteps now lead at 2.4).
     const base: Record<CueKind, number> = { shot: 0.95, grenade: 0.95, footstep: 2.4, jump: 1.0, land: 2.0, equip: 0.5, reload: 0.55, pickup: 0.5, bomb: 0.95 }
-    let volume = (base[cue.kind] ?? 0.95)
+    let volume = (base[cue.kind] ?? 0.95) * (cue.gain ?? 1)
     let closeGain = volume
     let distantGain = 0
     // Per-weapon mix calibration: the exported Glock clips are already
@@ -737,21 +770,31 @@ export class DemoAudio {
       // (the followed player's own footsteps, quieter like in the game).
       volume = typeof cue.local === 'number' ? cue.local : Math.max(volume, 0.8)
     } else if (cue.position && listener) {
-      const spec = AUDIBILITY[cue.kind] ?? AUDIBILITY.shot
       const dx = cue.position.x - listener.x, dy = cue.position.y - listener.y
       const distance = Math.hypot(dx, dy)
-      if (distance > spec.max) {
-        if (stepLike) audioLog(`step SKIP (${cue.kind}): ${Math.round(distance)}u beyond max ${spec.max}`)
-        return
+      if (cue.curve) {
+        // Ground-truth distance curve from the soundevent definition.
+        const v = sampleDistanceCurve(cue.curve, distance)
+        if (v <= 0.0005) {
+          if (stepLike) audioLog(`step SKIP (${cue.kind}): ${Math.round(distance)}u silent on curve ${cue.curve}`)
+          return
+        }
+        volume *= v
+      } else {
+        const spec = AUDIBILITY[cue.kind] ?? AUDIBILITY.shot
+        if (distance > spec.max) {
+          if (stepLike) audioLog(`step SKIP (${cue.kind}): ${Math.round(distance)}u beyond max ${spec.max}`)
+          return
+        }
+        volume /= 1 + distance / spec.ref
+        // Fade the last quarter of the range so sounds do not pop at the cutoff.
+        const fade = spec.max === Infinity ? 1 : Math.min(1, Math.max(0, (spec.max - distance) / (0.25 * spec.max)))
+        if (fade <= 0) {
+          if (stepLike) audioLog(`step SKIP (${cue.kind}): ${Math.round(distance)}u in fade tail`)
+          return
+        }
+        volume *= fade
       }
-      volume /= 1 + distance / spec.ref
-      // Fade the last quarter of the range so sounds do not pop at the cutoff.
-      const fade = spec.max === Infinity ? 1 : Math.min(1, Math.max(0, (spec.max - distance) / (0.25 * spec.max)))
-      if (fade <= 0) {
-        if (stepLike) audioLog(`step SKIP (${cue.kind}): ${Math.round(distance)}u in fade tail`)
-        return
-      }
-      volume *= fade
       // Distant-layer crossfade: below ~1000 units the close shot dominates,
       // above ~1800 units only the distant echo layer remains (the game fades
       // the mechanical close layer out and the echo layer in over that band).
@@ -817,7 +860,9 @@ export class DemoAudio {
     const pan = this.context.createStereoPanner()
     pan.pan.value = panValue
     pan.connect(this.master ?? this.context.destination)
-    const rate = 0.95 + Math.random() * 0.1
+    // Exact pitch when the cue carries one (ground-truth soundevents); the
+    // random jitter is only for natural variation on shots.
+    const rate = cue.pitch ?? 0.95 + Math.random() * 0.1
     const when = this.context.currentTime
     let pending = 0
     const startVoice = (buffer: AudioBuffer, gainValue: number, envelope?: { hold: number; end: number }, debugVoice?: string) => {
@@ -905,31 +950,39 @@ const C4_BEEP_FAST = ['c4/c4_beep2_10sec.wav', 'c4/c4_beep3_10sec.wav']
  *  click as the timer starts. Played at the plant site. */
 export function c4PlantCue(t: number, position: Point3): DemoSoundCue[] {
   return [
-    { t, sounds: ['c4/c4_plant.wav'], position, kind: 'bomb' },
-    { t: t + 0.4, sounds: ['c4/c4_initiate.wav'], position, kind: 'bomb' },
+    // c4.plant: volume 0.6, flat to ~105u, fading to 0.397 by 1089u, 0 at 4100u.
+    { t, sounds: ['c4/c4_plant.wav'], position, kind: 'bomb', gain: 0.6, pitch: 1, curve: 'c4plant' },
+    // c4.initiate: volume 0.8, audible to ~1100u.
+    { t: t + 0.4, sounds: ['c4/c4_initiate.wav'], position, kind: 'bomb', gain: 0.8, pitch: 1, curve: 'c4arm' },
   ]
 }
 
-/** One C4 beep. `urgent` = the last 10 seconds: the game switches to its
- *  faster, higher _10sec takes. Beeps are audible map-wide, like gunfire. */
-export function c4BeepCue(t: number, position: Point3, urgent: boolean): DemoSoundCue {
-  return { t, sounds: urgent ? C4_BEEP_FAST : C4_BEEP_SOUNDS, position, kind: 'bomb' }
+/** One C4 beep, transcribed from the decompiled soundevents: the game
+ *  alternates C4.PlantSound (c4_beep2, vol 0.9, pitch 1.0) and
+ *  C4.PlantSoundB (c4_beep3, vol 0.5, pitch 0.9); for the final 10 seconds
+ *  it switches to the _10sec takes (vol 0.9 / 0.6). All beeps share the
+ *  distance curve: linear from full at 0 to silence at 1300u — beeps are
+ *  NOT map-wide. */
+export function c4BeepCue(t: number, position: Point3, urgent: boolean, alt: boolean): DemoSoundCue {
+  return alt
+    ? { t, sounds: [urgent ? 'c4/c4_beep3_10sec.wav' : 'c4/c4_beep3.wav'], position, kind: 'bomb', gain: urgent ? 0.6 : 0.5, pitch: 0.9, curve: 'linear1300' }
+    : { t, sounds: [urgent ? 'c4/c4_beep2_10sec.wav' : 'c4/c4_beep2.wav'], position, kind: 'bomb', gain: 0.9, pitch: 1, curve: 'linear1300' }
 }
 
 /** Defuse: wire-cutting foley while the player holds the button; the finish
- *  clip when the defuse completes (bomb_defused). */
+ *  clip when the defuse completes (bomb_defused). Both: vol 0.7, flat to
+ *  200u, 0.463 at 657u, gone at 2000u. */
 export function c4DefuseCue(t: number, position: Point3, finished: boolean): DemoSoundCue {
-  return { t, sounds: finished ? ['c4/c4_disarmfinish.wav'] : ['c4/c4_disarmstart.wav'], position, kind: 'bomb' }
+  return { t, sounds: finished ? ['c4/c4_disarmfinish.wav'] : ['c4/c4_disarmstart.wav'], position, kind: 'bomb', gain: 0.7, pitch: 1, curve: 'c4disarm' }
 }
 
-/** Detonation: the blast is map-wide (loudest cue in the game), layered
- *  with the low-frequency thump at the same instant and a debris tail —
- *  mirroring the game's boom = blast + thump + debris stack. */
+/** Detonation: c4.explode is volume 0.5, full volume at ANY distance
+ *  (map-wide), layered with the low thump and a debris tail. */
 export function c4ExplosionCue(t: number, position?: Point3): DemoSoundCue[] {
   return [
-    { t, sounds: ['c4/c4_explode1.wav'], position, kind: 'bomb' },
-    { t, sounds: ['c4/c4_thump_01.mp3'], position, kind: 'bomb' },
-    { t: t + 0.25, sounds: ['c4/c4_exp_deb1.wav'], position, kind: 'bomb' },
+    { t, sounds: ['c4/c4_explode1.wav'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat' },
+    { t, sounds: ['c4/c4_thump_01.mp3'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat' },
+    { t: t + 0.25, sounds: ['c4/c4_exp_deb1.wav'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat' },
   ]
 }
 
@@ -946,7 +999,7 @@ export function c4BeepSchedule(plantT: number, detonationT: number, position: Po
   while (t < detonationT - 0.05) {
     const remaining = detonationT - t
     const urgent = remaining <= 10
-    cues.push(c4BeepCue(t, position, urgent))
+    cues.push(c4BeepCue(t, position, urgent, (cues.length % 2) === 1))
     // Calm phase: 1.0 s apart. Final 10 s: accelerate smoothly to ~0.18 s.
     const interval = urgent ? Math.max(0.18, 0.18 + 0.82 * (remaining / 10) ** 1.4) : 1.0
     t += interval
