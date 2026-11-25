@@ -71,6 +71,16 @@ const loader = new GLTFLoader()
 loader.setMeshoptDecoder(MeshoptDecoder)
 loader.load('/models/' + modelFile, gltf => {
   modelRoot = gltf.scene
+  // ?tint=glove|arm — color-code a primitive's material for debugging
+  if (params.get('tint')) {
+    const which = params.get('tint')
+    modelRoot.traverse(o => {
+      if (!o.isMesh || !o.material) return
+      const hit = o => (o.material.name||'').toLowerCase().includes(which)
+        || (o.name||'').toLowerCase().includes(which)
+      if (hit(o)) o.material = new THREE.MeshStandardMaterial({ color: 0xff2020, roughness: .9 })
+    })
+  }
   scene.add(modelRoot)
   mixer = new THREE.AnimationMixer(modelRoot)
   for (const clip of gltf.animations) actions[clip.name.split('/').pop()] = mixer.clipAction(clip)
@@ -96,6 +106,18 @@ loader.load('/models/' + modelFile, gltf => {
     return 'playing ' + k
   }
   document.getElementById('status').textContent = key + ' @ ' + timeParam + 's — ' + Object.keys(actions).length + ' clips'
+  // ?save=1&name=foo — POST the current frame back to the dev server
+  if (new URLSearchParams(location.search).get('save')) {
+    const name = new URLSearchParams(location.search).get('name') || 'shot.png'
+    setTimeout(() => {
+      const url = document.getElementById('shot').toDataURL('image/png')
+      fetch('/__save-shot?name=' + name, { method: 'POST', body: url })
+    }, 1200)
+    setTimeout(() => {
+      const url = document.getElementById('shot').toDataURL('image/png')
+      fetch('/__save-shot?name=' + name, { method: 'POST', body: url })
+    }, 1800)
+  }
 }, undefined, e => { document.getElementById('status').textContent = 'load error: ' + e.message })
 
 function render() {

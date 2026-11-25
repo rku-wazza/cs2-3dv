@@ -62,6 +62,33 @@ const keepSkins = new Set([templateArmsSkin, templateWeaponSkin])
  *  Returns the set of vertex indices with NO mapped joint weight — these
  *  belong to body pieces the first-person rig doesn't carry (holster,
  *  legs…). The game's compiler deletes them; we cut their triangles. */
+/** mergeDocuments fingerprints accessors by content; two prims of one mesh
+ *  can end up sharing one JOINTS_0 accessor even though the source prims
+ *  used different joints (bare_arm vs glove). Reskinning one prim then
+ *  overwrites the other's values — so clone any accessor shared across
+ *  prims before touching it. */
+function detachSharedAttributes(mesh) {
+  const prims = mesh.listPrimitives()
+  const owners = new Map()
+  for (const prim of prims) {
+    for (const sem of prim.listSemantics()) {
+      const acc = prim.getAttribute(sem)
+      if (!acc) continue
+      if (owners.has(acc)) {
+        const copy = doc.createAccessor(acc.getName() + '_clone')
+          .setType(acc.getType()).setArray(acc.getArray().slice())
+        prim.setAttribute(sem, copy)
+      } else owners.set(acc, prim)
+    }
+    const idx = prim.getIndices()
+    if (idx && owners.has(idx)) {
+      const copy = doc.createAccessor(idx.getName() + '_clone')
+        .setType(idx.getType()).setArray(idx.getArray().slice())
+      prim.setIndices(copy)
+    } else if (idx) owners.set(idx, prim)
+  }
+}
+
 function reskin(prim, remap, tplCount) {
   const joints = prim.getAttribute('JOINTS_0')
   const weights = prim.getAttribute('WEIGHTS_0')
@@ -89,7 +116,14 @@ function reskin(prim, remap, tplCount) {
     const mappedTotal = pairs.reduce((s, p) => s + p[0], 0)
     const rawTotal = wv.reduce((s, w) => s + (w || 0), 0)
     let sum = mappedTotal
-    if (!sum || mappedTotal < 0.35 * rawTotal) { orphaned.add(v); continue }
+    if (!sum || mappedTotal < 0.35 * rawTotal) {
+      // Orphaned: its triangles get dropped; zero the skin data so no
+      // out-of-range joint index survives in the buffer.
+      orphaned.add(v)
+      joints.setElement(v, [0, 0, 0, 0])
+      weights.setElement(v, [0, 0, 0, 0])
+      continue
+    }
     const newJ = [0, 0, 0, 0], newW = [0, 0, 0, 0]
     pairs.forEach(([w, i], k) => { newJ[k] = i; newW[k] = w / sum })
     joints.setElement(v, newJ)
@@ -260,6 +294,14 @@ async function graftMesh(meshDocPath, templateSkin, refNames, skinKind, opts = {
   for (const n of mergedIn) {
     const mesh = n.getMesh()
     if (!mesh || !n.getSkin()) continue
+    if (/empty_mesh_reference/.test(mesh.getName()) || /empty_mesh_reference/.test(n.getName())) {
+      n.setMesh(null); n.setSkin(null); n.dispose(); continue
+    }
+    // The export carries HD + legacy body variants; the game renders only
+    // one. Drop the _legacy variant so the variants don't z-fight.
+    if (/legacy/i.test(n.getName()) || /legacy/i.test(mesh.getName())) {
+      n.setMesh(null); n.setSkin(null); n.dispose(); continue
+    }
     // Per-graft skin: template joints (the animated skeleton) + IBM rows
     // computed from the source rest pose (the pose the vertices were
     // authored against).
@@ -268,17 +310,20 @@ async function graftMesh(meshDocPath, templateSkin, refNames, skinKind, opts = {
     const ibmData = new Float32Array(templateNodes.length * 16)
     const ident = new THREE.Matrix4()
     for (let i = 0; i < templateNodes.length; i++) {
-      const w = world.get(templateNodes[i].getName()) ?? ident
-      const inv = w.clone().invert()
+      const w = world.get(templateNodes[i].getName())
+      const W = w ?? ident
+      const inv = W.clone().invert()
       const e = inv.elements
       for (let k = 0; k < 16; k++) ibmData[i * 16 + k] = e[k]
     }
+
     const ibm = doc.createAccessor('ibm_' + skinKind)
       .setType('MAT4')
       .setArray(ibmData)
     graftedSkin.setInverseBindMatrices(ibm)
     keepSkins.add(graftedSkin)
     n.setSkin(graftedSkin)
+    detachSharedAttributes(mesh)
     for (const prim of mesh.listPrimitives()) {
       const orphaned = reskin(prim, remap, templateNodes.length)
       dropOrphanedTriangles(prim, orphaned)
@@ -372,6 +417,15 @@ if (bufs.length > 1) {
   const target = bufs[0]
   for (const acc of doc.getRoot().listAccessors()) acc.setBuffer(target)
   for (const b of bufs.slice(1)) b.dispose()
+}
+// Drop the 'empty_mesh_reference' placeholder meshes the rig carries
+// (a few probe vertices weighted onto bone 0; the game uses them as rig
+// sanity markers, we don't need them and they render as stray dots).
+for (const n of doc.getRoot().listNodes()) {
+  const mesh = n.getMesh()
+  if (mesh && /empty_mesh_reference/.test(mesh.getName() + '|' + n.getName())) {
+    n.setMesh(null); n.setSkin(null); n.dispose()
+  }
 }
 await dedup(doc); await prune(doc)
 await io.write(outPath, doc)

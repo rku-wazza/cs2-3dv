@@ -14,6 +14,24 @@ const devFixtures = () => ({
         fs.createReadStream('dev-fixtures/cache-test.bin').pipe(res)
         return
       }
+      // POST /__save-shot?name=x.png — test-page screenshot capture
+      if (req.url?.startsWith('/__save-shot') && req.method === 'POST') {
+        const fs = require('node:fs')
+        const path = require('node:path')
+        const name = (req.url.split('name=')[1] || 'shot.png').replace(/[^\w.-]/g, '')
+        const chunks: Buffer[] = []
+        req.on('data', (c: Buffer) => chunks.push(c))
+        req.on('end', () => {
+          const out = path.join('/tmp/shots', name)
+          fs.mkdirSync('/tmp/shots', { recursive: true })
+          const body = Buffer.concat(chunks).toString('utf8')
+          const b64 = body.includes('base64,') ? body.split('base64,')[1] : body
+          fs.writeFileSync(out, Buffer.from(b64, 'base64'))
+          res.writeHead(200, { 'Content-Type': 'text/plain' })
+          res.end('saved ' + out)
+        })
+        return
+      }
       next()
     })
   },
