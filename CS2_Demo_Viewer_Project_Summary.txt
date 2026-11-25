@@ -108,3 +108,23 @@
 - The cancel-load "not clickable" during decode remains the known
   main-thread decode block (~13 s, queued with the decode rework).
 - AppImage rebuilt 06:28; tsc clean.
+
+25 NOVEMBER 2026 — LEFT ROSTER MIRROR + CLICKABILITY (06:23 REGRESSION)
+======================================================================
+- User feedback: right roster correct, left roster broken (name/status
+  drawn over the weapon icon), color fill painted OVER text and icons on
+  both sides, cards changing size, and roster cards no longer clickable.
+- Fixes: (1) left cards now mirror the right reference layout — explicit
+  grid-template-areas with name/stats on the inner edge and health/armor
+  on the outer edge, fill band anchored to the outer edge; (2) the fill
+  ::before gets z-index 0 and all card children z-index 1 so the blue/gold
+  fill renders UNDER icons and text on both sides; (3) fixed card height
+  (clamp re-asserted last so content can never stretch cards); (4) roster
+  cards re-enabled for clicks — the HUD layer is pointer-events:none by
+  design and the re-enabling rule was another sweep casualty (verified:
+  computed pointer-events auto, clicking a card switches the spectated
+  player; disconnected players ignore clicks by design).
+- Verified in the dev harness with a real replay load (mir.dem, full
+  decode in-browser): left roster mirrors right, fill under content,
+  uniform card heights, spectate switching works, ammo HUD reads 12/2.
+- AppImage rebuilt; tsc clean.

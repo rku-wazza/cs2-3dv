@@ -650,3 +650,19 @@ select:focus-visible{outline:1px solid #49d9b9;outline-offset:1px}
 .parse-track{width:min(380px,60%);height:4px;border-radius:2px;background:#1c2634;overflow:hidden}
 .parse-track>div{height:100%;background:#49d9b9;border-radius:2px;transition:width .2s ease}
 .parsing-state span{font-size:11px;color:#52ddbc}
+
+/* ===== Left roster = mirror of the right card (right card is the
+   reference layout). Health/armor sit on the team's OUTER edge, name and
+   stats inner, weapon centered. The health fill band renders UNDER all
+   card content, and card size is fixed regardless of content. ===== */
+.roster-player.left{grid-template-areas:"name name . weapon weapon . hp" "kd kd kit utility utility bomb armor" "money money kit utility utility bomb armor"!important}
+.roster-player.left::before{left:auto;right:0}
+/* Fill band stays behind every icon and text on both sides. */
+.roster-player::before{z-index:0}
+.roster-player>*{position:relative;z-index:1}
+/* Fixed card size: same height for every card, content clipped. */
+.roster-player{height:clamp(38px,8.2cqh,48px)!important}
+
+/* Roster cards are clickable buttons inside the pointer-events:none HUD
+   layer — re-enable hit-testing on the cards themselves. */
+.roster-player{pointer-events:auto!important}
