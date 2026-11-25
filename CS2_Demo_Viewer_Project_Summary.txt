@@ -142,3 +142,15 @@
   44px (top) and 32px (bottom) in handleViewerPointerMove.
 - Verified in the dev harness with a real replay load; AppImage rebuilt;
   tsc clean.
+
+25 NOVEMBER 2026 — LOADING SCREEN CLEANUP (07:05 FEEDBACK)
+=========================================================
+- Removed the circular spinner from the loading screen; kept the title,
+  status label and track.
+- The bottom bar's fill-then-reset was the intentional "indeterminate"
+  shimmer (a cached-replay load has no real progress to poll), but it read
+  as fake progress. Replaced with a slow 10 s creep to ~90% that holds and
+  never resets (parse-creep, fill-mode forwards). Real percentage loads
+  (native parse) still show their true %.
+- Verified in the dev harness; tsc clean. NOT built into an AppImage yet
+  (user asked to hold builds).
