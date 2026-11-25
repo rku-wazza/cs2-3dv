@@ -73,6 +73,22 @@ loader.load('/models/'+modelFile+'?v='+Date.now(), gltf => {
   gltf.scene.traverse(o => { if (o.name === 'silencer') silencer = o })
   mixer = new THREE.AnimationMixer(gltf.scene)
   for (const clip of gltf.animations) actions[clip.name] = mixer.clipAction(clip)
+  // Transition durations from the game's animgraphs (m_flDurationSeconds):
+  // Reload 0.2, Idle 0.2, Attack 0.2, Inspect 0.3, Deploy 0.0.
+  const TRANSITION_IN = { reload: 0.2, reload_silent: 0.2, idle: 0.2, shoot: 0.2, shoot1: 0.2, shoot2: 0.2, shoot3: 0.2, inspect: 0.3, draw: 0 }
+  window.__play = (name) => {
+    const a = actions[name]; if (!a) return false
+    const dur = TRANSITION_IN[name] ?? 0.2
+    for (const [k, o] of Object.entries(actions)) if (k !== name && o.isRunning()) o.fadeOut(dur)
+    a.reset()
+    if (dur > 0) a.fadeIn(dur)
+    a.play()
+    return true
+  }
+  mixer.addEventListener('finished', (e) => {
+    const done = e.action?.getClip().name
+    if (done && done !== 'idle') window.__play('idle')
+  })
   // Full FP rigs: the grip pose lives in the idle clip (the rest pose is the
   // hanging reference pose), so start it like the app does.
   actions['idle']?.reset().play()
@@ -194,13 +210,11 @@ document.getElementById('copygun').onclick = () => {
   document.getElementById('gunout').textContent = txt
   navigator.clipboard?.writeText(txt).catch(() => {})
 }
-document.querySelectorAll('#bar button[data-act]').forEach(b => b.onclick = () => {
-  const a = actions[b.dataset.act]; if (a) { a.reset(); a.play() }
+document.querySelectorAll('#bar button[data-act]').forEach(b => b.onclick = () => { window.__play(b.dataset.act) })
 document.getElementById('stopact').onclick = () => {
-  for (const [k, act] of Object.entries(actions)) { if (k !== 'idle') act.stop() }
-  actions['idle']?.reset().play()
+  for (const [k, act] of Object.entries(actions)) { if (k !== 'idle' && act.isRunning()) act.fadeOut(0.2) }
+  window.__play('idle')
 }
-})
 document.getElementById('pov').onchange = e => { applyMode() }
 function applyMode() {
   const pov = document.getElementById('pov').checked

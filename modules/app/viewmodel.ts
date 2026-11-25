@@ -205,6 +205,13 @@ export class WeaponViewmodel {
       action.clampWhenFinished = true
       this.actions[clip.name] = action
     }
+    // The graph's Idle transition (m_flDurationSeconds = 0.2): when a
+    // one-shot clip (reload/shoot/draw) finishes, crossfade back into idle
+    // over 0.2 s instead of freezing on the held final pose.
+    this.mixer.addEventListener('finished', (e: { action?: THREE.AnimationAction }) => {
+      const done = e.action?.getClip().name
+      if (done && done !== 'idle') this.play('idle')
+    })
     gltfScene.traverse(o => { if (o.name === (config.silencerBone ?? 'silencer')) this.silencer = o })
     // Full FP rigs ship an idle clip (hands breathe); play it so the
     // viewmodel isn't a frozen pose between shots.
@@ -282,12 +289,20 @@ export class WeaponViewmodel {
   private play(name: string) {
     const a = this.actions[name]
     if (!a) return
-    // One clip at a time, crossfaded over ~120 ms: a shot interrupts an
-    // ongoing reload smoothly, and the reload's end pose blends back into
-    // the next shot instead of snapping.
-    for (const other of Object.values(this.actions)) if (other !== a && other.isRunning()) other.fadeOut(0.12)
+    // Transition durations straight from the game's animgraphs
+    // (viewmodel_gun.vnmgraph+*.vnmgraph, CNmGraphDocGlobalTransitionNode
+    // m_flDurationSeconds + m_blendWeightEasing "Linear"): into Reload
+    // 0.2 s, back into Idle 0.2 s, into Attack 0.2 s, into Actions
+    // (silencer/inspect) 0.1 s, Inspect 0.3 s, Deploy 0.0 (instant).
+    const TRANSITION_IN: Record<string, number> = {
+      reload: 0.2, reload_silent: 0.2,
+      idle: 0.2, shoot: 0.2, shoot1: 0.2, shoot2: 0.2, shoot3: 0.2,
+      inspect: 0.3, draw: 0,
+    }
+    const dur = TRANSITION_IN[name] ?? 0.2
+    for (const other of Object.values(this.actions)) if (other !== a && other.isRunning()) other.fadeOut(dur)
     a.reset()
-    a.fadeIn(0.12)
+    if (dur > 0) a.fadeIn(dur)
     a.play()
   }
 

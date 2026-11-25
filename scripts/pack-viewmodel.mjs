@@ -554,21 +554,29 @@ for (const f of clipFiles) {
   const rm = doc.getRoot().listNodes().find(n => n.getName() === 'root_motion')
   const qr = new THREE.Quaternion(...((rm?.getRotation()) ?? [0, 0, 0, 1]))
   const Cinv = new THREE.Quaternion(-qr.x, -qr.y, -qr.z, qr.w) // inverse twist
-  const fixClips = new Set(['reload'])
+  // No conjugation: the decompiled keys, applied as-is, start the reload
+  // from the idle carry pose (matching CS2 footage — the FP reload keeps
+  // the gun in the carry pose while the HANDS do the mag work). Earlier
+  // conjugation experiments (left/right multiply, deep bones, all clips)
+  // all moved the base pose away from the carry pose — the apparent
+  // "missing swing" was the mag-in-hand motion, not the gun's.
+  const fixClips = new Set([])
   for (const a of doc.getRoot().listAnimations()) {
     if (!fixClips.has(a.getName())) continue
     for (const ch of a.listChannels()) {
       const t = ch.getTargetNode()
       // Only the wpn node's rotation keys need the frame fix (verified
-      // frame-by-frame against CS2 reload footage); conjugating the whole
-      // chain or the translations flings the gun off-frame.
+      // frame-by-frame against CS2 reload footage); conjugating the deep
+      // weapon-chain bones breaks the mag's bind (giant detached mag),
+      // conjugating the whole chain or the translations flings the gun
+      // off-frame.
       if (t !== wpnNode || ch.getTargetPath() !== 'rotation') continue
       const src = ch.getSampler()
       const inArr = Array.from(src.getInput().getArray())
       const outArr = Array.from(src.getOutput().getArray())
       for (let i = 0; i < outArr.length; i += 4) {
         const q = new THREE.Quaternion(outArr[i], outArr[i + 1], outArr[i + 2], outArr[i + 3])
-        const p = Cinv.clone().multiply(q)
+        const p = q
         outArr[i] = p.x; outArr[i + 1] = p.y; outArr[i + 2] = p.z; outArr[i + 3] = p.w
       }
       const inAcc = doc.createAccessor().setType('SCALAR').setArray(new Float32Array(inArr))
