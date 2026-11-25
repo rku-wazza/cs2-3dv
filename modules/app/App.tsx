@@ -370,7 +370,9 @@ function App() {
   }
   const handleViewerPointerMove=(event:React.PointerEvent<HTMLDivElement>)=>{
     if(document.fullscreenElement!==viewerRef.current)return
-    const bounds=event.currentTarget.getBoundingClientRect(),topEdge=event.clientY-bounds.top<=72,bottomEdge=bounds.bottom-event.clientY<=72
+    // Tight reveal zones: the bars must not pop up while the cursor is
+    // nowhere near the edge (user request).
+    const bounds=event.currentTarget.getBoundingClientRect(),topEdge=event.clientY-bounds.top<=44,bottomEdge=bounds.bottom-event.clientY<=32
     if(topEdge){setTopChromeVisible(true);clearTopChromeTimer()}else scheduleTopChromeHide()
     if(bottomEdge){setBottomChromeVisible(true);clearBottomChromeTimer()}else scheduleBottomChromeHide()
   }

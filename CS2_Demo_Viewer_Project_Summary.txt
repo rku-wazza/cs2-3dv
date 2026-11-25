@@ -128,3 +128,17 @@
   decode in-browser): left roster mirrors right, fill under content,
   uniform card heights, spectate switching works, ammo HUD reads 12/2.
 - AppImage rebuilt; tsc clean.
+
+25 NOVEMBER 2026 — ROSTER CARD SPEC + AUTO-HIDE ZONES (06:47 FEEDBACK)
+=====================================================================
+- User spec for roster cards: name at top, K/D in the center, economy at
+  the bottom — evenly spaced, economy readable (it was clipped by the
+  fixed height). Implemented: taller fixed card height, space-between
+  vertical distribution, centered K/D row. Right cards: names pinned
+  top-right; left cards top-left. Left card's health fill now grows from
+  the LEFT edge so it reduces from the right (right cards unchanged).
+- Fullscreen auto-hiding bars: top/bottom reveal zones were 72px deep —
+  bars popped up while the cursor was nowhere near the edge. Tightened to
+  44px (top) and 32px (bottom) in handleViewerPointerMove.
+- Verified in the dev harness with a real replay load; AppImage rebuilt;
+  tsc clean.

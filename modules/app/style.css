@@ -666,3 +666,15 @@ select:focus-visible{outline:1px solid #49d9b9;outline-offset:1px}
 /* Roster cards are clickable buttons inside the pointer-events:none HUD
    layer — re-enable hit-testing on the cards themselves. */
 .roster-player{pointer-events:auto!important}
+
+/* ===== Roster card vertical structure (user spec):
+   name at top, K/D in the middle, economy at the bottom, evenly spaced;
+   economy must stay readable (card high enough). Left card's health fill
+   reduces from the right (grows from the left edge). Right card names
+   pinned top-right. ===== */
+.roster-player{height:clamp(44px,9.2cqh,54px)!important;align-content:space-between}
+.roster-player.left::before{left:0!important;right:auto!important}
+.roster-player.right .roster-name-row{justify-content:flex-end!important;text-align:right!important;align-self:start}
+.roster-player.left .roster-name-row{justify-content:flex-start!important;text-align:left!important;align-self:start}
+.roster-kd{justify-self:stretch;text-align:center}
+.roster-money{font-size:clamp(10px,1.35cqw,13px)}
