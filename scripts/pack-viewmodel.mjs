@@ -1,0 +1,378 @@
+/**
+ * Pack a complete first-person viewmodel GLB from the CS2 export:
+ *
+ *   node pack-viewmodel.mjs <weaponModelDir> <viewmodelClipsDir> <out.glb>
+ *
+ * The first-person clip files (animation/anims/viewmodel/<cat>/<gun>/*.gltf)
+ * each contain the FULL combined rig — arms skeleton (root_motion/wpn/
+ * arm_/finger_) AND the weapon hierarchy (weapon/weapon_offset/slide/
+ * magazine/trigger/muzzle) — with both skins defined but meshes stripped.
+ *
+ * Strategy: the IDLE clip document is the template — its skeleton, rest
+ * pose, skins (inverse-bind matrices baked for the animated pose) and idle
+ * animation become the RENDERED rig. Real meshes (arms 82-joint skin,
+ * weapon body, magazine) are merged in and RE-SKINNED onto the template's
+ * smaller skins: joint indices are remapped by name (the FP rig drops the
+ * twist/body/aim bones; their weight transfers to the nearest animated
+ * ancestor). Every other clip's animations are copied with channels
+ * re-targeted at the template's skeleton nodes by name, so three.js's
+ * name-based mixer drives the rendered bones.
+ */
+import * as THREE from 'three'
+import { NodeIO } from '@gltf-transform/core'
+import { mergeDocuments, dedup, prune } from '@gltf-transform/functions'
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const [modelDir, clipsDir, outPath] = process.argv.slice(2)
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS)
+
+// ---- the template: a full-rig clip document (idle preferred) --------------
+const clipFiles = fs.readdirSync(clipsDir).filter(f => f.endsWith('.gltf'))
+const idleFile = clipFiles.find(f => /^idle[_.]/.test(f)) ?? clipFiles[0]
+const doc = await io.read(path.join(clipsDir, idleFile))
+
+function skinWith(d, jointName) {
+  for (const skin of d.getRoot().listSkins()) {
+    if (skin.listJoints().some(j => j.getName() === jointName)) return skin
+  }
+  return null
+}
+const templateArmsSkin = skinWith(doc, 'arm_upper_L')
+const templateWeaponSkin = skinWith(doc, 'slide')
+if (!templateArmsSkin || !templateWeaponSkin) throw new Error('template skins not found')
+const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0]
+
+// The clip rig keeps the weapon hierarchy as a scene-root SIBLING of the
+// arms rig, but the engine attaches the weapon to the arms rig's 'wpn'
+// attach node at runtime (that is where the hands grip it). Re-parent the
+// weapon root under 'wpn' so the gun lands exactly where the hands hold it.
+{
+  const wpn = doc.getRoot().listNodes().find(n => n.getName() === 'wpn')
+  const weaponRoot = scene.listChildren().find(n => n.getName() !== 'viewmodel' && !/empty/.test(n.getName()))
+  if (wpn && weaponRoot) wpn.addChild(weaponRoot)
+}
+// Skins we create during grafting must survive the merged-in cleanup below.
+const keepSkins = new Set([templateArmsSkin, templateWeaponSkin])
+
+/** Re-skin every primitive of a mesh onto the template joints.
+ *  remap[k] = template joint index for vertex joint value k (source NODE
+ *  index), or -1 (weight dropped). Ancestor fallback is already baked in.
+ *  Returns the set of vertex indices with NO mapped joint weight — these
+ *  belong to body pieces the first-person rig doesn't carry (holster,
+ *  legs…). The game's compiler deletes them; we cut their triangles. */
+function reskin(prim, remap, tplCount) {
+  const joints = prim.getAttribute('JOINTS_0')
+  const weights = prim.getAttribute('WEIGHTS_0')
+  if (!joints || !weights) return new Set()
+  const J = joints.getElementSize()
+  const W = weights.getElementSize()
+  const n = joints.getCount()
+  const orphaned = new Set()
+  for (let v = 0; v < n; v++) {
+    const jv = joints.getElement(v, new Array(J))
+    const wv = weights.getElement(v, new Array(W))
+    const acc = new Array(tplCount).fill(0)
+    for (let k = 0; k < J; k++) {
+      const w = wv[k] ?? 0
+      if (!w) continue
+      const idx = (jv[k] < remap.length) ? remap[jv[k]] : -1
+      if (idx >= 0) acc[idx] += w
+    }
+    // Keep the 4 strongest; renormalise. Vertices whose mapped weight is a
+    // small fraction of the original (holster/strap pieces skinned mostly to
+    // body bones the FP rig doesn't have) would deform into stretched blobs
+    // — treat them as orphans like the game's compiler does.
+    const pairs = acc.map((w, i) => [w, i]).filter(p => p[0] > 0)
+      .sort((a, b) => b[0] - a[0]).slice(0, 4)
+    const mappedTotal = pairs.reduce((s, p) => s + p[0], 0)
+    const rawTotal = wv.reduce((s, w) => s + (w || 0), 0)
+    let sum = mappedTotal
+    if (!sum || mappedTotal < 0.35 * rawTotal) { orphaned.add(v); continue }
+    const newJ = [0, 0, 0, 0], newW = [0, 0, 0, 0]
+    pairs.forEach(([w, i], k) => { newJ[k] = i; newW[k] = w / sum })
+    joints.setElement(v, newJ)
+    weights.setElement(v, newW)
+  }
+  return orphaned
+}
+
+/** Drop every triangle that touches a vertex in `orphaned`, re-binding the
+ *  primitive's index accessor to a compacted copy. */
+function dropOrphanedTriangles(prim, orphaned) {
+  if (!orphaned.size) return
+  let indices = prim.getIndices()
+  const old = indices ? Array.from(indices.getElement(0, []), undefined) : null
+  if (!indices) {
+    // Non-indexed primitive: build an index list from vertex order.
+    const cnt = prim.getAttribute('POSITION').getCount()
+    indices = doc.createAccessor('idx_tmp').setType('SCALAR').setArray(
+      new Uint32Array(Array.from({ length: cnt }, (_, i) => i)))
+    prim.setIndices(indices)
+  }
+  const src = indices.getElement(0, []).length === undefined ? null : null
+  const count = indices.getCount()
+  const kept = []
+  for (let t = 0; t < count; t += 3) {
+    const a = indices.getElement(t, [0])[0]
+    const b = indices.getElement(t + 1, [0])[0]
+    const c = indices.getElement(t + 2, [0])[0]
+    if (orphaned.has(a) || orphaned.has(b) || orphaned.has(c)) continue
+    kept.push(a, b, c)
+  }
+  const arr = (kept.length / 3 === count / 3)
+    ? indices.getArray()
+    : (kept.length ? new Uint32Array(kept) : new Uint32Array(0))
+  const keptAcc = doc.createAccessor('idx_' + orphaned.size)
+    .setType('SCALAR').setArray(arr)
+  keptAcc.setBuffer(indices.getBuffer())
+  prim.setIndices(keptAcc)
+  indices.dispose()
+}
+
+/** Merge one mesh doc, re-skin its meshes onto templateSkin, attach mesh
+ *  nodes to the scene root, drop the merged-in skin + skeleton clones. */
+async function graftMesh(meshDocPath, templateSkin, refNames, skinKind, opts = {}) {
+  const src = await io.read(meshDocPath)
+  const srcSkin = skinWith(src, refNames[0]) ?? src.getRoot().listSkins()[0]
+  if (!srcSkin) {
+    // Unskinned static mesh (e.g. the magazine). Its vertices are authored
+    // in the same space as the body doc, so skin it rigidly onto one
+    // template bone (opts.staticBone): it follows that bone's animation
+    // (the mag drops out during reload) instead of clipping through the
+    // weapon.
+    let meshNode = null
+    for (const n of src.getRoot().listNodes()) if (n.getMesh()) { meshNode = n; break }
+    if (!meshNode) throw new Error('no mesh in ' + meshDocPath)
+    const before = doc.getRoot().listNodes().length
+    await mergeDocuments(doc, src)
+    const mergedIn = doc.getRoot().listNodes().slice(before)
+    if (!opts.staticBone || !opts.worldMap) {
+      const parentName = (meshNode.listParents().find(p => p.propertyType !== 'Root'))?.getName()
+      const host = parentName
+        ? doc.getRoot().listNodes().slice(0, before).find(x => x.getName() === parentName)
+        : null
+      let attached = false
+      for (const n of mergedIn) {
+        if (!n.getMesh()) continue
+        if (host) host.addChild(n)
+        else scene.addChild(n)
+        attached = true
+      }
+      if (!attached) throw new Error('no static mesh grafted from ' + meshDocPath)
+      for (const n of mergedIn) { if (!n.getMesh()) n.dispose() }
+      return
+    }
+    const templateNodes0 = templateSkin.listJoints()
+    const boneIdx = templateNodes0.findIndex(n => n.getName() === opts.staticBone)
+    if (boneIdx < 0) throw new Error('static bone ' + opts.staticBone + ' not in template skin')
+    const srcBoneWorld = opts.worldMap.get(opts.staticBone)
+    if (!srcBoneWorld) throw new Error('no source rest world for ' + opts.staticBone)
+    const graftedSkin = doc.createSkin()
+    for (const jn of templateNodes0) graftedSkin.addJoint(jn)
+    const ibmData = new Float32Array(templateNodes0.length * 16)
+    for (let i = 0; i < templateNodes0.length; i++) {
+      const inv = (i === boneIdx) ? srcBoneWorld.clone().invert() : new THREE.Matrix4()
+      for (let k = 0; k < 16; k++) ibmData[i * 16 + k] = inv.elements[k]
+    }
+    graftedSkin.setInverseBindMatrices(doc.createAccessor('ibm_' + skinKind)
+      .setType('MAT4').setArray(ibmData))
+    keepSkins.add(graftedSkin)
+    const cnt = meshNode.getMesh().listPrimitives()[0].getAttribute('POSITION').getCount()
+    const jArr = new Uint8Array(cnt * 4); const wArr = new Float32Array(cnt * 4)
+    for (let i = 0; i < cnt; i++) { jArr[i * 4] = boneIdx; wArr[i * 4] = 1 }
+    const jAcc = doc.createAccessor('joints_' + skinKind).setType('VEC4').setArray(jArr)
+    const wAcc = doc.createAccessor('weights_' + skinKind).setType('VEC4').setArray(wArr)
+    let attached = false
+    for (const n of mergedIn) {
+      if (!n.getMesh()) continue
+      for (const prim of n.getMesh().listPrimitives()) {
+        prim.setAttribute('JOINTS_0', jAcc)
+        prim.setAttribute('WEIGHTS_0', wAcc)
+      }
+      n.setSkin(graftedSkin)
+      scene.addChild(n)
+      attached = true
+    }
+    if (!attached) throw new Error('no static mesh grafted from ' + meshDocPath)
+    for (const n of mergedIn) { if (!n.getMesh()) n.dispose() }
+    return
+  }
+  const templateNodes = templateSkin.listJoints()
+  // The Source 2 export indexes vertex JOINTS_0 values by NODE index (not
+  // the skin's joint list), so build the mapping over the node graph:
+  // vertex joint value v -> source node v -> name -> template joint index.
+  const templateByName = new Map(templateNodes.map((n, i) => [n.getName(), i]))
+  const srcNodeList = src.getRoot().listNodes()
+  const parentNode = new Map()
+  for (const jn of srcNodeList) {
+    for (const c of jn.listChildren()) parentNode.set(c, jn)
+  }
+  const maxIdx = srcNodeList.length + 8
+  const remap = new Array(maxIdx).fill(-1)
+  for (let i = 0; i < srcNodeList.length; i++) {
+    const n = srcNodeList[i]
+    let mapped = templateByName.get(n.getName())
+    // Twist bones (e.g. arm_lower_L_TWIST1) often sit as siblings, not
+    // children, of the bone they twist — map them by their name prefix.
+    if (mapped == null && n.getName().includes('TWIST')) {
+      const base = n.getName().split('_TWIST')[0]
+      mapped = templateByName.get(base) ?? null
+    }
+    let node = n
+    let guard = 0
+    // Unmapped node (twist/body/aim bones): transfer weight to the nearest
+    // mapped ancestor so the mesh still follows the animated skeleton.
+    while (mapped == null && guard++ < 20) {
+      const p = parentNode.get(node)
+      if (!p) break
+      node = p
+      mapped = templateByName.get(node.getName())
+    }
+    remap[i] = mapped ?? -1
+  }
+  const before = doc.getRoot().listNodes().length
+  await mergeDocuments(doc, src)
+  const mergedIn = doc.getRoot().listNodes().slice(before)
+  // Compute inverse-bind matrices from the SOURCE doc's own rest pose —
+  // unambiguous regardless of the exporter's joint/node ordering.
+  const world = new Map()
+  {
+    const roots = srcNodeList.filter(n => !parentNode.get(n))
+    const m = new THREE.Matrix4()
+    const walk = (node, parentM) => {
+      const t = node.getTranslation()
+      const r = node.getRotation()
+      const sc = node.getScale()
+      m.compose(
+        new THREE.Vector3(t[0], t[1], t[2]),
+        new THREE.Quaternion(r[0], r[1], r[2], r[3]),
+        new THREE.Vector3(sc[0], sc[1], sc[2]))
+      const wm = parentM ? parentM.clone().multiply(m) : m.clone()
+      world.set(node.getName(), wm)
+      for (const c of node.listChildren()) walk(c, wm)
+    }
+    for (const r of roots) walk(r, null)
+  }
+  if (opts.saveWorldMap) opts.saveWorldMap(world)
+  let grafted = 0
+  for (const n of mergedIn) {
+    const mesh = n.getMesh()
+    if (!mesh || !n.getSkin()) continue
+    // Per-graft skin: template joints (the animated skeleton) + IBM rows
+    // computed from the source rest pose (the pose the vertices were
+    // authored against).
+    const graftedSkin = doc.createSkin()
+    for (const jn of templateNodes) graftedSkin.addJoint(jn)
+    const ibmData = new Float32Array(templateNodes.length * 16)
+    const ident = new THREE.Matrix4()
+    for (let i = 0; i < templateNodes.length; i++) {
+      const w = world.get(templateNodes[i].getName()) ?? ident
+      const inv = w.clone().invert()
+      const e = inv.elements
+      for (let k = 0; k < 16; k++) ibmData[i * 16 + k] = e[k]
+    }
+    const ibm = doc.createAccessor('ibm_' + skinKind)
+      .setType('MAT4')
+      .setArray(ibmData)
+    graftedSkin.setInverseBindMatrices(ibm)
+    keepSkins.add(graftedSkin)
+    n.setSkin(graftedSkin)
+    for (const prim of mesh.listPrimitives()) {
+      const orphaned = reskin(prim, remap, templateNodes.length)
+      dropOrphanedTriangles(prim, orphaned)
+    }
+    scene.addChild(n)
+    grafted++
+  }
+  if (!grafted) throw new Error('no skinned mesh node grafted from ' + meshDocPath)
+  // Drop the merged-in skin and its joint-node clones (not referenced any
+  // more). KEEP the grafted mesh nodes (they carry the real geometry).
+  for (const skin of doc.getRoot().listSkins().slice()) {
+    if (keepSkins.has(skin)) continue
+    skin.dispose()
+  }
+  for (const n of mergedIn) {
+    if (n.getMesh()) continue
+    n.setMesh(null)
+    n.setSkin(null)
+    n.dispose()
+  }
+}
+
+const armsPath = path.join(modelDir, '..', 'shared', 'arms', 'weapon_arms.gltf')
+const gltfs = fs.readdirSync(modelDir).filter(f => f.endsWith('.gltf') && !/_physics\.gltf$/.test(f))
+const bodyGltf = gltfs.filter(f => !/_mag\.gltf$/.test(f))
+  .sort((a, b) => (a.startsWith('weapon_') ? -1 : 1) - (b.startsWith('weapon_') ? -1 : 1))[0]
+const magGltfs = gltfs.filter(f => /_mag\.gltf$/.test(f))
+const armsRef = templateArmsSkin.listJoints().map(j => j.getName())
+const weaponRef = templateWeaponSkin.listJoints().map(j => j.getName())
+await graftMesh(armsPath, templateArmsSkin, armsRef, 'arms')
+let weaponWorld = null
+await graftMesh(path.join(modelDir, bodyGltf), templateWeaponSkin, weaponRef, 'weapon',
+  { saveWorldMap: (m) => { weaponWorld = m } })
+for (const f of magGltfs) await graftMesh(path.join(modelDir, f), templateWeaponSkin, weaponRef, 'weapon',
+  { staticBone: 'magazine', worldMap: weaponWorld })
+
+// ---- bring in every other clip's animations, re-targeted -------------------
+for (const f of clipFiles) {
+  if (f === idleFile) continue
+  const clip = await io.read(path.join(clipsDir, f))
+  const clipNodes = clip.getRoot().listNodes()
+  const clipNodeNames = clipNodes.map(n => n.getName())
+  const before = doc.getRoot().listNodes().length
+  const animsBefore = doc.getRoot().listAnimations().length
+  await mergeDocuments(doc, clip)
+  const mergedIn = doc.getRoot().listNodes().slice(before)
+  const mergedAnims = doc.getRoot().listAnimations().slice(animsBefore)
+  const originalName = new Map()
+  mergedIn.forEach((n, i) => { if (i < clipNodes.length) originalName.set(n, clipNodeNames[i]) })
+  const templateByName = new Map(doc.getRoot().listNodes().slice(0, before).map(n => [n.getName(), n]))
+  for (const anim of mergedAnims) {
+    const copy = doc.createAnimation(anim.getName())
+    for (const channel of anim.listChannels()) {
+      const target = channel.getTargetNode()
+      const name = target ? originalName.get(target) : null
+      const tpl = name ? templateByName.get(name) : null
+      if (!tpl) continue
+      const srcSampler = channel.getSampler()
+      const sampler = doc.createAnimationSampler()
+        .setInput(srcSampler.getInput())
+        .setOutput(srcSampler.getOutput())
+        .setInterpolation(srcSampler.getInterpolation())
+      copy.addSampler(sampler)
+      const ch = doc.createAnimationChannel()
+        .setTargetPath(channel.getTargetPath())
+        .setTargetNode(tpl)
+        .setSampler(sampler)
+      copy.addChannel(ch)
+    }
+    if (!copy.listChannels().length) copy.dispose()
+    anim.dispose()
+  }
+  for (const skin of doc.getRoot().listSkins().slice()) {
+    if (!keepSkins.has(skin)) skin.dispose()
+  }
+  for (const n of mergedIn) {
+    n.setMesh(null)
+    n.setSkin(null)
+    n.dispose()
+  }
+}
+
+// Single buffer for GLB, then drop unused properties.
+// Also drop the extra scenes brought in by mergeDocuments — three.js parses
+// every scene, and the merged clip scenes only carry stripped placeholders.
+for (const s of doc.getRoot().listScenes().slice()) {
+  if (s !== scene) s.dispose()
+}
+const bufs = doc.getRoot().listBuffers()
+if (bufs.length > 1) {
+  const target = bufs[0]
+  for (const acc of doc.getRoot().listAccessors()) acc.setBuffer(target)
+  for (const b of bufs.slice(1)) b.dispose()
+}
+await dedup(doc); await prune(doc)
+await io.write(outPath, doc)
+console.log(`packed ${outPath}: ${fs.statSync(outPath).size} bytes, ${doc.getRoot().listAnimations().length} animations`)

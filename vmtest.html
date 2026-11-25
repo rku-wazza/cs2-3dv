@@ -21,6 +21,8 @@
   <span class="grp" id="tuners"></span>
   <span class="grp"><span id="out"></span></span>
 </div>
+<script>window.__warns=[];const __w=console.warn;console.warn=(...a)=>{window.__warns.push(a.join(" ").slice(0,140));__w(...a)};window.onerror=(m)=>window.__warns.push("ONERROR "+m)
+window.addEventListener("unhandledrejection", e=>window.__warns.push("REJECTION "+String(e.reason).slice(0,200)))</script>
 <script type="module">
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -29,7 +31,7 @@ import { VIEWMODEL_TRANSFORM as T } from '/modules/app/viewmodel.ts'
 import * as T3 from 'three'
 window.__T3 = T3
 
-const renderer = new THREE.WebGLRenderer({ antialias: true })
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
 renderer.setSize(innerWidth, innerHeight)
 document.body.appendChild(renderer.domElement)
 const scene = new THREE.Scene()
@@ -66,6 +68,11 @@ loader.load('/models/'+modelFile, gltf => {
   gltf.scene.traverse(o => { if (o.name === 'silencer') silencer = o })
   for (const clip of gltf.animations) actions[clip.name] = mixer.clipAction(clip)
   camera.add(vmRoot)
+  window.__scene = gltf.scene
+  window.__camera = camera
+  window.__renderer = renderer
+  window.__mixer = mixer
+  window.__actions = actions
   document.title = 'loaded'
 }, undefined, e => { document.title = 'load error'; console.error(e) })
 
@@ -74,7 +81,7 @@ const state = { x: T.position.x, y: T.position.y, z: T.position.z, s: T.scale, r
 const tuners = document.getElementById('tuners')
 for (const [key, label, min, max, step] of [
   ['x', 'px', -80, 80, 0.5], ['y', 'py', -60, 20, 0.5], ['z', 'pz', -90, -5, 0.5],
-  ['s', 'scale', 8, 80, 0.5], ['ry', 'rotY', -3.2, 3.2, 0.05], ['rx', 'rotX', -0.6, 0.6, 0.02], ['rz', 'rotZ', -0.6, 0.6, 0.02],
+  ['s', 'scale', 0.2, 80, 0.05], ['ry', 'rotY', -3.2, 3.2, 0.05], ['rx', 'rotX', -0.6, 0.6, 0.02], ['rz', 'rotZ', -0.6, 0.6, 0.02],
 ]) {
   const l = document.createElement('label'); l.textContent = label + ' '
   const i = document.createElement('input'); i.type = 'range'; i.min = min; i.max = max; i.step = step; i.value = state[key]
@@ -154,7 +161,7 @@ function loop() {
   }
   const act = pov ? camera : orbit
   renderer.render(scene, act)
-  requestAnimationFrame(loop)
+  setTimeout(loop, 16)  // setTimeout works in background tabs (rAF pauses there)
 }
 loop()
 </script>

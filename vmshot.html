@@ -1,0 +1,118 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>vmshot</title>
+<style>
+  body { margin: 0; background: #10141c; color: #cfd8e3; font: 13px system-ui; }
+  #bar { padding: 8px; }
+  button { margin-right: 6px; }
+  canvas { display: block; margin: 8px; background: #202833; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <button data-a="idle">idle</button>
+  <button data-a="shoot">shoot</button>
+  <button data-a="reload">reload</button>
+  <button data-a="draw">draw</button>
+  <span id="status"></span>
+</div>
+<canvas id="shot" width="640" height="480"></canvas>
+<script type="module">
+import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+
+const params = new URLSearchParams(location.search)
+const modelFile = params.get('model') || 'vm_glock.glb'
+const clipParam = params.get('clip') || ''
+const timeParam = parseFloat(params.get('t') || '0.05')
+const shotW = parseInt(params.get('w') || '640')
+const shotH = parseInt(params.get('h') || '480')
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+renderer.setSize(shotW, shotH)
+const glCanvas = renderer.domElement
+glCanvas.style.display = 'none'
+document.body.appendChild(glCanvas)
+
+const scene = new THREE.Scene()
+scene.background = new THREE.Color(0x2a2f26)
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444455, 2.2))
+const sun = new THREE.DirectionalLight(0xffffff, 2.0); sun.position.set(2, 3, 2); scene.add(sun)
+
+const camera = new THREE.PerspectiveCamera(50, shotW / shotH, 0.02, 50)
+const cams = {
+  iso:    { p: [0.9, 0.9, 1.8],  l: [0, 0.35, 0] },
+  front:  { p: [0, 0.3, 1.2],    l: [0, 0.2, 0] },
+  behind: { p: [0, 0.3, -1.2],   l: [0, 0.2, 0] },
+  left:   { p: [-1.2, 0.3, 0],   l: [0, 0.2, 0] },
+  right:  { p: [1.2, 0.3, 0],    l: [0, 0.2, 0] },
+  top:    { p: [0, 1.6, 0.01],   l: [0, 0, 0] },
+  // first-person: the game camera sits behind the rig looking down its
+  // forward axis (rig forward = -z, hands below-center)
+  fp:     { p: [0, 0.35, 0.55],  l: [0, 0.1, -1] },
+  fp2:    { p: [0.05, 0.3, 0.5], l: [0, 0.15, -0.5] },
+}
+const camSel = (params.get('cx') != null)
+      ? { p: [parseFloat(params.get('cx')), parseFloat(params.get('cy')), parseFloat(params.get('cz'))],
+          l: [parseFloat(params.get('lx') || 0), parseFloat(params.get('ly') || 0), parseFloat(params.get('lz') || -1)] }
+      : (cams[params.get('cam') || 'iso'] || cams.iso)
+camera.position.set(...camSel.p)
+camera.lookAt(...camSel.l)
+scene.add(camera)
+
+let mixer = null
+const actions = {}
+let modelRoot = null
+
+const loader = new GLTFLoader()
+loader.setMeshoptDecoder(MeshoptDecoder)
+loader.load('/models/' + modelFile, gltf => {
+  modelRoot = gltf.scene
+  scene.add(modelRoot)
+  mixer = new THREE.AnimationMixer(modelRoot)
+  for (const clip of gltf.animations) actions[clip.name.split('/').pop()] = mixer.clipAction(clip)
+  const want = clipParam || 'idle'
+  const key = Object.keys(actions).find(k => k.startsWith(want)) || Object.keys(actions)[0]
+  if (actions[key]) { actions[key].reset(); actions[key].play() }
+  mixer.update(timeParam)
+  // live loop: update the mixer and re-render continuously so clips play
+  // through (setTimeout keeps working when the preview tab is backgrounded)
+  let last = performance.now()
+  const loop = () => {
+    const now = performance.now()
+    mixer.update((now - last) / 1000); last = now
+    render()
+    setTimeout(loop, 16)
+  }
+  loop()
+  window.__playClip = (name) => {
+    const k = Object.keys(actions).find(k => k.startsWith(name))
+    if (!k) return 'no clip ' + name
+    for (const a of Object.values(actions)) a.stop()
+    actions[k].reset(); actions[k].play()
+    return 'playing ' + k
+  }
+  document.getElementById('status').textContent = key + ' @ ' + timeParam + 's — ' + Object.keys(actions).length + ' clips'
+}, undefined, e => { document.getElementById('status').textContent = 'load error: ' + e.message })
+
+function render() {
+  scene.updateMatrixWorld(true)
+  renderer.render(scene, camera)
+  const shot = document.getElementById('shot')
+  const sctx = shot.getContext('2d')
+  sctx.drawImage(glCanvas, 0, 0, shotW, shotH)
+}
+
+window.__sceneRef = scene
+window.__render = (t) => { mixer.update(t ?? 0); render(); return 'ok' }
+for (const b of document.querySelectorAll('#bar button')) {
+  b.onclick = () => window.__playClip(b.dataset.a)
+}
+window.__actions = actions
+window.__mixer = mixer
+</script>
+</body>
+</html>
