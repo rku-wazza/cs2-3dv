@@ -922,9 +922,15 @@ export function c4DefuseCue(t: number, position: Point3, finished: boolean): Dem
   return { t, sounds: finished ? ['c4/c4_disarmfinish.wav'] : ['c4/c4_disarmstart.wav'], position, kind: 'bomb' }
 }
 
-/** Detonation: the blast is map-wide (loudest cue in the game). */
-export function c4ExplosionCue(t: number, position?: Point3): DemoSoundCue {
-  return { t, sounds: ['c4/c4_explode1.wav'], position, kind: 'bomb' }
+/** Detonation: the blast is map-wide (loudest cue in the game), layered
+ *  with the low-frequency thump at the same instant and a debris tail —
+ *  mirroring the game's boom = blast + thump + debris stack. */
+export function c4ExplosionCue(t: number, position?: Point3): DemoSoundCue[] {
+  return [
+    { t, sounds: ['c4/c4_explode1.wav'], position, kind: 'bomb' },
+    { t, sounds: ['c4/c4_thump_01.mp3'], position, kind: 'bomb' },
+    { t: t + 0.25, sounds: ['c4/c4_exp_deb1.wav'], position, kind: 'bomb' },
+  ]
 }
 
 /** The synthesized beep schedule between plant and detonation/defuse:

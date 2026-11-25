@@ -675,10 +675,13 @@ function App() {
     const plantedKey=plantedEvent?activeRound.bomb.find(k=>k.state==='planted'&&k.x!=null):undefined
     if(plantedEvent&&plantedKey&&plantedKey.x!=null&&plantedKey.y!=null){
       const bombPos={x:plantedKey.x,y:plantedKey.y,z:plantedKey.z??0}
-      const endT=explodedEvent?explodedEvent.t:(defusedEvent?defusedEvent.t:plantedEvent.t+40)
+      // The 2026 demos (mir.dem) never emit bomb_exploded; the bomb keyframe
+      // switching to 'gone' at detonation is the fallback timestamp.
+      const goneT=activeRound.bomb.find(k=>k.state==='gone'&&k.t>plantedEvent.t)?.t
+      const endT=explodedEvent?explodedEvent.t:(defusedEvent?defusedEvent.t:(goneT??plantedEvent.t+40))
       cues.push(...c4PlantCue(plantedEvent.t,bombPos))
       cues.push(...c4BeepSchedule(plantedEvent.t,endT,bombPos))
-      if(explodedEvent)cues.push(c4ExplosionCue(explodedEvent.t,bombPos))
+      if(explodedEvent)cues.push(...c4ExplosionCue(explodedEvent.t,bombPos))
       for(const defuse of activeRound.defuses){
         if(defuse.startT>endT)continue
         cues.push(c4DefuseCue(defuse.startT,bombPos,false))

@@ -203,3 +203,18 @@
   foley + arm click at plant, beep schedule, disarm-start/finish at
   defuse attempts, the blast at detonation.
 - tsc clean. NOT built into an AppImage yet.
+
+25 NOVEMBER 2026 — C4 AUDIO ACROSS ALL DEMOS + THUMP LAYER
+=========================================================
+- User challenged the single-demo beep scan: ran event-scan over ALL FIVE
+  demos in NaviVsFalcons/ (anu, mir, m1-ancient, m2-inferno, m3-mirage).
+  Confirmed: NO bomb_beep event in any of them; the only beep events are
+  cs_round_start_beep/cs_round_final_beep (round timer, already handled).
+- Also discovered: the 2026 mir.dem never emits bomb_exploded at all
+  (older 2024 demos do). The detonation-time fallback now uses the bomb
+  keyframe flipping to 'gone' (that flip is the detonation tick) and then
+  plant+40 s as the last resort — so the beep schedule ends correctly on
+  every demo in the folder.
+- Detonation layered per user request: c4_explode1 + c4_thump_01 at the
+  same instant + c4_exp_deb1 debris tail 0.25 s later.
+- tsc clean. NOT built into an AppImage yet.
