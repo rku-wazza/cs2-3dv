@@ -142,7 +142,7 @@ function buildGunTuners() {
   if (!gunNode) { document.getElementById('gunout').textContent = 'no gun node'; return }
   gunBase = { p: gunNode.position.toArray(), q: gunNode.quaternion.clone(), s: gunNode.scale.x }
   const rows = [
-    ['gx', 'GX', -40, 40, 0.25], ['gy', 'GY', -40, 40, 0.25], ['gz', 'GZ', -40, 40, 0.25],
+    ['gx', 'GX', -4, 4, 0.05], ['gy', 'GY', -4, 4, 0.05], ['gz', 'GZ', -4, 4, 0.05],
     ['gs', 'GSCALE', 0.2, 3, 0.01], ['grx', 'GROTX', -3.15, 3.15, 0.01], ['gry', 'GROTY', -3.15, 3.15, 0.01], ['grz', 'GROTZ', -3.15, 3.15, 0.01],
   ]
   for (const [key, label, min, max, step] of rows) {
