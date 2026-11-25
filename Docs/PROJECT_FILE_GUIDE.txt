@@ -1,6 +1,7 @@
 ╔════════════════════════════════════════════════════════════════════╗
 ║          PROJECT FILE GUIDE — CS2 DEMO VIEWER                      ║
 ║          Restructured & refreshed: 25 November 2026                ║
+║          Viewmodel chapter updated: 25 November 2026 (late)        ║
 ╚════════════════════════════════════════════════════════════════════╝
 Purpose: explain every file and folder in the project, what it controls,
 and HOW to change things — written for a non-coder, no knowledge assumed.
@@ -66,18 +67,59 @@ Add a HUD icon ........................... assets/icons/cs2/<name>.svg
                                               unknown names fall back to text)
 Map badge ................................ assets/map_icons/map_icon_de_<map>.svg
 
-FIRST-PERSON WEAPON VIEWMODEL (status: USP-S shipped; expansion HALTED by
-user decision — do not resume without an explicit request):
-- Registry: WEAPON_VIEWMODELS in modules/app/viewmodel.ts (one entry:
-  label + file + optional unsilencedRaw + anims + transform).
-- Pack a GLB from the export (recipe kept for when work resumes):
-    python3 scripts/weapon-to-glb.py <export>/weapons/models/ak47 \
-        assets/models/ak47.glb 1024
-- Live tuning page (dev server): pnpm dev, open /vmtest.html — sliders,
-  animation buttons, 'h' toggles the silencer. Nothing there ships.
-- Prerequisites noted when work resumes: load-on-first-use before 30+
-  models (the loader currently preloads all at startup); knife variants
-  need item-definition-index work in the parser first.
+FIRST-PERSON WEAPON VIEWMODELS (status: ALL 35 SHIPPED — every weapon
+the parser names has a full first-person rig: bare/gloved arms, weapon,
+magazine, and the complete CS2 clip set — idle, draw, shoot, reload,
+inspect, dropped…):
+
+- Registry: WEAPON_VIEWMODELS in modules/app/viewmodel.ts. One entry per
+  weapon: label (must match the parser + demoAudio.ts EXACTLY), file
+  (assets/models/<gun>.glb), unsilencedRaw ('weapon_usp'/'weapon_m4a1'
+  for the two silencer guns), anims override (USP-S and M4A1-S play
+  'reload_silent' — their silenced reload clip).
+- Where the GLBs come from (the packer pipeline):
+    node scripts/pack-all-viewmodels.mjs            # all 35 weapons
+    node scripts/pack-all-viewmodels.mjs glock18    # re-pack one
+  Each weapon becomes ONE GLB = the idle clip's skeleton (the template
+  rig) + grafted real meshes (shared/arms/weapon_arms.gltf = arms,
+  weapon body HD variant, magazine) + every clip's animation re-targeted
+  onto that skeleton. Clip names are normalized to what the app plays:
+  shoot / reload / reload_silent / idle / draw / inventory_inspect /
+  dropped (the weapon export's own weapon-only clips are kept prefixed
+  'model_' so the full first-person clips win the real names).
+- KNOWN PIPELINE FACTS (learned the hard way, do not re-learn them):
+  * Compression = WebP textures ONLY (gltf-transform webp). The meshopt
+    geometry pass CORRUPTS this rig's animation/skinning data (stretched
+    rubber arms) — geometry must stay exact. Files are 5-20 MB each.
+  * The Source 2 export indexes vertex JOINTS_0 by NODE index, not by
+    skin-joint index. All bone mapping goes through node names.
+  * The arms mesh has two material layers (bare arm / glove) that share
+    one vertex pool but carry DIFFERENT joint assignments per layer —
+    after a glTF merge the accessors get deduplicated into ONE shared
+    accessor and reskinning one layer overwrote the other (the
+    "rubber-hose arms" bug). pack-viewmodel.mjs clones shared accessors
+    per prim before reskinning (detachSharedAttributes).
+  * Deformation is verified against Valve's own skin data: applying the
+    raw clip + Valve's inverse-bind matrices to the raw arms mesh gives
+    bit-equal results (median error 0.0).
+- Viewmodel placement: the rigs are authored RELATIVE TO THE PLAYER'S
+  EYE (rig origin = eye, rig forward = +z). VIEWMODEL_TRANSFORM is now
+  scale 31.6 (plain meters-to-CS-units), position (0,0,0), rotation
+  Y=180°. The rest pose is the hanging reference pose; the app autoplays
+  the 'idle' clip (that is where the grip pose lives). Shoot/reload keep
+  their authored root motion — no procedural tilt any more.
+- Test harnesses (dev server on port 5200, nothing ships):
+    /vmtest.html?model=<gun>.glb   live POV tuning (sliders, buttons,
+                                   'h' toggles the silencer)
+    /vmshot.html?model=<gun>.glb   screenshot harness; ?clip=&t= freezes
+                                   a frame, ?save=1&name=x.png POSTs
+                                   the frame to /tmp/shots/, tint=
+                                   glove|arm color-codes a material
+  Background-tab lesson: both pages use a setTimeout loop (rAF pauses
+  in background tabs).
+- STILL MISSING (deliberate): per-knife viewmodels (the parser reports
+  every knife as 'Faca' — needs item-definition-index work first);
+  character/third-person models (awaiting go-ahead).
 
 ╔════════════════════════════════════════════════════════════════════╗
 ║  BLOCK 3 — SOUNDS  (the whole audio system, and exactly where      ║
@@ -248,10 +290,11 @@ demoAudio.ts                               [SOURCE, safe to change]
 - Everything audio. See BLOCK 3 for the full placement guide.
 
 viewmodel.ts                               [SOURCE, safe to change]
-- First-person weapon viewmodels. Registry WEAPON_VIEWMODELS, transforms,
-  one-shot animation handling (shoot/reload clips are stripped of their
-  root motion — the reload tilt is procedural, matched to reference
-  footage), crossfade transitions (~120 ms), clips hold their final pose.
+- First-person weapon viewmodels. Registry WEAPON_VIEWMODELS, the
+  eye-relative transform, lazy load per weapon (MeshoptDecoder kept for
+  older compressed GLBs), one-shot handling (shoot/draw crossfade ~120 ms
+  and hold their final pose; idle breathes between shots). The shipped
+  clips carry their authored root motion — nothing is stripped.
 
 style.css                                  [SOURCE, safe to change]
 - Every look: colors, fonts, sizes, roster/killfeed styling, rounded
@@ -338,9 +381,23 @@ scripts/build-parser-wasm.mjs              [SOURCE]
 scripts/finalize-appimage.py               [SOURCE]
 - Type 2 AppImage marker + atomic copy to the project root.
 
-scripts/weapon-to-glb.py                   [SOURCE, unused while viewmodel
-                                            expansion is halted]
-- Packs a weapon export into a GLB viewmodel.
+scripts/pack-viewmodel.mjs                 [SOURCE — THE viewmodel packer]
+- Builds ONE first-person viewmodel GLB per weapon:
+    node scripts/pack-viewmodel.mjs <weaponModelDir> <clipDir> <out.glb>
+- Template = the idle clip's skeleton; grafts arms/body/mag meshes and
+  re-skins them onto the animated rig; re-targets every clip; normalizes
+  clip names; drops the _legacy body variant and empty_mesh_reference
+  placeholders; zeroes orphaned vertices' skin data.
+
+scripts/pack-all-viewmodels.mjs            [BATCH wrapper]
+- Runs the packer for every weapon the app supports (see its CLIP_DIR
+  map for the weapon -> clip-folder pairing; USP-S uses
+  pistol/_default_pistol, M4A1-S uses rifle/_default_rifle, Dual
+  Berettas' skins carry _l/_r part bones), then WebP-compresses.
+
+scripts/weapon-to-glb.py                   [SOURCE, superseded]
+- The OLD weapon-only packer. Kept for reference; the pack-*.mjs
+  pipeline replaced it.
 
 build-appimage.sh                          [THE build entry point]
 
@@ -359,7 +416,8 @@ sounds/weapons/  ~1150 wav/mp3 in per-gun folders (see BLOCK 3)
 sounds/player/   footsteps (concrete_ct_01..17.wav)
 icons/cs2/       111 SVGs (weapons, armor, defuse kit, C4, headshot...)
 map_icons/       48 map badge SVGs
-models/          usp_silencer.glb (the shipped first-person viewmodel)
+models/          35 first-person viewmodel GLBs (~394 MB total; each
+                 5-20 MB, loaded lazily only when that weapon shows)
 cs2.jpg          logo the app icon was made from
 
 Original untouched CS2 export:

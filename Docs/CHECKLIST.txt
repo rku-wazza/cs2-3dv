@@ -385,3 +385,25 @@ Everything else in this file is polish or cosmetics by comparison.
 
 [24 Nov] USP-S viewmodel: DONE (first-person gun in POV view, driven by shot/reload/silencer data). NEXT: user verification in desktop build; then generalize weapon-to-glb.py to the other ~39 weapon exports; optionally draw/holster poses, arms model from a future VPK extraction, wall-clip fix via second render pass.
 [24 Nov] Viewmodel registry generalized: adding a weapon = 1 converter command + 1 WEAPON_VIEWMODELS line (recipe in PROJECT_FILE_GUIDE.txt). User can now add models/animations on their own.
+
+25 NOVEMBER 2026 — FULL FIRST-PERSON VIEWMODELS SHIPPED (ALL 35 WEAPONS)
+=======================================================================
+- Every weapon the parser names now has a COMPLETE first-person rig in
+  POV view: CS2's own arms model (bare arm + fingerless glove), the
+  weapon with its magazine, and the game's full clip set (idle breathing,
+  draw, shoot recoil, reload with the magazine dropping out and being
+  reinserted, inspect, dropped states).
+- The "rubber-hose arms" bug (user recording 25 Nov) was a real data bug:
+  after glTF merging, the arms' two material layers shared one joint
+  accessor, so the second layer's reskin overwrote the first's bone
+  assignments. Fixed by cloning shared accessors per layer; deformation
+  verified bit-equal against Valve's own clip + skin data.
+- Loading uses WebP texture compression with exact geometry (the meshopt
+  geometry pass corrupts this rig's animation data — documented in the
+  project guide). Placement: rigs are authored relative to the player's
+  eye; shipped transform is scale 31.6, zero offset, Y=180°.
+- All 35 packed GLBs committed; viewmodel.ts updated (normalized clip
+  names, authored root motion kept, procedural reload tilt removed,
+  idle autoplay, silenced reload mapping).
+- Known gaps (deliberate): per-knife viewmodels need item-definition-
+  index parser work; characters/third-person models not requested yet.
