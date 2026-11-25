@@ -494,6 +494,52 @@ for (const f of clipFiles) {
   }
 }
 
+// ---- weapon-chain frame fix ----------------------------------------------
+// The Source 2 Viewer clip decompile re-bases the skeleton (it puts a
+// constant 120° twist on 'root_motion' and moves 'wpn' to x=0.4318) but
+// leaves the WEAPON-chain animation keys in the original un-twisted frame.
+// Applying them as-is corrupts every weapon motion: the reload's ~45°
+// muzzle-up swing renders as a flat ~13° wobble with a nose-down dip.
+// Fix: for the reload clips (verified frame-by-frame against real CS2
+// reload footage; the idle/draw/shoot keys are already consistent as-is)
+// pre-multiply each weapon-root rotation key by the inverse twist.
+{
+  const wpnNode = doc.getRoot().listNodes().find(n => n.getName() === 'wpn')
+  const weaponChain = new Set()
+  if (wpnNode) {
+    const walk = (n) => { weaponChain.add(n); for (const c of n.listChildren()) walk(c) }
+    walk(wpnNode)
+  }
+  const rm = doc.getRoot().listNodes().find(n => n.getName() === 'root_motion')
+  const qr = new THREE.Quaternion(...((rm?.getRotation()) ?? [0, 0, 0, 1]))
+  const Cinv = new THREE.Quaternion(-qr.x, -qr.y, -qr.z, qr.w) // inverse twist
+  const fixClips = new Set(['reload'])
+  for (const a of doc.getRoot().listAnimations()) {
+    if (!fixClips.has(a.getName())) continue
+    for (const ch of a.listChannels()) {
+      const t = ch.getTargetNode()
+      // Only the wpn node's rotation keys need the frame fix (verified
+      // frame-by-frame against CS2 reload footage); conjugating the whole
+      // chain or the translations flings the gun off-frame.
+      if (t !== wpnNode || ch.getTargetPath() !== 'rotation') continue
+      const src = ch.getSampler()
+      const inArr = Array.from(src.getInput().getArray())
+      const outArr = Array.from(src.getOutput().getArray())
+      for (let i = 0; i < outArr.length; i += 4) {
+        const q = new THREE.Quaternion(outArr[i], outArr[i + 1], outArr[i + 2], outArr[i + 3])
+        const p = Cinv.clone().multiply(q)
+        outArr[i] = p.x; outArr[i + 1] = p.y; outArr[i + 2] = p.z; outArr[i + 3] = p.w
+      }
+      const inAcc = doc.createAccessor().setType('SCALAR').setArray(new Float32Array(inArr))
+      const outAcc = doc.createAccessor().setType('VEC4').setArray(new Float32Array(outArr))
+      const sampler = doc.createAnimationSampler().setInput(inAcc).setOutput(outAcc).setInterpolation(src.getInterpolation())
+      a.addSampler(sampler)
+      ch.setSampler(sampler)
+      if (!a.listChannels().some(c => c.getSampler() === src)) src.dispose()
+    }
+  }
+}
+
 // Single buffer for GLB, then drop unused properties.
 // Also drop the extra scenes brought in by mergeDocuments — three.js parses
 // every scene, and the merged clip scenes only carry stripped placeholders.

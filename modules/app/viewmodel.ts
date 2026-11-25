@@ -26,6 +26,80 @@ export const VIEWMODEL_TRANSFORM = {
 }
 const { SCALE, POSITION, ROTATION } = { SCALE: VIEWMODEL_TRANSFORM.scale, POSITION: VIEWMODEL_TRANSFORM.position, ROTATION: VIEWMODEL_TRANSFORM.rotation }
 
+// ---- hand IK (the game's own layer) ---------------------------------------
+// CS2's viewmodel animgraph (animation/graphs/viewmodel/viewmodel.vnmgraph,
+// nodes 'RightHandIK'/'LeftHandIK') animates the weapon and then re-solves
+// each arm with two-bone IK so hand_R/hand_L land on the wpnHand_R/wpnHand_L
+// grip markers, which ride the weapon chain. The decompiled clips carry the
+// FK arm keys as a base only — without this IK the arms ignore the weapon's
+// motion during reloads/draws (gun swings up, arms stay planted).
+
+/** Overwrite obj's local quaternion so its WORLD rotation becomes qWorld. */
+function setWorldQuat(obj: THREE.Object3D, qWorld: THREE.Quaternion) {
+  const pq = new THREE.Quaternion()
+  obj.parent!.getWorldQuaternion(pq)
+  obj.quaternion.copy(pq.invert().multiply(qWorld))
+}
+
+/** Two-bone IK: rotate `upper` and `lower` so `eff` (the wrist) reaches
+ *  `target` (world space). Elbow bend side follows the FK pose (pole = the
+ *  FK elbow direction, matching the graph's blendMode 'Effector'). */
+function solveTwoBoneIK(upper: THREE.Object3D, lower: THREE.Object3D, eff: THREE.Object3D, target: THREE.Vector3) {
+  const S = upper.getWorldPosition(new THREE.Vector3())
+  const E0 = lower.getWorldPosition(new THREE.Vector3())
+  const H0 = eff.getWorldPosition(new THREE.Vector3())
+  const upperLen = E0.distanceTo(S)
+  const lowerLen = H0.distanceTo(E0)
+  if (upperLen < 1e-6 || lowerLen < 1e-6) return
+  const dirST = target.clone().sub(S)
+  const D = THREE.MathUtils.clamp(dirST.length(), Math.abs(upperLen - lowerLen) + 1e-4, upperLen + lowerLen - 1e-4)
+  dirST.normalize()
+  // Pole: keep the elbow bending the same way as the FK pose.
+  const elbowDir = E0.clone().sub(S)
+  const pole = elbowDir.clone().addScaledVector(dirST, -elbowDir.dot(dirST))
+  if (pole.lengthSq() < 1e-8) pole.crossVectors(dirST, new THREE.Vector3(0, 1, 0))
+  if (pole.lengthSq() < 1e-8) pole.set(1, 0, 0)
+  pole.normalize()
+  const cosBeta = THREE.MathUtils.clamp(
+    (upperLen * upperLen + D * D - lowerLen * lowerLen) / (2 * upperLen * D), -1, 1)
+  const beta = Math.acos(cosBeta)
+  const E1 = S.clone()
+    .addScaledVector(dirST, upperLen * Math.cos(beta))
+    .addScaledVector(pole, upperLen * Math.sin(beta))
+  // Upper: world rotation that swings the elbow E0 -> E1.
+  const qUdelta = new THREE.Quaternion().setFromUnitVectors(
+    E0.clone().sub(S).normalize(), E1.clone().sub(S).normalize())
+  const qUworld = qUdelta.clone().multiply(upper.getWorldQuaternion(new THREE.Quaternion()))
+  // Where elbow/hand sit after the upper swing alone.
+  const E0r = E0.clone().sub(S).applyQuaternion(qUdelta).add(S)
+  const H0r = H0.clone().sub(E0).applyQuaternion(qUdelta).add(E0r)
+  // Lower: additional world rotation that lands the hand on the target.
+  const qLdelta = new THREE.Quaternion().setFromUnitVectors(
+    H0r.clone().sub(E0r).normalize(), target.clone().sub(E0r).normalize())
+  const oldLowerWorld = lower.getWorldQuaternion(new THREE.Quaternion())
+  const qLworld = qLdelta.multiply(qUdelta.clone().multiply(oldLowerWorld))
+  setWorldQuat(upper, qUworld)
+  setWorldQuat(lower, qLworld)
+}
+
+/** The game's RightHandIK/LeftHandIK layer, applied after the mixer pose.
+ *  `leftIK` mirrors the graph's WPN_DISABLE_LEFT_HAND_IK event (the game
+ *  frees the left hand from the grip while the clip handles the mag). */
+export function applyHandIK(root: THREE.Object3D, leftIK = true) {
+  const upR = root.getObjectByName('arm_upper_R')
+  const loR = root.getObjectByName('arm_lower_R')
+  const haR = root.getObjectByName('hand_R')
+  const tgR = root.getObjectByName('wpnHand_R')
+  if (upR && loR && haR && tgR) solveTwoBoneIK(upR, loR, haR, tgR.getWorldPosition(new THREE.Vector3()))
+  if (leftIK) {
+    const upL = root.getObjectByName('arm_upper_L')
+    const loL = root.getObjectByName('arm_lower_L')
+    const haL = root.getObjectByName('hand_L')
+    const tgL = root.getObjectByName('wpnHand_L')
+    if (upL && loL && haL && tgL) solveTwoBoneIK(upL, loL, haL, tgL.getWorldPosition(new THREE.Vector3()))
+  }
+}
+
 // Live transform: VIEWMODEL_TRANSFORM is the shipped default; the in-app
 // WEAPON POV sliders write into this holder so tuning survives model loads.
 export const viewmodelRuntime = {
@@ -107,11 +181,13 @@ export class WeaponViewmodel {
   private mixer: THREE.AnimationMixer
   private actions: Record<string, THREE.AnimationAction> = {}
   private silencer: THREE.Object3D | null = null
+  private root: THREE.Object3D
   private queue: VmEvent[] = []
   private queueIdx = 0
   private lastT = -1
 
   private constructor(private config: WeaponViewmodelConfig, gltfScene: THREE.Object3D, animations: THREE.AnimationClip[]) {
+    this.root = gltfScene
     this.group.add(gltfScene)
     this.group.scale.setScalar(viewmodelRuntime.scale)
     this.group.position.copy(viewmodelRuntime.position)
@@ -193,6 +269,13 @@ export class WeaponViewmodel {
       }
     }
     this.mixer.update(dt)
+    // The game's own layer: IK-solve the arms onto the weapon grips
+    // (viewmodel.vnmgraph RightHandIK/LeftHandIK). Left IK is disabled while
+    // the reload clip plays so the left hand can do the mag work (the game
+    // fires WPN_DISABLE_LEFT_HAND_IK when the mag ejects).
+    const reloadName = this.config.anims?.reload ?? 'reload'
+    const reloading = this.actions[reloadName]?.isRunning() ?? false
+    applyHandIK(this.root, !reloading)
     this.lastT = t
   }
 

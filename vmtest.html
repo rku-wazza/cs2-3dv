@@ -17,8 +17,11 @@
   <button data-act="shoot">shoot</button>
   <button data-act="shoot_unsilenced">shoot_unsilenced</button>
   <button data-act="reload">reload</button>
+  <button id="stopact">STOP → idle</button>
   <span class="grp"><label><input type="checkbox" id="pov" checked> POV framing</label></span>
+  <span class="grp" style="background:#1c3a5e;border-radius:4px;padding:2px 8px;color:#9cc8ff;font-weight:700">▼ ARMS + HANDS + CAMERA (moves the whole viewmodel)</span>
   <span class="grp" id="tuners"></span>
+  <span class="grp" style="background:#3a2a10;border-radius:4px;padding:2px 8px;color:#ffd28a;font-weight:700">▼ GUN ONLY (hands stay put)</span>
   <span class="grp" id="guntuners"></span>
   <span class="grp"><button id="copygun">COPY GUN</button><span id="gunout" style="font-family:monospace"></span></span>
   <span class="grp"><span id="out"></span></span>
@@ -29,7 +32,7 @@ window.addEventListener("unhandledrejection", e=>window.__warns.push("REJECTION 
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { VIEWMODEL_TRANSFORM as T } from '/modules/app/viewmodel.ts'
+import { VIEWMODEL_TRANSFORM as T, applyHandIK } from '/modules/app/viewmodel.ts'
 import * as T3 from 'three'
 window.__T3 = T3
 
@@ -87,14 +90,25 @@ loader.load('/models/'+modelFile, gltf => {
 const state = { x: T.position.x, y: T.position.y, z: T.position.z, s: T.scale, ry: T.rotation.y, rx: T.rotation.x, rz: T.rotation.z }
 const tuners = document.getElementById('tuners')
 for (const [key, label, min, max, step] of [
-  ['x', 'px', -80, 80, 0.5], ['y', 'py', -60, 20, 0.5], ['z', 'pz', -90, -5, 0.5],
+  ['x', 'px', -80, 80, 0.5], ['y', 'py', -60, 40, 0.5], ['z', 'pz', -90, 40, 0.5],
   ['s', 'scale', 0.2, 80, 0.05], ['ry', 'rotY', -3.2, 3.2, 0.05], ['rx', 'rotX', -0.6, 0.6, 0.02], ['rz', 'rotZ', -0.6, 0.6, 0.02],
 ]) {
-  const l = document.createElement('label'); l.textContent = label + ' '
+  const wrap = document.createElement('span'); wrap.style.display = 'inline-flex'; wrap.style.alignItems = 'center'; wrap.style.gap = '3px'
+  const l = document.createElement('b'); l.textContent = label; l.style.fontWeight = '600'
   const i = document.createElement('input'); i.type = 'range'; i.min = min; i.max = max; i.step = step; i.value = state[key]
-  const v = document.createElement('span'); v.textContent = state[key]
-  i.oninput = () => { state[key] = parseFloat(i.value); v.textContent = i.value; apply(); show() }
-  l.appendChild(i); l.appendChild(v); tuners.appendChild(l)
+  const n = document.createElement('input'); n.type = 'number'; n.min = min; n.max = max; n.step = step; n.value = state[key]
+  n.style.width = '64px'; n.style.padding = '1px 3px'
+  const set = (val, from) => {
+    const v = parseFloat(val); if (Number.isNaN(v)) return
+    state[key] = v
+    if (from !== 'slide') i.value = v
+    if (from !== 'num') n.value = v
+    apply(); show()
+  }
+  i.oninput = () => set(i.value, 'slide')
+  n.oninput = () => set(n.value, 'num')
+  n.onchange = () => set(n.value, 'num')
+  wrap.append(l, i, n); tuners.appendChild(wrap)
 }
 function apply() {
   if (!vmRoot) return
@@ -182,6 +196,10 @@ document.getElementById('copygun').onclick = () => {
 }
 document.querySelectorAll('#bar button[data-act]').forEach(b => b.onclick = () => {
   const a = actions[b.dataset.act]; if (a) { a.reset(); a.play() }
+document.getElementById('stopact').onclick = () => {
+  for (const [k, act] of Object.entries(actions)) { if (k !== 'idle') act.stop() }
+  actions['idle']?.reset().play()
+}
 })
 document.getElementById('pov').onchange = e => { applyMode() }
 function applyMode() {
@@ -232,6 +250,9 @@ let last = performance.now()
 function loop() {
   const now = performance.now(), dt = (now - last) / 1000; last = now
   mixer.update(dt)
+  // Game layer: IK-solve the arms onto the weapon grips. Left IK follows
+  // the game's WPN_DISABLE_LEFT_HAND_IK (off while reload plays).
+  if (window.__scene) applyHandIK(window.__scene, !(actions['reload']?.isRunning()))
   const pov = document.getElementById('pov').checked
   if (pov) {
     camera.position.set(0, 0, 0)
