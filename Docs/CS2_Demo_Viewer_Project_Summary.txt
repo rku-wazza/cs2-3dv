@@ -1862,3 +1862,30 @@ Baseline measured on mir.dem (226 MB): full parse = ~97 s (dominated by the coll
   cs2_files_export/soundevents/ (the user's decompiled CS2 soundevent
   tables — verified against the community dump, value-for-value).
 - Code references updated to the Docs/ paths; tsc clean.
+
+25 NOVEMBER 2026 — SOUNDS GROUND TRUTH APPLIED + DOCS CONSOLIDATED
+==================================================================
+- User provided their own decompiled CS2 soundevent tables
+  (cs2_files_export/soundevents/, incl. game_sounds_weapons.vsndevts).
+  Verified against the community dump: value-for-value identical for the
+  C4 blocks. Extracted ALL 747 weapon soundevents into
+  Docs/cs2_soundevents_weapons_extract.json (files, volume, pitch,
+  distance_volume_mapping_curve per event).
+- Rebuilt the gunshot layer on that ground truth (SHOT_GROUND_TRUTH in
+  demoAudio.ts): every weapon now plays the game's EXACT volume (M249
+  1.7, Glock 1.0 at pitch 0.9 — the reason the Glock sounds the way it
+  does; M4A4 at pitch 1.2 vs M4A1-S loud at 1.1), the game's own variant
+  file lists (AK-47 = 01/02/04 without _03, Galil = _01 only, Glock =
+  _02 only, M4A4 = _01/_02) and the soundevent's verbatim distance
+  curve (full volume holds to ~175 u then declines to ~0.02 by 2500 u;
+  silencers hold to ~164 u and die by 1400 u). Close->distant crossfade
+  band moved to 800-2400 u to match the SingleDistant curves.
+- Absolute cue volume (vol field) added to the engine: ground-truth
+  soundevent volumes replace the category base when present.
+- Docs consolidated into Docs/ per user instruction: the diverged root
+  summary stub was merged back (11 post-snapshot sections recovered
+  from git history), the summary got a highlighted TABLE OF CONTENTS,
+  and PROJECT_FILE_GUIDE.txt was fully rewritten with banner blocks and
+  the complete sound-placement recipes (which file goes where and which
+  demoAudio.ts table to register it in).
+- tsc clean. NOT built into an AppImage yet.

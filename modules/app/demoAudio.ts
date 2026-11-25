@@ -64,12 +64,14 @@ const grenadeSounds: Record<string, { throw: string; detonate: string[] }> = {
   fire: { throw:'molotov/grenade_throw.wav', detonate:['molotov/molotov_detonate_1.wav','molotov/molotov_detonate_2.wav','molotov/molotov_detonate_3.wav'] },
 }
 
-export type DemoSoundCue = { t: number; sounds: string[]; position?: Point3; steamId?: string; kind: CueKind; local?: boolean | number; distant?: { sounds: string[]; gain: number }; gain?: number; pitch?: number; curve?: DistanceCurve }
+export type DemoSoundCue = { t: number; sounds: string[]; position?: Point3; steamId?: string; kind: CueKind; local?: boolean | number; distant?: { sounds: string[]; gain: number }; gain?: number; pitch?: number; curve?: AnyCurve; vol?: number; crossfade?: [number, number] }
 /** Ground-truth playback overrides, transcribed from CS2's decompiled
  *  soundevent definitions (Vauff/cs2_dumps). gain multiplies the kind's base
  *  volume, pitch is the exact playback rate (beats the random shot-rate
  *  jitter), curve selects the soundevent's distance_volume_mapping_curve. */
 export type DistanceCurve = 'linear1300' | 'c4plant' | 'c4arm' | 'c4disarm' | 'flat'
+/** Inline distance curves (verbatim from a soundevent) are also accepted. */
+export type AnyCurve = DistanceCurve | [number, number][]
 export type DemoSoundCueGroundTruth = { gain?: number; pitch?: number; curve?: DistanceCurve }
 
 /** Cue categories decide the base volume (the game mixes handling sounds quieter
@@ -91,8 +93,8 @@ const DISTANCE_CURVES: Record<DistanceCurve, [number, number][]> = {
   // c4.explode: full volume everywhere (the blast is map-wide).
   flat: [[0, 1], [1100, 1]],
 }
-function sampleDistanceCurve(curve: DistanceCurve, distance: number): number {
-  const pts = DISTANCE_CURVES[curve]
+function sampleDistanceCurve(curve: AnyCurve, distance: number): number {
+  const pts = typeof curve === 'string' ? DISTANCE_CURVES[curve] : curve
   if (distance <= pts[0][0]) return pts[0][1]
   for (let i = 1; i < pts.length; i++) {
     if (distance <= pts[i][0]) {
@@ -179,6 +181,51 @@ const SILENCER_SHOTS: Record<string, { unsilencedRaw: string; silenced: string[]
   },
 }
 
+/** Per-weapon shot ground truth, transcribed verbatim from the user's
+ *  decompiled CS2 soundevent tables
+ *  (cs2_files_export/soundevents/game_sounds_weapons.vsndevts; extract in
+ *  Docs/cs2_soundevents_weapons_extract.json). volume/pitch/curve are the
+ *  soundevent's own numbers; files are the soundevent's vsnd list filtered
+ *  to clips present in assets/sounds/weapons/. gunSoundCue prefers this
+ *  table over firearmSounds and skips the generic audibility model. */
+const SHOT_GROUND_TRUTH: Record<string, { volume: number; pitch?: number; curve: [number, number][]; files?: string[]; unsilenced?: { volume: number; pitch?: number; curve: [number, number][]; files: string[] } }> = {
+  'AK-47': { volume: 1.1, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.014706]], files: ['ak47/ak47_02.wav', 'ak47/ak47_01.wav', 'ak47/ak47_04.wav'] },
+  'AUG': { volume: 0.9, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.014706]], files: ['aug/aug_01.wav', 'aug/aug_02.wav', 'aug/aug_03.wav', 'aug/aug_04.wav'] },
+  'AWP': { volume: 1.0, curve: [[175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2800.0, 0.047794]], files: ['awp/awp_01.wav', 'awp/awp_02.wav'] },
+  'PP-Bizon': { volume: 0.8, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.0]], files: ['bizon/bizon_01.wav', 'bizon/bizon_02.wav'] },
+  'CZ75-Auto': { volume: 0.8, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.011029]], files: ['cz75a/cz75_01.wav', 'cz75a/cz75_02.wav', 'cz75a/cz75_03.wav'] },
+  'Deagle': { volume: 0.9, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.014706]], files: ['deagle/deagle_01.wav', 'deagle/deagle_02.wav'] },
+  'Dual Berettas': { volume: 1.0, pitch: 1.1, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.022059]], files: ['elite/elites_01.wav', 'elite/elites_02.wav', 'elite/elites_03.wav', 'elite/elites_04.wav'] },
+  'FAMAS': { volume: 0.9, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.033088]], files: ['famas/famas_01.wav', 'famas/famas_02.wav', 'famas/famas_03.wav'] },
+  'Five-SeveN': { volume: 1.0, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.011029]], files: ['fiveseven/fiveseven_01.wav'] },
+  'G3SG1': { volume: 1.0, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.011029]], files: ['g3sg1/g3sg1_01.wav', 'g3sg1/g3sg1_02.wav', 'g3sg1/g3sg1_03.wav'] },
+  'Galil AR': { volume: 1.0, pitch: 1.1, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.022059]], files: ['galilar/galil_01.wav'] },
+  'Glock-18': { volume: 1.0, pitch: 0.9, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.0]], files: ['glock18/glock_02.wav'] },
+  'P2000': { volume: 1.0, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.022059]], files: ['hkp2000/hkp2000_01.wav', 'hkp2000/hkp2000_02.wav', 'hkp2000/hkp2000_03.wav'] },
+  'M249': { volume: 1.7, curve: [[25.0, 0.8], [30.0, 0.8], [175.714279, 0.8], [1157.142822, 0.290441], [2500.0, 0.011029]], files: ['m249/m249_01.wav', 'm249/m249_02.wav', 'm249/m249_03.wav'] },
+  'M4A4': { volume: 1.0, pitch: 1.2, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.018382]], files: ['m4a1/m4a1_01.wav', 'm4a1/m4a1_02.wav'] },
+  'M4A1-S': { volume: 0.8, curve: [[25.0, 0.7], [30.0, 1.0], [164.0, 1.0], [428.0, 0.618557], [804.0, 0.226804], [1300.0, 0.05], [1400.0, 0.0]], files: ['m4a1/m4a1_silencer_01.wav'], unsilenced: { volume: 1.0, pitch: 1.1, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.018382]], files: ['m4a1/m4a1_01.wav', 'm4a1/m4a1_02.wav', 'm4a1/m4a1_03.wav', 'm4a1/m4a1_04.wav'] } },
+  'MAC-10': { volume: 0.65, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.0]], files: ['mac10/mac10_01.wav', 'mac10/mac10_02.wav'] },
+  'MAG-7': { volume: 0.9, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.0]], files: ['mag7/mag7_01.wav', 'mag7/mag7_02.wav'] },
+  'MP5-SD': { volume: 1.0, curve: [[25.0, 0.8], [30.0, 1.0], [164.0, 1.0], [428.0, 0.618557], [804.0, 0.226804], [1300.0, 0.05], [1400.0, 0.0]], files: ['mp5/mp5_01.wav'] },
+  'MP7': { volume: 1.0, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.022059]], files: ['mp7/mp7_01.wav', 'mp7/mp7_02.wav', 'mp7/mp7_03.wav'] },
+  'MP9': { volume: 0.75, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.018382]], files: ['mp9/mp9_01.wav', 'mp9/mp9_02.wav', 'mp9/mp9_03.wav', 'mp9/mp9_04.wav'] },
+  'Negev': { volume: 1.0, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.0]], files: ['negev/negev_01.wav', 'negev/negev_02.wav'] },
+  'Nova': { volume: 0.9, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1178.571411, 0.3125], [2150.0, 0.011029]], files: ['nova/nova-1.wav'] },
+  'P250': { volume: 0.9, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.0]], files: ['p250/p250_01.wav'] },
+  'P90': { volume: 0.8, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.0]], files: ['p90/p90_01.wav', 'p90/p90_02.wav'] },
+  'R8 Revolver': { volume: 0.8, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.018382]], files: ['revolver/revolver-1_01.wav'] },
+  'Sawed-Off': { volume: 0.9, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.0]], files: ['sawedoff/sawedoff-1.wav'] },
+  'SCAR-20': { volume: 1.0, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.014706]], files: ['scar20/scar20_01.wav', 'scar20/scar20_02.wav', 'scar20/scar20_03.wav'] },
+  'SG 553': { volume: 0.9, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.025735]], files: ['sg556/sg556_01.wav', 'sg556/sg556_02.wav', 'sg556/sg556_03.wav', 'sg556/sg556_04.wav'] },
+  'SSG 08': { volume: 0.8, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [578.571411, 0.764706], [1342.857178, 0.389706], [2500.0, 0.033088]], files: ['ssg08/ssg08_01.wav'] },
+  'Tec-9': { volume: 0.8, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.022059]], files: ['tec9/tec9_02.wav'] },
+  'UMP-45': { volume: 0.9, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.0]], files: ['ump45/ump45_02.wav'] },
+  'USP-S': { volume: 0.6, curve: [[25.0, 0.8], [30.0, 1.0], [164.0, 1.0], [428.0, 0.618557], [804.0, 0.226804], [1300.0, 0.05], [1400.0, 0.0]], files: ['usp/usp_01.wav', 'usp/usp_02.wav', 'usp/usp_03.wav'], unsilenced: { volume: 0.8, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.0]], files: ['usp/usp_unsilenced_01.wav', 'usp/usp_unsilenced_02.wav', 'usp/usp_unsilenced_03.wav'] } },
+  'XM1014': { volume: 0.8, curve: [[25.0, 0.8], [30.0, 1.0], [175.714279, 1.0], [440.0, 0.735294], [1288.0, 0.330882], [2500.0, 0.0]], files: ['xm1014/xm1014-1.wav'] },
+  'Zeus x27': { volume: 0.35, curve: [[175.714279, 1.0], [847.714294, 0.261029], [2420.285645, 0.0]], files: ['taser/taser_shoot.wav'] },
+}
+
 export function gunSoundCue(t: number, weapon: string | undefined, position: Point3, steamId?: string, rawItem?: string): DemoSoundCue | undefined {
   let sounds: string[] | undefined
   const silencer = weapon ? SILENCER_SHOTS[weapon] : undefined
@@ -190,11 +237,20 @@ export function gunSoundCue(t: number, weapon: string | undefined, position: Poi
   }
   if (!sounds) sounds = weapon ? firearmSounds[weapon] : undefined
   if (!sounds?.length) return undefined
+  // Ground truth from the decompiled soundevents: exact volume, pitch,
+  // distance curve and the game's own variant list.
+  const gt: { volume: number; pitch?: number; curve: [number, number][]; files?: string[]; unsilenced?: { volume: number; pitch?: number; curve: [number, number][]; files: string[] } } | undefined = weapon ? SHOT_GROUND_TRUTH[weapon] : undefined
+  let gtUnsilenced: { volume: number; pitch?: number; curve: [number, number][]; files: string[] } | undefined
+  if (gt && silencer && gt.unsilenced && rawItem && rawItem === silencer.unsilencedRaw) gtUnsilenced = gt.unsilenced
+  const gtUse: { volume: number; pitch?: number; curve: [number, number][]; files?: string[] } | undefined = gtUnsilenced ?? gt
   // The game crossfades gunfire between the close crack layer and a separate
   // distant echo layer as the shooter gets farther away. The distant exports
   // are quieter recordings, so each carries a gain compensation measured from
   // the files (close RMS vs distant RMS).
   const distant = weapon ? DISTANT_SHOTS[weapon] : undefined
+  if (gtUse) {
+    return { t, sounds: gtUse.files ?? sounds, position, steamId, kind: 'shot' as const, vol: gtUse.volume, pitch: gtUse.pitch, curve: gtUse.curve, distant, crossfade: [800, 1600] as [number, number] }
+  }
   return distant ? { t, sounds, position, steamId, kind: 'shot', distant } : { t, sounds, position, steamId, kind: 'shot' }
 }
 
@@ -757,6 +813,8 @@ export class DemoAudio {
     // not, so the threshold sits between: footsteps now lead at 2.4).
     const base: Record<CueKind, number> = { shot: 0.95, grenade: 0.95, footstep: 2.4, jump: 1.0, land: 2.0, equip: 0.5, reload: 0.55, pickup: 0.5, bomb: 0.95 }
     let volume = (base[cue.kind] ?? 0.95) * (cue.gain ?? 1)
+    // Ground-truth soundevent volume is ABSOLUTE — it replaces the kind base.
+    if (cue.vol != null) volume = cue.vol
     let closeGain = volume
     let distantGain = 0
     // Per-weapon mix calibration: the exported Glock clips are already
@@ -801,7 +859,8 @@ export class DemoAudio {
       closeGain = volume
       distantGain = 0
       if (cue.distant?.sounds.length) {
-        const raw = (distance - 1000) / 800
+        const [cfStart, cfWidth] = cue.crossfade ?? [1000, 800]
+        const raw = (distance - cfStart) / cfWidth
         const w = Math.min(1, Math.max(0, raw))
         const wDist = w * w * (3 - 2 * w) // smoothstep
         if (wDist > 0.001) {
