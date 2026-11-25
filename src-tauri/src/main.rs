@@ -60,6 +60,36 @@ fn pick_demo_file() -> Option<serde_json::Value> {
     Some(serde_json::json!({ "path": path, "size": size, "modifiedMs": modified_ms }))
 }
 
+/// Content-addressed cache key: sha256 of the demo file bytes. Re-downloads,
+/// copies and moves of the same demo then share one cache entry — the old
+/// name|size|mtime key missed whenever the file's timestamp changed, forcing
+/// a full re-parse. Runs off the main thread (async).
+#[tauri::command]
+async fn demo_cache_key(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use sha2::{Digest, Sha256};
+        use std::io::Read;
+        let mut file = std::fs::File::open(&path).map_err(|e| format!("{}: {}", path, e))?;
+        let mut hasher = Sha256::new();
+        let mut buf = [0u8; 256 * 1024];
+        loop {
+            let n = file.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
+        let digest = hasher.finalize();
+        let mut hex = String::with_capacity(digest.len() * 2);
+        for b in digest {
+            hex.push_str(&format!("{:02x}", b));
+        }
+        Ok(format!("demo-sha256|{}", hex))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// File metadata for a dropped-path load (cache key + diagnostics).
 #[tauri::command]
 fn demo_file_info(path: String) -> Option<serde_json::Value> {
@@ -486,7 +516,7 @@ fn main() {
     capture_stderr_into_run_log();
 
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![audio_log, cache_read, cache_write, pick_demo_file, demo_file_info, parse_demo_path, parse_progress, parse_cancel, parse_wait])
+        .invoke_handler(tauri::generate_handler![audio_log, cache_read, cache_write, demo_cache_key, pick_demo_file, demo_file_info, parse_demo_path, parse_progress, parse_cancel, parse_wait])
         .setup(|app| {
             let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
             if let Some(window) = app.get_webview_window("main") {

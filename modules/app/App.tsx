@@ -452,7 +452,11 @@ function App() {
     const invoke=nativeApi.current
     if(!invoke){setBusy(false);return}
     try {
-      const cacheKey=cacheKeyFor(info.name,info.size,info.modifiedMs)
+      // Content-addressed key when available: same demo bytes hit the same
+      // cache entry even after the file was copied/moved/re-downloaded
+      // (the old name|size|mtime key missed on any timestamp change).
+      let cacheKey=cacheKeyFor(info.name,info.size,info.modifiedMs)
+      try{const contentKey=await invoke('demo_cache_key',{path:info.path});if(typeof contentKey==='string'&&contentKey)cacheKey=contentKey}catch{/* fall back to the stat key */}
       // Give React a beat to unmount the previous replay (dispose the 3D scene
       // and drop the old replay graph) before the big allocations below.
       await new Promise(r=>setTimeout(r,30))
@@ -814,9 +818,9 @@ function App() {
       </span>
       <span className="roster-money">{!p.disconnected&&`$${Math.max(0,p.money).toLocaleString('en-US')}`}</span>
       <span className="roster-utility-slot">{p.alive&&(p.grenades??[]).map((g,i)=>{const src=equipmentIcon(g);return src?<img key={`${g}-${i}`} src={src} alt={g} title={g}/>:null})}</span>
-      <span className="roster-kit-slot">{p.alive&&p.defuser&&<img src="/icons/cs2/defuser.svg" alt="Defuse kit" title="Defuse kit"/>}</span>
-      <span className="roster-armor-icon-slot">{p.alive&&p.armor>0&&<img className="roster-armor-icon" src={p.helmet?'/icons/cs2/armor_helmet.svg':'/icons/cs2/armor.svg'} alt={p.helmet?'Kevlar and helmet':'Kevlar'} title={p.helmet?'Kevlar and helmet':'Kevlar'}/>}</span>
-      <span className="roster-bomb-slot">{p.alive&&hasBomb&&<img src="/icons/cs2/c4.svg" alt="Bomb" title="Bomb"/>}</span>
+      <span className="roster-armor-icon-slot">{side==='left'&&<span className="roster-gear-slot kit">{p.alive&&p.defuser&&<img src="/icons/cs2/defuser.svg" alt="Defuse kit" title="Defuse kit"/>}</span>}{p.alive&&p.armor>0&&<img className="roster-armor-icon" src={p.helmet?'/icons/cs2/armor_helmet.svg':'/icons/cs2/armor.svg'} alt={p.helmet?'Kevlar and helmet':'Kevlar'} title={p.helmet?'Kevlar and helmet':'Kevlar'}/>}{side==='right'&&<span className="roster-gear-slot bomb">{p.alive&&hasBomb&&<img src="/icons/cs2/c4.svg" alt="Bomb" title="Bomb"/>}</span>}</span>
+      <span className="roster-kit-slot"/>
+      <span className="roster-bomb-slot"/>
     </button>
   }
   const sideAtTick=(steamId:string|null|undefined,tick:number):'CT'|'T'|undefined=>{

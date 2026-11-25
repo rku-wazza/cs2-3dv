@@ -677,3 +677,22 @@ select:focus-visible{outline:1px solid #49d9b9;outline-offset:1px}
 .roster-player.left .roster-name-row{justify-content:flex-start!important;text-align:left!important;align-self:start}
 .roster-kd{justify-self:stretch;text-align:center}
 .roster-money{font-size:clamp(10px,1.35cqw,13px)}
+
+/* Health number: heavy 900 was too bold — 650 keeps it readable without
+   shouting. */
+.roster-player>.roster-health{font-weight:650}
+
+/* Stat stack spacing: name top / K/D dead-center / economy bottom.
+   Equal grid rows + the kd block centered in its row (it used to hug the
+   name, leaving the big empty gap the user pointed at). */
+.roster-player{grid-template-rows:repeat(3,minmax(0,1fr))!important}
+.roster-kd{align-self:center}
+
+/* Hardlocked gear cluster around the armor icon: [kit][armor][bomb] on
+   left cards, mirrored on right cards. All three slots keep a fixed width
+   whether or not the item is held, so buying a defuse kit or picking up
+   the bomb never shifts the armor icon — the icon just appears in its
+   locked slot. The old kit/bomb grid areas stay reserved but empty. */
+.roster-player>.roster-armor-icon-slot{display:grid!important;grid-template-columns:repeat(2,clamp(13px,1.4cqw,18px));align-items:center!important;justify-content:center!important;column-gap:clamp(2px,.3cqw,4px);padding-bottom:1px}
+.roster-player .roster-gear-slot{display:flex;align-items:center;justify-content:center;min-width:0;height:100%}
+.roster-player .roster-gear-slot img{width:clamp(11px,1.2cqw,15px);height:clamp(12px,1.3cqh,16px);object-fit:contain}

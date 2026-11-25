@@ -154,3 +154,31 @@
   (native parse) still show their true %.
 - Verified in the dev harness; tsc clean. NOT built into an AppImage yet
   (user asked to hold builds).
+
+25 NOVEMBER 2026 — ROSTER GEAR SLOTS + AUDIO LIMITER + CONTENT CACHE KEY
+=======================================================================
+- Roster stat stack: K/D now vertically centered between the name (top)
+  and economy (bottom) — equal 1fr rows plus align-self:center (the kd
+  block used to hug the name). Health number boldness 900 -> 650.
+- Gear icons hardlocked around the armor icon: CT cards [kit][armor],
+  T cards [armor][bomb] — two fixed-width slots per side; a bought kit or
+  a picked-up bomb appears in its locked slot and shifts nothing. The
+  old kit/bomb grid areas stay reserved but empty. Side-correct: kits
+  only render on CT cards, the C4 only on T cards.
+- Layered gunfire choppiness fixed at the mixer: the master bus was a
+  bare gain node — a spray stacked 3-5 s shot voices that summed past
+  full scale and hard-clipped. Added a fast transparent limiter
+  (DynamicsCompressor -8 dB / 8:1), smoothed the shot tail fade from a
+  linear gate to an exponential decay (setTargetAtTime), and capped shot
+  voices at 32 (extras are inaudible mush; dropping them protects the
+  mix). This also softens the harsh end of the already-clipped Glock
+  source clips.
+- Cache keys are now content-addressed: new async Rust command
+  demo_cache_key sha256-hashes the demo file (spawn_blocking); App.tsx
+  uses it with fallback to the old name|size|mtime key. Moving, copying
+  or re-downloading a demo no longer forces a full re-parse. STOP REPLAY
+  never deleted the cache (state dir holds both mir.dem entries,
+  281 MB + 307 MB) — the user's second demo was slow because a first
+  load of THAT file must parse (44-67 s) plus decode (~13 s); same-name
+  re-downloads previously missed the cache on mtime change, now they hit.
+- tsc clean; cargo check clean. NOT built into an AppImage yet.

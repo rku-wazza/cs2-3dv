@@ -556,9 +556,19 @@ export class DemoAudio {
     if (!this.context) {
       audioLog('creating AudioContext')
       this.context = new AudioContext()
-      this.master = this.context.createGain()
-      this.master.gain.value = this.masterVolume
-      this.master.connect(this.context.destination)
+      const master = this.context.createGain()
+      master.gain.value = this.masterVolume
+      // Safety limiter: overlapping shot voices (a spray = a new voice every
+      // ~0.15 s, each 2.8-5 s long with a baked echo tail) summed past full
+      // scale and hard-clipped the output — the "choppy" layered gunfire.
+      // A fast transparent compressor tames the sum instead of clipping it.
+      const limiter = this.context.createDynamicsCompressor()
+      limiter.threshold.value = -8
+      limiter.knee.value = 10
+      limiter.ratio.value = 8
+      limiter.attack.value = 0.002
+      limiter.release.value = 0.25
+      master.connect(limiter).connect(this.context.destination)
       this.buildReverb()
       audioLog(`AudioContext created, state=${this.context.state}, rate=${this.context.sampleRate}, master=${(this.masterVolume * 100).toFixed(0)}%`)
     }
@@ -822,11 +832,14 @@ export class DemoAudio {
       // longer. Other kinds keep their full clip.
       gain.gain.setValueAtTime(gainValue, when)
       if (envelope && buffer.duration > envelope.end) {
+        // Exponential-style tail (setTargetAtTime) instead of a linear ramp:
+        // the linear fade gated the baked echo tail audibly — the "choppy at
+        // the end" report. tau a third of the fade window ≈ smooth decay.
         gain.gain.setValueAtTime(gainValue, when + envelope.hold)
-        gain.gain.linearRampToValueAtTime(0, when + envelope.end)
+        gain.gain.setTargetAtTime(0, when + envelope.hold, (envelope.end - envelope.hold) / 3)
       } else if (buffer.duration > 0.12) {
         gain.gain.setValueAtTime(gainValue, when + buffer.duration - 0.06)
-        gain.gain.linearRampToValueAtTime(0, when + buffer.duration)
+        gain.gain.setTargetAtTime(0, when + buffer.duration - 0.06, 0.02)
       }
       source.connect(gain).connect(pan)
       if (debugVoice) {
@@ -853,6 +866,13 @@ export class DemoAudio {
       source.start(when)
     }
     const debugVoice = stepLike ? `${cue.kind} ${cue.sounds[0]}` : undefined
+    // Voice budget: a full 5-player firefight can stack dozens of 3-5 s shot
+    // voices; beyond 32 the extras are inaudible mush that only feed the
+    // limiter. Drop the new voice instead of muddying the mix.
+    if (cue.kind === 'shot' && this.voices.size >= 32) {
+      audioLog(`shot voice DROPPED: ${this.voices.size} voices already active (${cue.sounds[variant]})`)
+      return
+    }
     if (closeBuffer && closeGain > 0.001) startVoice(closeBuffer, closeGain, cue.kind === 'shot' ? { hold: 0.9, end: 1.5 } : undefined, debugVoice)
     if (distantBuffer && distantGain > 0.001) startVoice(distantBuffer, distantGain, cue.kind === 'shot' ? { hold: 1.2, end: 2.4 } : undefined, debugVoice)
   }
