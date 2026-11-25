@@ -68,7 +68,7 @@ export type DemoSoundCue = { t: number; sounds: string[]; position?: Point3; ste
 
 /** Cue categories decide the base volume (the game mixes handling sounds quieter
  * than gunfire) and clip choice. */
-export type CueKind = 'shot' | 'grenade' | 'footstep' | 'jump' | 'land' | 'equip' | 'reload' | 'pickup'
+export type CueKind = 'shot' | 'grenade' | 'footstep' | 'jump' | 'land' | 'equip' | 'reload' | 'pickup' | 'bomb'
 
 const FOOTSTEP_CLIPS = Array.from({ length: 17 }, (_, i) => `../player/footsteps/concrete_ct_${String(i + 1).padStart(2, '0')}.wav`)
 const SWITCH_CLIPS = ['auto_semiauto_switch_01.wav', 'auto_semiauto_switch_02.wav', 'auto_semiauto_switch_03.wav']
@@ -664,6 +664,7 @@ export class DemoAudio {
     switch (kind) {
       case 'shot': return 0.08
       case 'grenade': return 0.06
+      case 'bomb': return 0.1
       case 'footstep': case 'jump': case 'land': return 0.03
       default: return 0.04
     }
@@ -709,6 +710,7 @@ export class DemoAudio {
     const AUDIBILITY: Record<CueKind, { ref: number; max: number }> = {
       shot: { ref: 650, max: Infinity },
       grenade: { ref: 650, max: Infinity },
+      bomb: { ref: 1000, max: Infinity },
       footstep: { ref: 1300, max: 2200 },
       jump: { ref: 1300, max: 2200 },
       land: { ref: 1300, max: 2200 },
@@ -720,7 +722,7 @@ export class DemoAudio {
     // gunfire in perceived loudness, or running players go unheard (the
     // land/jump placeholders at 1.9/1.1 were audible while 1.5 footsteps were
     // not, so the threshold sits between: footsteps now lead at 2.4).
-    const base: Record<CueKind, number> = { shot: 0.95, grenade: 0.95, footstep: 2.4, jump: 1.0, land: 2.0, equip: 0.5, reload: 0.55, pickup: 0.5 }
+    const base: Record<CueKind, number> = { shot: 0.95, grenade: 0.95, footstep: 2.4, jump: 1.0, land: 2.0, equip: 0.5, reload: 0.55, pickup: 0.5, bomb: 0.95 }
     let volume = (base[cue.kind] ?? 0.95)
     let closeGain = volume
     let distantGain = 0
@@ -884,4 +886,64 @@ export class DemoAudio {
     }
     this.voices.clear()
   }
+}
+
+// ============================================================================
+// C4 / bomb audio — the demo carries NO beep events (verified with
+// event-scan on mir.dem: only bomb_beginplant/planted/defused/begindefuse/
+// dropped/pickup exist), so the beep schedule is SYNTHESIZED from the
+// planted time and the detonation time (planted -> exploded/defused delta,
+// which is the bomb's real timer). The exported C4 kit contains the exact
+// files the game uses, including the dedicated _10sec fast-beep variants
+// the game switches to for the final 10 seconds.
+// ============================================================================
+
+const C4_BEEP_SOUNDS = ['c4/c4_beep2.wav', 'c4/c4_beep3.wav']
+const C4_BEEP_FAST = ['c4/c4_beep2_10sec.wav', 'c4/c4_beep3_10sec.wav']
+
+/** Plant: the plant foley (spikes going in) followed by the arm/initiate
+ *  click as the timer starts. Played at the plant site. */
+export function c4PlantCue(t: number, position: Point3): DemoSoundCue[] {
+  return [
+    { t, sounds: ['c4/c4_plant.wav'], position, kind: 'bomb' },
+    { t: t + 0.4, sounds: ['c4/c4_initiate.wav'], position, kind: 'bomb' },
+  ]
+}
+
+/** One C4 beep. `urgent` = the last 10 seconds: the game switches to its
+ *  faster, higher _10sec takes. Beeps are audible map-wide, like gunfire. */
+export function c4BeepCue(t: number, position: Point3, urgent: boolean): DemoSoundCue {
+  return { t, sounds: urgent ? C4_BEEP_FAST : C4_BEEP_SOUNDS, position, kind: 'bomb' }
+}
+
+/** Defuse: wire-cutting foley while the player holds the button; the finish
+ *  clip when the defuse completes (bomb_defused). */
+export function c4DefuseCue(t: number, position: Point3, finished: boolean): DemoSoundCue {
+  return { t, sounds: finished ? ['c4/c4_disarmfinish.wav'] : ['c4/c4_disarmstart.wav'], position, kind: 'bomb' }
+}
+
+/** Detonation: the blast is map-wide (loudest cue in the game). */
+export function c4ExplosionCue(t: number, position?: Point3): DemoSoundCue {
+  return { t, sounds: ['c4/c4_explode1.wav'], position, kind: 'bomb' }
+}
+
+/** The synthesized beep schedule between plant and detonation/defuse:
+ *  ~1 s apart for the calm phase, then from 10 s remaining the interval
+ *  shrinks toward ~0.18 s and the fast _10sec takes take over. */
+export function c4BeepSchedule(plantT: number, detonationT: number, position: Point3): DemoSoundCue[] {
+  const cues: DemoSoundCue[] = []
+  const total = detonationT - plantT
+  if (total <= 0) return cues
+  // The game beeps shortly after the arm click, roughly every second while
+  // plenty of time remains.
+  let t = plantT + 1.0
+  while (t < detonationT - 0.05) {
+    const remaining = detonationT - t
+    const urgent = remaining <= 10
+    cues.push(c4BeepCue(t, position, urgent))
+    // Calm phase: 1.0 s apart. Final 10 s: accelerate smoothly to ~0.18 s.
+    const interval = urgent ? Math.max(0.18, 0.18 + 0.82 * (remaining / 10) ** 1.4) : 1.0
+    t += interval
+  }
+  return cues
 }

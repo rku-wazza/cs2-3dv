@@ -48,7 +48,7 @@ async function storeCacheKey(invoke:TauriInvoke,key:string,replayBin:Uint8Array,
     await invoke('cache_write',blob.buffer)
   }catch{}
 }
-import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, handlingCues } from './demoAudio'
+import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, handlingCues, c4PlantCue, c4BeepSchedule, c4DefuseCue, c4ExplosionCue } from './demoAudio'
 
 function rosterWeapon(player: PlayerState) { return player.weapon==='Faca'?'Knife':(player.weapon||player.primary||'--') }
 function rosterGun(player: PlayerState) { const active=player.weapon||''; return player.primary || (['Smoke','Flash','HE','Molotov','Incendiary','Decoy','C4','Knife','Faca','Zeus'].includes(active)?'--':active||'--') }
@@ -664,6 +664,26 @@ function App() {
       if(!release||!path.throw)continue
       const cue=grenadeSoundCue(release.t,path.kind,'throw',path.throw,path.throwerSteamId??undefined)
       if(cue)cues.push(cue)
+    }
+    // C4 audio: the demo carries no beep events (event-scan verified), so
+    // the beep schedule is synthesized from the plant -> detonation delta
+    // (that delta IS the bomb's timer), with the game's own _10sec fast
+    // beeps for the final 10 seconds.
+    const plantedEvent=activeRound.events.find(e=>e.type==='bomb_planted')
+    const defusedEvent=activeRound.events.find(e=>e.type==='bomb_defused')
+    const explodedEvent=activeRound.events.find(e=>e.type==='bomb_exploded')
+    const plantedKey=plantedEvent?activeRound.bomb.find(k=>k.state==='planted'&&k.x!=null):undefined
+    if(plantedEvent&&plantedKey&&plantedKey.x!=null&&plantedKey.y!=null){
+      const bombPos={x:plantedKey.x,y:plantedKey.y,z:plantedKey.z??0}
+      const endT=explodedEvent?explodedEvent.t:(defusedEvent?defusedEvent.t:plantedEvent.t+40)
+      cues.push(...c4PlantCue(plantedEvent.t,bombPos))
+      cues.push(...c4BeepSchedule(plantedEvent.t,endT,bombPos))
+      if(explodedEvent)cues.push(c4ExplosionCue(explodedEvent.t,bombPos))
+      for(const defuse of activeRound.defuses){
+        if(defuse.startT>endT)continue
+        cues.push(c4DefuseCue(defuse.startT,bombPos,false))
+        if(defuse.defused)cues.push(c4DefuseCue(defuse.endT,bombPos,true))
+      }
     }
     return cues.sort((a,b)=>a.t-b.t)
   },[activeRound,followId])

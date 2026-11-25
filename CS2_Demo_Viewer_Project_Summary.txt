@@ -182,3 +182,24 @@
   load of THAT file must parse (44-67 s) plus decode (~13 s); same-name
   re-downloads previously missed the cache on mtime change, now they hit.
 - tsc clean; cargo check clean. NOT built into an AppImage yet.
+
+25 NOVEMBER 2026 — C4 / BOMB AUDIO IMPLEMENTED
+==============================================
+- User question: does the demo contain the C4 beep information? NO —
+  event-scan over mir.dem lists every game event: bomb events are
+  bomb_beginplant/bomb_planted/bomb_defused/bomb_begindefuse/bomb_dropped/
+  bomb_pickup. There is NO bomb_beep event in CS2 demos.
+- Implemented anyway, because the beeps are fully derivable: the
+  plant -> detonation (or defuse) tick delta IS the bomb's real timer.
+  The beep schedule is synthesized: ~1 s apart while >10 s remain, then
+  the game's actual _10sec faster takes with a smoothly shrinking
+  interval (~0.5 s at 10 s left down to ~0.18 s), spatialized at the
+  planted position with the standard 3D pan + distance falloff.
+- Added a dedicated 'bomb' cue kind (audibility ref 1000, map-wide,
+  base 0.95, 0.10 reverb send) instead of piggybacking on grenades.
+- Staged the exact exported C4 kit into assets/sounds/weapons/c4/:
+  c4_plant, c4_initiate (arm click), c4_beep2/beep3 (+_10sec variants),
+  c4_disarmstart/disarmfinish, c4_explode1. Cue builder adds: plant
+  foley + arm click at plant, beep schedule, disarm-start/finish at
+  defuse attempts, the blast at detonation.
+- tsc clean. NOT built into an AppImage yet.
