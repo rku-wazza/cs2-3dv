@@ -19,6 +19,8 @@
   <button data-act="reload">reload</button>
   <span class="grp"><label><input type="checkbox" id="pov" checked> POV framing</label></span>
   <span class="grp" id="tuners"></span>
+  <span class="grp" id="guntuners"></span>
+  <span class="grp"><button id="copygun">COPY GUN</button><span id="gunout" style="font-family:monospace"></span></span>
   <span class="grp"><span id="out"></span></span>
 </div>
 <script>window.__warns=[];const __w=console.warn;console.warn=(...a)=>{window.__warns.push(a.join(" ").slice(0,140));__w(...a)};window.onerror=(m)=>window.__warns.push("ONERROR "+m)
@@ -77,6 +79,7 @@ loader.load('/models/'+modelFile, gltf => {
   window.__renderer = renderer
   window.__mixer = mixer
   window.__actions = actions
+  buildGunTuners()
   document.title = 'loaded'
 }, undefined, e => { document.title = 'load error'; console.error(e) })
 
@@ -101,8 +104,86 @@ function apply() {
 }
 function show() { document.getElementById('out').textContent = `x=${state.x} y=${state.y} z=${state.z} scale=${state.s} rot=(${state.rx.toFixed(2)},${state.ry.toFixed(2)},${state.rz.toFixed(2)})` }
 show()
+
 window.__copyState = () => JSON.stringify(state)
 
+// ---- GUN-ONLY tuning: offsets on the weapon-root node (baked per gun) -----
+// The gun root is the weapon skeleton's top node ('usp_silencer', 'ak47',
+// ...): child of 'wpn' when the packer attached it, or a scene root sibling.
+// Sliders AND type-in number fields apply a DELTA on top of the baked
+// transform; RESET returns to the baked state; COPY GUN prints the delta
+// to paste back for baking into the packer.
+const gunState = { gx: 0, gy: 0, gz: 0, gs: 1, grx: 0, gry: 0, grz: 0 }
+const GUN_DEFAULTS = { ...gunState }
+let gunNode = null, gunBase = null
+function findGunNode() {
+  if (!window.__scene) return null
+  const scene = window.__scene
+  let cand = null
+  scene.traverse(o => { if (o.name === 'wpn') { const kid = o.children.find(c => !/^(wpnEnd|wpnTip|wpnHand_L|wpnHand_R|wpnPivot|wpnAimIntent|attachWorld)/.test(c.name)); if (kid) cand = kid } })
+  if (!cand) { const roots = scene.children.filter(c => !/^viewmodel|empty/.test(c.name || '')); cand = roots[0] || null }
+  return cand
+}
+function applyGun() {
+  if (!gunNode || !gunBase) return
+  gunNode.position.set(gunBase.p[0] + gunState.gx, gunBase.p[1] + gunState.gy, gunBase.p[2] + gunState.gz)
+  const dq = new THREE.Quaternion().setFromEuler(new THREE.Euler(gunState.grx, gunState.gry, gunState.grz, 'XYZ'))
+  gunNode.quaternion.copy(gunBase.q).multiply(dq)
+  gunNode.scale.setScalar(gunBase.s * gunState.gs)
+}
+function showGun() {
+  if (!gunNode) return
+  document.getElementById('gunout').textContent = `gun=${gunNode.name} ` + JSON.stringify({ gx: gunState.gx, gy: gunState.gy, gz: gunState.gz, gs: gunState.gs, grx: +gunState.grx.toFixed(3), gry: +gunState.gry.toFixed(3), grz: +gunState.grz.toFixed(3) })
+}
+function buildGunTuners() {
+  gunNode = findGunNode()
+  const host = document.getElementById('guntuners')
+  host.innerHTML = ''
+  if (!gunNode) { document.getElementById('gunout').textContent = 'no gun node'; return }
+  gunBase = { p: gunNode.position.toArray(), q: gunNode.quaternion.clone(), s: gunNode.scale.x }
+  const rows = [
+    ['gx', 'GX', -40, 40, 0.25], ['gy', 'GY', -40, 40, 0.25], ['gz', 'GZ', -40, 40, 0.25],
+    ['gs', 'GSCALE', 0.2, 3, 0.01], ['grx', 'GROTX', -3.15, 3.15, 0.01], ['gry', 'GROTY', -3.15, 3.15, 0.01], ['grz', 'GROTZ', -3.15, 3.15, 0.01],
+  ]
+  for (const [key, label, min, max, step] of rows) {
+    const wrap = document.createElement('span'); wrap.style.display = 'inline-flex'; wrap.style.alignItems = 'center'; wrap.style.gap = '3px'
+    const l = document.createElement('b'); l.textContent = label; l.style.fontWeight = '600'
+    const slide = document.createElement('input'); slide.type = 'range'; slide.min = min; slide.max = max; slide.step = step; slide.value = gunState[key]
+    const num = document.createElement('input'); num.type = 'number'; num.min = min; num.max = max; num.step = step; num.value = gunState[key]
+    num.style.width = '64px'; num.style.padding = '1px 3px'
+    const set = (val, from) => {
+      const v = parseFloat(val); if (Number.isNaN(v)) return
+      gunState[key] = v
+      if (from !== 'slide') slide.value = v
+      if (from !== 'num') num.value = v
+      applyGun(); showGun()
+    }
+    slide.oninput = () => set(slide.value, 'slide')
+    num.oninput = () => set(num.value, 'num')
+    num.onchange = () => set(num.value, 'num')
+    wrap.append(l, slide, num)
+    host.appendChild(wrap)
+  }
+  const reset = document.createElement('button'); reset.textContent = 'RESET GUN'; reset.style.marginLeft = '8px'
+  reset.onclick = () => {
+    Object.assign(gunState, GUN_DEFAULTS)
+    for (const w of host.querySelectorAll('span')) {
+      const inputs = w.querySelectorAll('input')
+      if (inputs.length === 2) { inputs[0].value = gunState[Object.keys(gunState)[[...host.querySelectorAll('span')].indexOf(w)]] ; inputs[1].value = inputs[0].value }
+    }
+    // simplest: rebuild the tuner rows with default values
+    buildGunTuners()
+    applyGun(); showGun()
+  }
+  host.appendChild(reset)
+  applyGun(); showGun()
+}
+document.getElementById('copygun').onclick = () => {
+  if (!gunNode) return
+  const txt = `gun=${gunNode.name} ` + JSON.stringify({ gx: gunState.gx, gy: gunState.gy, gz: gunState.gz, gs: gunState.gs, grx: +gunState.grx.toFixed(3), gry: +gunState.gry.toFixed(3), grz: +gunState.grz.toFixed(3) })
+  document.getElementById('gunout').textContent = txt
+  navigator.clipboard?.writeText(txt).catch(() => {})
+}
 document.querySelectorAll('#bar button[data-act]').forEach(b => b.onclick = () => {
   const a = actions[b.dataset.act]; if (a) { a.reset(); a.play() }
 })

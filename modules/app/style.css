@@ -586,7 +586,7 @@ select:focus-visible{outline:1px solid #49d9b9;outline-offset:1px}
 .bomb-status.defused .bomb-defused-label{transform:translate(-50%,0);opacity:1}
 
 /* Killfeed rows keep their identity so newly inserted kills can push older rows down. */
-.killfeed>div{will-change:transform,opacity}
+.killfeed>div{display:flex;align-items:center;white-space:nowrap;will-change:transform,opacity}
 
 /* Flatten all in-game HUD artwork while retaining only the bomb's red/green glow. */
 .viewer-frame,.viewer-frame *,.viewer-frame *::before,.viewer-frame *::after{box-shadow:none!important;text-shadow:none!important}
