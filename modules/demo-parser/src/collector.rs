@@ -1102,7 +1102,7 @@ impl Collector {
             // Everything else in the demo (player_spawn/team changes,
             // other_death = chickens, connect_full, hltv_versioninfo, announce
             // phases) is either derivable from already-collected state or
-            // cosmetic; see PROJECT_FILE_GUIDE.txt.
+            // cosmetic; see Docs/PROJECT_FILE_GUIDE.txt.
             _ => {}
         }
         Ok(())

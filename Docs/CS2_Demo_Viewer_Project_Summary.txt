@@ -1,3 +1,102 @@
+##########
+TABLE OF CONTENTS — dated sections, NEWEST first
+##########
+
+ 1. 25 NOVEMBER 2026 — GROUND TRUTH: CS2 SOUNDEVENT DEFINITIONS (C4 AUDIO REBUILT)
+ 2. 25 NOVEMBER 2026 — C4 AUDIO ACROSS ALL DEMOS + THUMP LAYER
+ 3. 25 NOVEMBER 2026 — C4 / BOMB AUDIO IMPLEMENTED
+ 4. 25 NOVEMBER 2026 — ROSTER GEAR SLOTS + AUDIO LIMITER + CONTENT CACHE KEY
+ 5. 25 NOVEMBER 2026 — LOADING SCREEN CLEANUP (07:05 FEEDBACK)
+ 6. 25 NOVEMBER 2026 — ROSTER CARD SPEC + AUTO-HIDE ZONES (06:47 FEEDBACK)
+ 7. 25 NOVEMBER 2026 — LEFT ROSTER MIRROR + CLICKABILITY (06:23 REGRESSION)
+ 8. 25 NOVEMBER 2026 — CSS-SWEEP COLLATERAL REPAIRED (05:00 BUILD REGRESSION)
+ 9. 25 NOVEMBER 2026 — GITHUB BACKUP + APPIMAGE 05:00
+10. 25 NOVEMBER 2026 — RELOAD PUNCH + PROJECT-WIDE DEAD-CODE SWEEP
+11. 25 NOVEMBER 2026 — SNAPPY RELOAD + TOOLBAR STATES + CANCELLABLE CACHE LOADS
+12. 25 NOVEMBER 2026 — ARROW CYCLING FIX
+13. 25 NOVEMBER 2026 — ARROW-KEY PLAYER CYCLING
+14. 25 NOVEMBER 2026 — RELOAD CLIP ROOT MOTION STRIPPED + CACHED-LOAD PROGRESS
+15. 25 NOVEMBER 2026 — RELOAD TILT (REFERENCE-MATCHED)
+16. 25 NOVEMBER 2026 — CACHE READ MADE ASYNC + RELOAD CROSSFADE
+17. 25 NOVEMBER 2026 — VIEWMODEL ANIMATIONS LOOPING BUG (one-shot fix)
+18. 25 NOVEMBER 2026 — CACHE NEVER ACTUALLY WORKED — LAYOUT BUG FIXED
+19. 25 NOVEMBER 2026 — VIEWMODEL PLACEMENT FIXES + IN-APP WEAPON POV TUNER
+20. 24 NOVEMBER 2026 — VIEWMODEL GENERALIZATION + DIY RECIPE
+21. 24 NOVEMBER 2026 — USP-S FIRST-PERSON VIEWMODEL (PILOT FOR WEAPON MODELS)
+22. 24 NOVEMBER 2026 — DEAD-CODE REMOVAL + DISK CLEANUP (AND ONE RESTORED FUNCTION)
+23. 24 NOVEMBER 2026 — CACHE RE-OPEN INVESTIGATION + DECODE-PHASE MEMORY FIXES
+24. 24 NOVEMBER 2026 — REAL ROOT CAUSE OF THE FREEZE: MUTEX DEADLOCK IN parse_wait
+25. 24 NOVEMBER 2026 — FIX: WINDOW FREEZE — NATIVE FILE PICKER + NATIVE DRAG-DROP
+26. 24 NOVEMBER 2026 — NATIVE PARSER REPLACES WASM (6x FASTER FIRST PARSE)
+27. 24 NOVEMBER 2026 — PARSE TIME: BINARY FORMAT + PARSE CACHE (user-picked items 1+2)
+28. 24 NOVEMBER 2026 — REAL MODEL ROLLED BACK PER USER DECISION
+29. 24 NOVEMBER 2026 — REAL CS2 MAP MODEL: GLB→MESH CONVERTER (glb-to-mesh.py)
+30. 23 NOVEMBER 2026 — 12-PROBLEM FIX PASS: PAN ROOT CAUSE, ALL-WEAPON SEQUENCES, DECODE RETRY, ROUND PICKER
+31. 23 NOVEMBER 2026 — GHOST-PAN FIX + REVERB BUS; SOS MAPPING ASSESSED
+32. 23 NOVEMBER 2026 — CHECKLIST: EVERYTHING IN THE DEMOS vs IMPLEMENTED
+33. 23 NOVEMBER 2026 — "EVERYTHING THE DEMO CONTAINS" BATCH 1 (DATA COLLECTION)
+34. 23 NOVEMBER 2026 — GUIDE INDEX REORGANIZED
+35. 23 NOVEMBER 2026 — GUIDE GAINED HUD + APP UI HOW-TO BLOCKS
+36. 23 NOVEMBER 2026 — PROJECT_FILE_GUIDE RESTRUCTURED
+37. 23 NOVEMBER 2026 — SILICER-AWARE SHOTS, STAGED RELOAD/DRAW SEQUENCES, FOOTSTEP DIAGNOSTICS
+38. 23 NOVEMBER 2026 — DISTANT SHOT/ECHO LAYERS WIRED UP
+39. 23 NOVEMBER 2026 — USP-S SOUND SET PRUNED TO WHAT THE GAME USES
+40. 23 NOVEMBER 2026 — OWN FOOTSTEPS, GLOCK VOLUME + TAIL FADE, USP SLIDE SOUNDS
+41. 23 NOVEMBER 2026 — FOOTSTEP RELIABILITY + GAME-STYLE AUDIBILITY RANGE
+42. 23 NOVEMBER 2026 — FOOTSTEP/SWITCH/RELOAD/PICKUP AUDIO + HUD VIRTUAL-FULLSCREEN SCALING
+43. 23 NOVEMBER 2026 — DEMO EVENT SCAN (WHAT THE DEMO CAN TELL THE AUDIO ENGINE)
+44. 23 NOVEMBER 2026 — WINDOWED HUD SCALING RETRY (zoom -> corner-anchored transform)
+45. 23 NOVEMBER 2026 — WINDOWED HUD SCALING
+46. 23 NOVEMBER 2026 — STEREO PAN CORRECTION
+47. 23 NOVEMBER 2026 — MASTER VOLUME SLIDER + CLOSER-TO-GAME MIX
+48. 23 NOVEMBER 2026 — AUDIO CONFIRMED WORKING
+49. 23 NOVEMBER 2026 — AUDIO DECODE ROOT CAUSE FIXED (deinterleave)
+50. 23 NOVEMBER 2026 — AUDIO ROOT CAUSE + LAUNCH/RUN DIAGNOSTIC LOG
+51. 23 NOVEMBER 2026 — AUDIO PLUGIN STAGING RESTORED IN BUILD SCRIPT
+52. 22 NOVEMBER 2026 — PACKAGE GSTREAMER WAV DECODER FOR APPIMAGE AUDIO
+53. 22 NOVEMBER 2026 — FIX SILENT WEAPON AUDIO ASSET PATH
+54. 22 NOVEMBER 2026 — FOOTSTEP ASSETS COPIED
+55. 22 NOVEMBER 2026 — REMOVE RESTORED BACKUP COPY
+56. 22 NOVEMBER 2026 — APPIMAGE SEPARATION CORRECTION
+57. 22 NOVEMBER 2026 — TIMELINE-SYNCED GAME SFX (FIRST PASS)
+58. 22 NOVEMBER 2026 — PRUNE NONESSENTIAL COPIED SOUND ASSETS
+59. 22 NOVEMBER 2026 — ROOT APPIMAGE REBUILT AND RENAMED
+60. 22 NOVEMBER 2026 — REMOVE CHAT FEATURE
+61. 22 NOVEMBER 2026 — EXPLANATION FOR DIFFERENT CHAT VISIBILITY IN STEAM VS HLTV DEMOS
+62. 22 NOVEMBER 2026 — CHAT CHECK FOR NAVI VS FALCONS MIRAGE DEMOS
+63. 22 NOVEMBER 2026 — AMMO FOLLOWS WEAPON ENTITY ACROSS OWNERS
+64. 22 NOVEMBER 2026 — UNIVERSAL WEAPON-FIRE AMMO RESOLUTION
+65. 22 NOVEMBER 2026 — CS2 SOUND ASSET LOCATION AND REQUIREMENTS
+66. 22 NOVEMBER 2026 — KILLFEED REFERENCE ICON ORDER
+67. 22 NOVEMBER 2026 — CURRENT SOURCE REBUILT AT REQUIRED ROOT PATH
+68. 22 NOVEMBER 2026 — APPIMAGE RESTORED TO PROJECT ROOT
+69. 22 NOVEMBER 2026 — INVESTIGATING MISSING MIR.DEM CHAT
+70. 22 NOVEMBER 2026 — CHAT SIDEPANEL, DISCONNECT FEED, BLIND CARDS, AMMO TRACKING
+71. 21 NOVEMBER 2026 — FREE-CAMERA FLIGHT MOVEMENT AND DISCONNECTED MODEL VISIBILITY
+72. 21 NOVEMBER 2026 — RECORDED CHAT OVERLAY AND DISCONNECTED HALFTIME SIDES
+73. 21 NOVEMBER 2026 — PLAYER LABELS FIT NAME WIDTH
+74. 21 NOVEMBER 2026 — LATE-JOIN PLAYERS, DISCONNECT HUD, RADAR, SIDES, AND FULLSCREEN CHROME
+75. 21 NOVEMBER 2026 — GLOBAL REPLAY SHORTCUTS AND USP-S KILL ICON
+76. 21 NOVEMBER 2026 — CANCEL LOAD, ROSTER LABEL, ERROR LOG, AND WAYLAND ID
+77. 21 NOVEMBER 2026 — STOP REPLAY AND DEMO PARSER UPDATE
+78. 21 NOVEMBER 2026 — ROSTER SPACING AND STOP REPLAY CONTROL
+79. 21 NOVEMBER 2026 — WAYLAND ICON MATCHING FOLLOW-UP
+80. 21 NOVEMBER 2026 — FIXED ROSTER STATS AND REMOVED AIMPOS BUTTON
+81. 21 NOVEMBER 2026 — DEDICATED, MIRRORED ROSTER SLOTS
+82. 21 NOVEMBER 2026 — REPLACED OVERLAPPING ROSTER POSITIONING
+83. 21 NOVEMBER 2026 — REFERENCE-ACCURATE ROSTER POSITIONING + RADAR BADGE
+84. 21 NOVEMBER 2026 — FIXED ROSTER WEAPON ALIGNMENT
+85. 20 NOVEMBER 2026 — ESL-STYLE ROSTER ICON HIERARCHY + MAP BADGES
+86. 20 NOVEMBER 2026 — WEAPON-ONLY HUD ICONS + CARRIED EQUIPMENT
+87. 20 NOVEMBER 2026 — COMPACT HUD READABILITY + SUPPLIED ICON SET
+88. 20 NOVEMBER 2026 — SCOREBOARD ACCENT, ROSTER TEXT, UTILITY LABEL CLEANUP
+89. 20 NOVEMBER 2026 — ROSTER COLOR CONTRAST CORRECTION
+90. 20 NOVEMBER 2026 — WAYLAND TASK-SWITCHER ID + SPLIT SCOREBOARD ACCENT
+91. 20 NOVEMBER 2026 — STALE PARSER WASM BUILD FIX + MOTION TIMESTAMP COUNTER
+
+(Full text below in chronological order — oldest at top, newest at bottom.)
+
+
 CS2 DEMO VIEWER — PROJECT SUMMARY
 Updated: 18 November 2026
 
@@ -1496,3 +1595,270 @@ Baseline measured on mir.dem (226 MB): full parse = ~97 s (dominated by the coll
   every press recomputed "next" from the OLD followed id). Added followId
   to the deps; cycling now walks all 10 players in list order. tsc clean,
   AppImage rebuilt.
+25 NOVEMBER 2026 — SNAPPY RELOAD + TOOLBAR STATES + CANCELLABLE CACHE LOADS
+===========================================================================
+- Reload tilt timing matched to the reference recording ("fast, snappy"):
+  roll fully in by 0.22 of the clip (was 0.3, with a long ease), hold
+  through the mag insert, back out by 0.94; smoothing lerp 7/s -> 16/s
+  (~60 ms time constant). Direction verified against three.js Euler math:
+  +rz on top of rotY=pi swings the muzzle up-left, matching the reference;
+  the down-muzzle seen in the user's capture came from their slider
+  offsets stacking with the tilt.
+- Toolbar: WEAPON POV button disabled when no demo is loaded or a load is
+  running (COPY SETPOS was already gated on having a position); the tune
+  panel closes on stop. STOP REPLAY / CANCEL LOAD stays enabled.
+- CACHE LOADS ARE NOW CANCELLABLE: the cache branch registers a cancel
+  hook before the ~281 MB fetch (previously cancelPendingLoad was only
+  set in the parse branch, so CANCEL LOAD silently did nothing on a
+  cached load and the UI stayed busy). Cancel during the fetch aborts
+  immediately; cancel during the synchronous ~13 s decode discards the
+  result on completion (applyParsed already guards by generation).
+- AppImage rebuilt; tsc clean.
+
+25 NOVEMBER 2026 — RELOAD PUNCH + PROJECT-WIDE DEAD-CODE SWEEP
+==============================================================
+- Reload snap: the tilt now attacks with ease-out inside ~0.3 s and
+  overshoots ~14% before settling (the reference's mag is shoved out with
+  force), holds through the insert, whips back before the slide release.
+- AMMO DECODE FIX (parser): 2026 demos encode m_iClip1 through a
+  sign-flickering delta — negative reads mean value-1 (-7 = 6 rounds,
+  pairs (+6,-6) bracket one decrement). The old max(0) clamp displayed
+  guns sitting at N rounds as 0/2. Decode applied in
+  active_weapon_ammo; verified on mir.dem: safyy R1 now reads 6/2 idle
+  (warmup leftover, the demo's own value) -> 5/4...0 across his 12
+  shots; miracle's two reloads read perfectly 12/2 -> 12/1 -> 12/0
+  (reserve = spare MAGAZINES in the 2026 system). An intermediate
+  clip-tracker approach was tried and reverted — the decode is the
+  faithful fix. safyy R1 shows no reload because the demo records none
+  (other players' reloads come through fine).
+- DEAD-CODE SWEEP (whole project):
+  * Rust parser: 19 uses of the deprecated Entity::get_property_by_name
+    renamed to get_property (props.rs, ammo-scan.rs); unreachable
+    buytime_ended match arm removed (already handled by an earlier arm);
+    unused ctx/mut/total_ticks/counts bindings cleaned (weapons.rs,
+    lib.rs, event-scan.rs, ammo-scan.rs). cargo check: 0 warnings.
+  * Tauri main.rs: two unneeded `mut` bindings removed; 0 warnings.
+  * TypeScript: verified clean under --noUnusedLocals
+    --noUnusedParameters; every module export referenced; schema.ts
+    types all internally referenced (they document the wire format).
+    The dev-mock's temporary 12 s fetch delay (added for cancel testing)
+    reverted.
+  * CSS: 150 dead rule blocks removed across two passes (legacy HUD
+    selectors: brand-mark, roster-*, memory-*, score-team, phase-tag,
+    weapon-hud, inventory-hud, etc.). A first-pass detector bug (template
+    literal class names like `app-shell${...}` misread as unused) caused
+    a scare and a recovery attempt from the Gear Lever AppImage copy;
+    verification showed ZERO live rules were lost (the layout-critical
+    rules live in a preserved combined block) and a corrected second
+    pass removed only genuinely dead selectors. Empty-state layout
+    verified in the dev-harness browser after both passes.
+- Project hygiene note: style.css and other work files are UNTRACKED in
+  the git repo (only some files are committed) — the scare showed the
+  value of committing everything; offered to the user.
+- Not built into an AppImage yet (user is still reporting problems).
+
+25 NOVEMBER 2026 — GITHUB BACKUP + APPIMAGE 05:00
+=================================================
+- The project is now on GitHub (user's first repo):
+  https://github.com/rku-wazza/cs2-3dv — a full snapshot (2054 files,
+  assets included; build artifacts and the 953 MB ParsedOutput test data
+  are .gitignored) plus a README controls correction. Credential helper
+  'store' is configured, so future pushes happen without the user's
+  involvement. Nothing was recoverable from git before this (the repo
+  was an empty init) — the CSS-scare lesson applied.
+- Dead-code sweep details and the ammo decode fix (see the 25 Nov sweep
+  section above) are part of this snapshot.
+- AppImage rebuilt 05:00 (206.99 MiB) with everything since 03:19: the
+  ammo m_iClip1 sign-decode, snappy reload tilt with overshoot, alive-only
+  Up/Down spectate cycling, WEAPON POV disabled without a demo, cache-load
+  cancel hook, deprecated-parser-API rename and the CSS sweep. The
+  regenerated wasm file changed and is committed.
+- WEAPON VIEWMODEL EXPANSION (all export guns/knives → GLB) was started
+  and HALTED by user decision: no conversions ran, registry/loader
+  unchanged. Note for later: the loader preloads every registered model
+  at startup (App.tsx viewmodels.preload()); that must become lazy
+  (load-on-first-use) before 30+ models are registered, and knife
+  variants share one demo label (all CKnife → 'Faca') so per-knife
+  viewmodels need item-definition-index work in the parser first.
+
+25 NOVEMBER 2026 — CSS-SWEEP COLLATERAL REPAIRED (05:00 BUILD REGRESSION)
+=========================================================================
+- The 05:00 build shipped a broken UI: the dead-CSS sweep's FIRST pass
+  (broken detector) had removed foundation blocks that WERE alive —
+  .parsing-state/.parse-spinner (no loading screen), the .roster-player
+  base rule (grid shell, dark card, team border, health-fill ::before
+  band), and .ct-roster/.t-roster alignment — while their many layered
+  override rules survived, producing the half-styled rosters the user
+  screenshotted. Git could not restore them (style.css was committed only
+  after the sweep).
+- Fix: rebuilt the foundations by hand (roster card grid + team borders +
+  --health-fill band behind the big white HP number; parsing overlay with
+  the teal ring spinner, shimmer track, labels) and verified in the dev
+  harness with computed styles and screenshots — spinner animating, track
+  shimmering, roster card grid/colors matching the pre-sweep look. The
+  harness can now load a REAL replay: a valid 281 MB cache blob is served
+  to ?mocktauri=1 through a dev-only vite middleware (dev-fixtures/,
+  gitignored) instead of publicDir, so it never enters the bundle — the
+  first attempt briefly shipped it inside the AppImage (+13 MB, caught by
+  size check, rebuilt: 206.99 MiB).
+- The cancel-load "not clickable" during decode remains the known
+  main-thread decode block (~13 s, queued with the decode rework).
+- AppImage rebuilt 06:28; tsc clean.
+
+25 NOVEMBER 2026 — LEFT ROSTER MIRROR + CLICKABILITY (06:23 REGRESSION)
+=======================================================================
+- User feedback: right roster correct, left roster broken (name/status
+  drawn over the weapon icon), color fill painted OVER text and icons on
+  both sides, cards changing size, and roster cards no longer clickable.
+- Fixes: (1) left cards now mirror the right reference layout — explicit
+  grid-template-areas with name/stats on the inner edge and health/armor
+  on the outer edge, fill band anchored to the outer edge; (2) the fill
+  ::before gets z-index 0 and all card children z-index 1 so the blue/gold
+  fill renders UNDER icons and text on both sides; (3) fixed card height
+  (clamp re-asserted last so content can never stretch cards); (4) roster
+  cards re-enabled for clicks — the HUD layer is pointer-events:none by
+  design and the re-enabling rule was another sweep casualty (verified:
+  computed pointer-events auto, clicking a card switches the spectated
+  player; disconnected players ignore clicks by design).
+- Verified in the dev harness with a real replay load (mir.dem, full
+  decode in-browser): left roster mirrors right, fill under content,
+  uniform card heights, spectate switching works, ammo HUD reads 12/2.
+- AppImage rebuilt; tsc clean.
+
+25 NOVEMBER 2026 — ROSTER CARD SPEC + AUTO-HIDE ZONES (06:47 FEEDBACK)
+======================================================================
+- User spec for roster cards: name at top, K/D in the center, economy at
+  the bottom — evenly spaced, economy readable (it was clipped by the
+  fixed height). Implemented: taller fixed card height, space-between
+  vertical distribution, centered K/D row. Right cards: names pinned
+  top-right; left cards top-left. Left card's health fill now grows from
+  the LEFT edge so it reduces from the right (right cards unchanged).
+- Fullscreen auto-hiding bars: top/bottom reveal zones were 72px deep —
+  bars popped up while the cursor was nowhere near the edge. Tightened to
+  44px (top) and 32px (bottom) in handleViewerPointerMove.
+- Verified in the dev harness with a real replay load; AppImage rebuilt;
+  tsc clean.
+
+25 NOVEMBER 2026 — LOADING SCREEN CLEANUP (07:05 FEEDBACK)
+==========================================================
+- Removed the circular spinner from the loading screen; kept the title,
+  status label and track.
+- The bottom bar's fill-then-reset was the intentional "indeterminate"
+  shimmer (a cached-replay load has no real progress to poll), but it read
+  as fake progress. Replaced with a slow 10 s creep to ~90% that holds and
+  never resets (parse-creep, fill-mode forwards). Real percentage loads
+  (native parse) still show their true %.
+- Verified in the dev harness; tsc clean. NOT built into an AppImage yet
+  (user asked to hold builds).
+
+25 NOVEMBER 2026 — ROSTER GEAR SLOTS + AUDIO LIMITER + CONTENT CACHE KEY
+========================================================================
+- Roster stat stack: K/D now vertically centered between the name (top)
+  and economy (bottom) — equal 1fr rows plus align-self:center (the kd
+  block used to hug the name). Health number boldness 900 -> 650.
+- Gear icons hardlocked around the armor icon: CT cards [kit][armor],
+  T cards [armor][bomb] — two fixed-width slots per side; a bought kit or
+  a picked-up bomb appears in its locked slot and shifts nothing. The
+  old kit/bomb grid areas stay reserved but empty. Side-correct: kits
+  only render on CT cards, the C4 only on T cards.
+- Layered gunfire choppiness fixed at the mixer: the master bus was a
+  bare gain node — a spray stacked 3-5 s shot voices that summed past
+  full scale and hard-clipped. Added a fast transparent limiter
+  (DynamicsCompressor -8 dB / 8:1), smoothed the shot tail fade from a
+  linear gate to an exponential decay (setTargetAtTime), and capped shot
+  voices at 32 (extras are inaudible mush; dropping them protects the
+  mix). This also softens the harsh end of the already-clipped Glock
+  source clips.
+- Cache keys are now content-addressed: new async Rust command
+  demo_cache_key sha256-hashes the demo file (spawn_blocking); App.tsx
+  uses it with fallback to the old name|size|mtime key. Moving, copying
+  or re-downloading a demo no longer forces a full re-parse. STOP REPLAY
+  never deleted the cache (state dir holds both mir.dem entries,
+  281 MB + 307 MB) — the user's second demo was slow because a first
+  load of THAT file must parse (44-67 s) plus decode (~13 s); same-name
+  re-downloads previously missed the cache on mtime change, now they hit.
+- tsc clean; cargo check clean. NOT built into an AppImage yet.
+
+25 NOVEMBER 2026 — C4 / BOMB AUDIO IMPLEMENTED
+==============================================
+- User question: does the demo contain the C4 beep information? NO —
+  event-scan over mir.dem lists every game event: bomb events are
+  bomb_beginplant/bomb_planted/bomb_defused/bomb_begindefuse/bomb_dropped/
+  bomb_pickup. There is NO bomb_beep event in CS2 demos.
+- Implemented anyway, because the beeps are fully derivable: the
+  plant -> detonation (or defuse) tick delta IS the bomb's real timer.
+  The beep schedule is synthesized: ~1 s apart while >10 s remain, then
+  the game's actual _10sec faster takes with a smoothly shrinking
+  interval (~0.5 s at 10 s left down to ~0.18 s), spatialized at the
+  planted position with the standard 3D pan + distance falloff.
+- Added a dedicated 'bomb' cue kind (audibility ref 1000, map-wide,
+  base 0.95, 0.10 reverb send) instead of piggybacking on grenades.
+- Staged the exact exported C4 kit into assets/sounds/weapons/c4/:
+  c4_plant, c4_initiate (arm click), c4_beep2/beep3 (+_10sec variants),
+  c4_disarmstart/disarmfinish, c4_explode1. Cue builder adds: plant
+  foley + arm click at plant, beep schedule, disarm-start/finish at
+  defuse attempts, the blast at detonation.
+- tsc clean. NOT built into an AppImage yet.
+
+25 NOVEMBER 2026 — C4 AUDIO ACROSS ALL DEMOS + THUMP LAYER
+==========================================================
+- User challenged the single-demo beep scan: ran event-scan over ALL FIVE
+  demos in NaviVsFalcons/ (anu, mir, m1-ancient, m2-inferno, m3-mirage).
+  Confirmed: NO bomb_beep event in any of them; the only beep events are
+  cs_round_start_beep/cs_round_final_beep (round timer, already handled).
+- Also discovered: the 2026 mir.dem never emits bomb_exploded at all
+  (older 2024 demos do). The detonation-time fallback now uses the bomb
+  keyframe flipping to 'gone' (that flip is the detonation tick) and then
+  plant+40 s as the last resort — so the beep schedule ends correctly on
+  every demo in the folder.
+- Detonation layered per user request: c4_explode1 + c4_thump_01 at the
+  same instant + c4_exp_deb1 debris tail 0.25 s later.
+- tsc clean. NOT built into an AppImage yet.
+25 NOVEMBER 2026 — GROUND TRUTH: CS2 SOUNDEVENT DEFINITIONS (C4 AUDIO REBUILT)
+==============================================================================
+- User asked how to learn what files the game plays and when/how. Found:
+  the local CS2 install is EMPTY (uninstalled after the asset export),
+  but a community dump of CS2's full decompiled soundevent table exists
+  (Vauff/cs2_dumps game_sounds_weapons.vsndevts, kv3 text, the same data
+  the client resolves). Every C4 soundevent extracted from it with exact
+  files, volumes, pitches and distance_volume_mapping_curves:
+    * C4.PlantSound  = c4_beep2.vsnd, vol 0.9, pitch 1.0
+    * C4.PlantSoundB = c4_beep3.vsnd, vol 0.5, pitch 0.9  (A/B alternate)
+    * _10sec variants = c4_beep2_10sec (0.9/1.0) + c4_beep3_10sec (0.6/0.9)
+    * ALL beeps: linear volume 1.0 -> 0.0 over 0..1300u — beeps are NOT
+      map-wide (inaudible beyond 1300 units, matching the game).
+    * c4.plant 0.6 (flat to ~105u, 0.397@1089, 0@4100)
+    * c4.initiate 0.8 (flat ~104u, 0@1102)
+    * c4.disarmstart/finish 0.7 (flat 200u, 0.463@657, 0@2000)
+    * c4.explode 0.5, full volume at ANY distance (map-wide blast).
+- Rebuilt the C4 cues to these numbers: DemoSoundCue now carries optional
+  gain/pitch/curve; the engine samples the exact piecewise distance curves
+  instead of the generic 1/(1+d/ref) model when a curve is present, and
+  pitch overrides the random shot jitter. Beeps alternate A/B like the
+  two soundevents imply; the schedule keeps the synthesized cadence (the
+  demo has no beep events; cadence is entity-driven, not in the vdata).
+- NOTE found in CS2OpenDev docs: a bomb_beep game event EXISTS in CS2's
+  registry (fires per beep, cadence accelerates) but NONE of our five
+  demos records it — Valve demos do not carry it in these versions.
+- tsc clean. NOT built into an AppImage yet.
+
+25 NOVEMBER 2026 — DOCS CONSOLIDATED INTO Docs/ + FILE GUIDE REWRITTEN
+=====================================================================
+- User instruction: all .txt documents now live ONLY in Docs/. The
+  duplicated root-level summary stub (whose recent appends had diverged
+  from the Docs copy) was merged back: the 11 post-snapshot summary
+  sections were recovered from git commit history and appended to the
+  canonical Docs/CS2_Demo_Viewer_Project_Summary.txt — nothing lost.
+- Docs/CS2_Demo_Viewer_Project_Summary.txt now carries a highlighted
+  TABLE OF CONTENTS (every dated section, newest first) so blocks can be
+  found without scrolling.
+- Docs/PROJECT_FILE_GUIDE.txt fully rewritten: banner-highlighted blocks
+  (REBUILD / SEE & CLICK / SOUNDS / FRONTEND / PARSER / BUILD / ASSETS /
+  CACHES / TROUBLESHOOTING / DATA FLOW) and a complete SOUND PLACEMENT
+  section: where each category's files go and which demoAudio.ts table
+  to register them in (shots, silencer sets, distant layers, draw
+  sequences, reload sequences with timing anchors, footsteps, grenades,
+  the synthesized C4 beeps), plus the ground-truth pointer to
+  cs2_files_export/soundevents/ (the user's decompiled CS2 soundevent
+  tables — verified against the community dump, value-for-value).
+- Code references updated to the Docs/ paths; tsc clean.

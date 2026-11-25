@@ -1,0 +1,430 @@
+╔════════════════════════════════════════════════════════════════════╗
+║          PROJECT FILE GUIDE — CS2 DEMO VIEWER                      ║
+║          Restructured & refreshed: 25 November 2026                ║
+╚════════════════════════════════════════════════════════════════════╝
+Purpose: explain every file and folder in the project, what it controls,
+and HOW to change things — written for a non-coder, no knowledge assumed.
+Companions: CS2_Demo_Viewer_Project_Summary.txt (full history),
+CS2_Demo_Viewer_Project_Summary_Condensed.txt (current status),
+CHECKLIST.txt (demo data vs implemented, append-only).
+
+╔════════════════════════════════════════════════════════════════════╗
+║  BLOCK 1 — REBUILD  (after ANY change at all)                      ║
+╚════════════════════════════════════════════════════════════════════╝
+
+1. Check the code is valid (must print NOTHING):
+       pnpm exec tsc -b
+2. Build the AppImage (packages everything, ~5 min):
+       ./build-appimage.sh
+3. Install it: Gear Lever → Remove → re-import the new AppImage
+   (Gear Lever keeps running its CACHED copy until you re-import).
+4. Built file: CS2-Demo-Viewer-x86_64.AppImage in the project root.
+   (Gear Lever relocates it to ~/AppImages/cs2_demo_viewer.appimage.)
+
+Rules of thumb:
+- vite/esbuild does NOT type-check — tsc is the only validity gate.
+- The build script always regenerates the parser WASM (stale-WASM lesson).
+- Commit + push to GitHub after every working change:
+      git add -A && git commit -m "..." && git push origin master
+  Repo: https://github.com/rku-wazza/cs2-3dv
+
+╔════════════════════════════════════════════════════════════════════╗
+║  BLOCK 2 — WHAT YOU SEE & CLICK  (app UI, HUD, 3D view)            ║
+╚════════════════════════════════════════════════════════════════════╝
+
+WHAT: change it here:                                   [HOW]
+--------------------------------------------------------------------
+Buttons/panels/playback behavior .......... modules/app/App.tsx
+All colors/sizes/spacing/styling .......... modules/app/style.css
+                                             (NO text shadows — standing
+                                              user request)
+HUD overlays (scoreboard, roster cards,
+killfeed, radar, spectator card) .......... App.tsx (JSX) + style.css (look)
+Roster cards (the two team card stacks) .. style.css; layout = grid areas,
+                                             left card mirrors the right
+                                             reference layout: name top,
+                                             K/D centered middle row,
+                                             economy bottom, health number
+                                             boldness 650. Gear icons:
+                                             CT [kit][armor],
+                                             T [armor][bomb] — hardlocked
+                                             fixed-width slots (bought kit /
+                                             picked-up bomb appear in their
+                                             locked slot, nothing shifts).
+Health fill band ........................ sits UNDER all card content;
+                                             left cards grow it from the
+                                             left (reduces from the right),
+                                             right cards from the right.
+Fullscreen auto-hide bars (reveal zones) . App.tsx handleViewerPointerMove
+                                             (top 44px / bottom 32px)
+Radar marker positions ................... modules/app/mapCalibration.ts
+Master volume slider ..................... App.tsx + style.css
+Add a map ................................ assets/maps/<map>.mesh.bin.gz
+                                             + assets/maps/<map>_radar.png
+Add a HUD icon ........................... assets/icons/cs2/<name>.svg
+                                             (name = parser label, lowercase;
+                                              unknown names fall back to text)
+Map badge ................................ assets/map_icons/map_icon_de_<map>.svg
+
+FIRST-PERSON WEAPON VIEWMODEL (status: USP-S shipped; expansion HALTED by
+user decision — do not resume without an explicit request):
+- Registry: WEAPON_VIEWMODELS in modules/app/viewmodel.ts (one entry:
+  label + file + optional unsilencedRaw + anims + transform).
+- Pack a GLB from the export (recipe kept for when work resumes):
+    python3 scripts/weapon-to-glb.py <export>/weapons/models/ak47 \
+        assets/models/ak47.glb 1024
+- Live tuning page (dev server): pnpm dev, open /vmtest.html — sliders,
+  animation buttons, 'h' toggles the silencer. Nothing there ships.
+- Prerequisites noted when work resumes: load-on-first-use before 30+
+  models (the loader currently preloads all at startup); knife variants
+  need item-definition-index work in the parser first.
+
+╔════════════════════════════════════════════════════════════════════╗
+║  BLOCK 3 — SOUNDS  (the whole audio system, and exactly where      ║
+║                   every file goes)                                 ║
+╚════════════════════════════════════════════════════════════════════╝
+
+THE ONE BRAIN: modules/app/demoAudio.ts
+  Every "which file plays when" decision lives there, in named tables.
+  Dropping a new file into assets/ does NOTHING until the file's path
+  is listed in one of those tables.
+
+THE ONE SHELF: assets/sounds/weapons/<gun folder>/<file>
+  The loader fetches /sounds/weapons/<path> — the files keep the original
+  CS2 export layout (that's why the URL has /weapons/ in it).
+  Footsteps live at assets/sounds/player/footsteps/ (referenced as
+  ../player/footsteps/... from the weapons base).
+  .wav and .mp3 both work. A failed decode auto-retries 3x; a missing
+  file (404) never retries — it means a wrong/unlisted filename.
+
+GROUND TRUTH (what the GAME actually plays, how loud, how far):
+  /home/r3try/Data/BACKUP/cs2_files/cs2_files_export/soundevents/
+  — the user's own decompiled CS2 soundevent tables (game_sounds_weapons
+  .vsndevts etc.). Human-readable kv3 text: each soundevent lists its
+  vsnd file(s), volume, pitch and distance_volume_mapping_curve.
+  These numbers were copied verbatim into demoAudio.ts (the gain / pitch /
+  curve fields on a cue + the DISTANCE_CURVES table). Verified: the
+  community dump (Vauff/cs2_dumps) matches these files value-for-value.
+
+====================================================================
+HOW EACH SOUND TYPE IS PLACED — FILE BY FILE
+====================================================================
+
+(1) GUN SHOTS  —  "my gun has 4 shot files"
+    Files:    assets/sounds/weapons/<folder>/<gun>_01.wav ... _04.wav
+              (keep the CS2 export's own names, e.g. ak47/ak47_01.wav)
+    Register: demoAudio.ts -> firearmSounds table, one line:
+        'AK-47': ['ak47/ak47_01.wav','ak47/ak47_02.wav',
+                  'ak47/ak47_03.wav','ak47/ak47_04.wav'],
+    Behavior: the engine round-robins the listed files for variety.
+              Fewer files is fine (AWP has 2, P250 has 1).
+    Key rules: the KEY must be the parser's display label EXACTLY
+              ('AK-47', 'M4A1-S', 'Dual Berettas', 'Faca' = all knives).
+              Look the label up in the killfeed/roster if unsure.
+
+(2) SILENCED GUNS (USP-S, M4A1-S)
+    Files:    <folder>/<gun>_silencer_*.wav (suppressed) and
+              <folder>/<gun>_us_*.wav / usp_unsilenced_* (loud)
+    Register: demoAudio.ts -> SILENCER_SHOTS, with unsilencedRaw = the
+              RAW demo item name of the loud variant ('weapon_usp',
+              'weapon_m4a1'). The demo's raw item name picks the set:
+              'weapon_usp_silencer' -> silenced files,
+              'weapon_usp'         -> loud files.
+
+(3) DISTANT ECHO LAYER (the far-away gunfire sound)
+    Files:    <folder>/<gun>_distant.wav
+    Register: demoAudio.ts -> DISTANT_SHOTS with a measured gain boost
+              (the distant exports are several dB quieter; the gain
+              equalizes them, e.g. AK-47 gain 3.2).
+    Behavior: crossfade close -> distant between ~1000-1800 units.
+
+(4) DRAW / SWITCH SOUND (equipping a weapon)
+    Best:     demoAudio.ts -> DRAW_SEQUENCES, staged:
+        'USP-S': [ { file: 'usp/usp_draw.wav', at: 0 },
+                   { file: 'usp/usp_slideback_01.mp3', at: 0.3 },
+                   { file: 'usp/usp_sliderelease_01.mp3', at: 0.5 } ]
+              (at = seconds AFTER the equip event)
+    Fallback: handlingClips <weapon>.draw (single clip), then
+              SWITCH_CLIPS = auto_semiauto_switch_01..03.wav (shared).
+    Rule: pistols get draw + slideback + sliderelease; rifles get draw +
+              boltback + boltforward; if an export has no mechanical
+              follow-up clip, list only the draw.
+
+(5) RELOAD SOUND
+    Best:     demoAudio.ts -> RELOAD_SEQUENCES, staged with demo-measured
+              anchors (mir.dem ammo-counter refills):
+        'USP-S':  [ clipout @ 0,  clipin @ 1.2 ]
+        'Glock':  [ clipout @ 0,  clipin @ 0.95 ]
+        'M4A1-S': [ clipout @ 0,  clipin @ 1.4,
+                    silencer_boltback @ 1.8, boltforward @ 2.1 ]
+        'AK-47':  [ clipout @ 0,  addammo @ 1.2, boltpull @ 2.0 ]
+              Pattern: clipout @ 0 -> clipin @ 0.9-1.45 -> bolt stages
+              @ 1.6-2.1 (pistols: slideback/slideforward; Dual Berettas:
+              left clip then right clip).
+    Fallback: handlingClips <weapon>.reload (single clip at reload time).
+
+(6) FOOTSTEPS / JUMP / LAND
+    Files:    assets/sounds/player/footsteps/concrete_ct_01.wav .. _17.wav
+    Behavior: a time-hash picks the variant (deterministic, no repeats).
+              Jump/land REUSE footstep takes (the export has no dedicated
+              clips yet). To add real jump/land clips later: put them in
+              assets/sounds/player/ and wire jumpCue/landCue in demoAudio.ts.
+
+(7) GRENADES
+    Files:    <folder>/grenade_throw.wav (throw) and detonation clips:
+              hegrenade/hegrenade_detonate_02-03.wav,
+              flashbang/flashbang_explode1-2.wav,
+              smokegrenade/smoke_emit.wav,
+              molotov/molotov_detonate_1-3.wav
+    Register: demoAudio.ts -> grenadeSounds (throw + detonate list).
+
+(8) C4 / BOMB  (assets/sounds/weapons/c4/)
+    Files:    c4_plant.wav (planting), c4_initiate.wav (arm click),
+              c4_beep2.wav + c4_beep3.wav (beeps A/B alternating),
+              c4_beep2_10sec.wav + c4_beep3_10sec.wav (final-10-s takes),
+              c4_disarmstart.wav / c4_disarmfinish.wav,
+              c4_explode1.wav + c4_thump_01.mp3 + c4_exp_deb1.wav (blast).
+    CRITICAL FACT: the demo has NO beep events (verified with event-scan
+              across ALL five NaviVsFalcons demos). The beep schedule is
+              SYNTHESIZED in c4BeepSchedule() from plant -> detonation/
+              defuse time (that delta IS the bomb's timer). Cadence:
+              ~1 s apart, then accelerating to ~0.18 s in the last 10 s.
+    Game-exact numbers (from YOUR soundevents file, verified):
+              beeps alternate 0.9/0.5 vol at pitch 1.0/0.9 and are NOT
+              map-wide: linear to silence at 1300 units;
+              c4.plant 0.6, c4.initiate 0.8, disarm 0.7 (fades ~1100-2000u);
+              c4.explode 0.5 at FULL volume at any distance (map-wide).
+
+(9) VOLUME / MIX (how loud each CATEGORY is)
+    demoAudio.ts -> base table inside play(): shot 0.95, grenade 0.95,
+    bomb 0.95, footstep 2.4 (deliberately ABOVE gunfire — sound intel),
+    land 2.0, jump 1.0, equip/reload/pickup 0.5.
+    Per-cue overrides: gain (multiplier), pitch (exact rate), curve
+    (distance fade) — the ground-truth fields.
+    Master: a limiter sits on the master bus (layered gunfire no longer
+    hard-clips); shot voices cap at 32.
+
+====================================================================
+HOW TO ADD ANY NEW SOUND (generic recipe)
+====================================================================
+1. Copy the file(s) into assets/sounds/weapons/<folder>/ keeping the
+   export's own name (or a clear new name).
+2. Add the path (relative, e.g. 'ak47/ak47_05.wav') to the RIGHT table in
+   demoAudio.ts — see (1)-(8) above for which table.
+3. Check validity: pnpm exec tsc -b (must print NOTHING).
+4. Rebuild + Gear Lever re-import (BLOCK 1).
+5. If it still doesn't play, diagnose with the run log:
+      sed -n "/<last APP START line>/,\$p" \
+          ~/.local/state/cs2-demo-viewer/run.log
+   Look for: 'clip fetch FAILED' (file missing/wrong name),
+   'clip did not decode' (transient — auto-retries),
+   'play ABORTED' / 'step SKIP' (cue skipped by an audibility gate),
+   'shot voice DROPPED' (voice cap during a firefight).
+
+╔════════════════════════════════════════════════════════════════════╗
+║  BLOCK 4 — THE APP FRONTEND  (modules/app/)                        ║
+╚════════════════════════════════════════════════════════════════════╝
+
+App.tsx                                    [SOURCE, safe to change]
+- The single React component: choosing/loading a .dem (native file
+  picker or drag&drop), cache reads with CONTENT-ADDRESSED keys (sha256
+  of the demo file — moving/copying/re-downloading a demo keeps its
+  cache hit; fallback key = name|size|mtime), the 3D scene (map meshes,
+  placeholder player models, name tags, grenade trajectories), playback
+  (play/pause/seek/speed/round stepping + the round picker), HUD (top
+  scoreboard, ESL-style roster cards, bottom spectator card, killfeed,
+  radar), Utility Throws panel, COPY SETPOS, crosshair overlay,
+  fullscreen auto-hiding bars, FPS monitor, the sound cue builder, and
+  the floating "-HP" damage markers.
+- Loading status: honest labels ("Loading cached replay…" /
+  "Decoding replay…"), indeterminate bar creeps to 90% and holds (never
+  fill-and-reset), no spinner.
+- Up/Down arrows cycle ALIVE players; roster cards are clickable
+  (disconnected players ignore clicks by design).
+- STOP REPLAY cancels the load and stops playback; it never deletes
+  the disk cache.
+
+demoAudio.ts                               [SOURCE, safe to change]
+- Everything audio. See BLOCK 3 for the full placement guide.
+
+viewmodel.ts                               [SOURCE, safe to change]
+- First-person weapon viewmodels. Registry WEAPON_VIEWMODELS, transforms,
+  one-shot animation handling (shoot/reload clips are stripped of their
+  root motion — the reload tilt is procedural, matched to reference
+  footage), crossfade transitions (~120 ms), clips hold their final pose.
+
+style.css                                  [SOURCE, safe to change]
+- Every look: colors, fonts, sizes, roster/killfeed styling, rounded
+  corners, hover tooltips, scrollbar. Windowed HUD = ".hud-space"
+  virtual fullscreen layer (container queries evaluate at fullscreen
+  dimensions) scaled by --hud-zoom. Foundation rules live at the END of
+  the file under clear banners (the dead-CSS sweep lesson: foundations
+  and overrides are now grouped and labeled).
+
+schema.ts / msgpack.ts / parser.worker.ts  [SUPPORT]
+- schema.ts mirrors the Rust replay definition (keep in sync).
+- msgpack.ts decodes the replay blob; parser.worker.ts runs parsing in
+  a worker thread.
+- Cache format: [u32 replayLen][replay MessagePack][voice bytes] with
+  SCHEMA_TAG 'replay2-msgpack-3' — bump the tag when the format changes.
+
+devMock.ts                                 [DEV ONLY]
+- ?mocktauri=1 harness in the browser: serves a real cache blob from
+  dev-fixtures/ (gitignored, dev-only vite middleware — never bundled).
+
+╔════════════════════════════════════════════════════════════════════╗
+║  BLOCK 5 — DEMO PARSER  (modules/demo-parser/)                     ║
+╚════════════════════════════════════════════════════════════════════╝
+
+src/collector.rs                           [SOURCE, safe to change]
+- WHAT gets captured tick by tick: player positions/pitch/yaw, health,
+  equipment, money, purchases, weapon-fire events (display name + RAW
+  item name for silencer detection), kills (headshot/dominated/revenge/
+  noscope/penetrated/thrusmoke/assistedflash), grenade throws, footstep/
+  equip/reload/pickup events WITH positions, connections, bomb keyframes
+  (carried/ground/planted/gone + positions), defuse intervals, round
+  phase notices. Ammo: m_iClip1 decodes negative values as value-1
+  (sign-flickering delta; the 'ammo shows 0/2 with no reload' bug was
+  this).
+- HOW TO record a new game event:
+  1. event-scan first — confirm the demo actually contains it.
+  2. Add an arm in collector.rs's event-name match.
+  3. Push into a Vec field (tick + steam + data).
+  4. assemble.rs converts to schema events; mirror in schema.rs and
+     modules/app/schema.ts; consume in App.tsx.
+  5. Verify with bin/native.rs, then rebuild everything.
+
+src/assemble.rs                            [SOURCE, safe to change]
+- Round assembly, exact fractional timestamps, the ammo timeline
+  reconciler, bomb keyframes.
+
+src/weapons.rs                             [SOURCE, safe to change]
+- Weapon labels ("Faca" = knife, m4a1_silencer -> M4A1-S, ...), magazine
+  capacities, shared-class disambiguation. Renames here flow to killfeed
+  icons AND every sound table — keep demoAudio.ts spellings in sync.
+
+src/props.rs, src/schema.rs, src/lib.rs     [SOURCE]
+- Entity property reads; the Rust replay definition; crate root with
+  event-interest registration.
+
+Diagnostic binaries (src/bin/, built with cargo):
+  native       parse a .dem to JSON without the app (verification)
+  event-scan   dump every game-event name + counts (what a demo contains)
+  event-fields what keys each event carries
+  ammo-scan    dump weapon ammo fields (the m_iClip1 sign investigation)
+  sos-scan     correlate the server SOS sound stream with game events
+
+╔════════════════════════════════════════════════════════════════════╗
+║  BLOCK 6 — DESKTOP WRAPPER & BUILD  (src-tauri/, scripts/)         ║
+╚════════════════════════════════════════════════════════════════════╝
+
+src-tauri/tauri.conf.json                  [CONFIG]
+- Window 1500x950 (min 900x650), AppImage bundling, beforeBuildCommand.
+
+src-tauri/src/main.rs                      [SOURCE, safe to change]
+- Window creation + icon, Wayland app id (KDE task switcher), stderr
+  capture into the run log, and the cache commands:
+    cache_read / cache_write   (async via spawn_blocking; format
+    [u32 replayLen][replay][voice]; evicts oldest beyond 4 GB)
+    demo_cache_key             (sha256 of the demo file — content-
+                                addressed cache keys, off the main thread)
+    pick_demo_file, demo_file_info, parse_demo_path, parse_progress,
+    parse_cancel, parse_wait   (native parse off the UI thread)
+
+scripts/build-parser-wasm.mjs              [SOURCE]
+- Regenerates the WASM parser (stale-WASM lesson — always run via
+  build-appimage.sh).
+
+scripts/finalize-appimage.py               [SOURCE]
+- Type 2 AppImage marker + atomic copy to the project root.
+
+scripts/weapon-to-glb.py                   [SOURCE, unused while viewmodel
+                                            expansion is halted]
+- Packs a weapon export into a GLB viewmodel.
+
+build-appimage.sh                          [THE build entry point]
+
+glb-to-mesh.py                            [OPTIONAL TOOL, kept]
+- Converts a real-map Blender .glb into the app's map mesh format
+  (auto-detects axis orientation against the current mesh, transfers the
+  vertex-color palette, culls stitch slivers). Back up the existing mesh
+  before running. NOT used for Mirage (ships the original 247k mesh).
+
+╔════════════════════════════════════════════════════════════════════╗
+║  BLOCK 7 — ASSETS  (assets/)                                       ║
+╚════════════════════════════════════════════════════════════════════╝
+
+maps/            ~102 MB   <map>.mesh.bin.gz + <map>_radar.png per map
+sounds/weapons/  ~1150 wav/mp3 in per-gun folders (see BLOCK 3)
+sounds/player/   footsteps (concrete_ct_01..17.wav)
+icons/cs2/       111 SVGs (weapons, armor, defuse kit, C4, headshot...)
+map_icons/       48 map badge SVGs
+models/          usp_silencer.glb (the shipped first-person viewmodel)
+cs2.jpg          logo the app icon was made from
+
+Original untouched CS2 export:
+/home/r3try/Data/BACKUP/cs2_files/cs2_files_export/  (and the packed
+/home/r3try/Data/BACKUP/cs2_files/pak01_*.vpk + map .vpk archives).
+THE SOUNDEVENT TABLES (game-exact audio definitions, decompiled text)
+live at cs2_files_export/soundevents/ — THE reference for audio work.
+
+╔════════════════════════════════════════════════════════════════════╗
+║  BLOCK 8 — GENERATED / CACHES / STATE  (do not hand-edit)          ║
+╚════════════════════════════════════════════════════════════════════╝
+
+build/                        compiled frontend packaged into the AppImage
+node_modules/                 recreate: rm -rf node_modules && pnpm install
+src-tauri/target/             Rust caches (GBs; deletable, slower rebuild)
+modules/demo-parser/target/   same
+ParsedOutput/                 saved JSON parses (verification reference)
+~/.cache/tauri/               linuxdeploy cache
+~/.cache/codex-build-tools/patchelf/gst-plugins-good-unpacked/
+                              [CRITICAL — DO NOT DELETE] staged GStreamer
+                              audio plugins; without them a rebuild is
+                              SILENT. build-appimage.sh stages them.
+~/.local/state/cs2-demo-viewer/
+  run.log                     every launch's diagnostics (see BLOCK 3 (9))
+  cache/                      per-demo replay caches (content-hash names;
+                              delete .bin files to force a re-parse)
+
+╔════════════════════════════════════════════════════════════════════╗
+║  BLOCK 9 — TROUBLESHOOTING RECIPES                                 ║
+╚════════════════════════════════════════════════════════════════════╝
+
+- App SILENT / missing in KDE volume control:
+    run.log sink probes; staged GStreamer folder must exist; must have
+    built with build-appimage.sh.
+- A specific sound never plays:
+    run.log tells the stage: scheduled / fetched / decoded / skipped /
+    dropped ('play ABORTED', 'step SKIP', 'shot voice DROPPED').
+- A sound is missing because the FILE is wrong:
+    'clip fetch FAILED ... HTTP 404' = filename not on disk or not the
+    one listed in demoAudio.ts.
+- Sounds behave oddly / build seems stale:
+    pnpm exec tsc -b clean? rebuilt? Gear Lever Remove + re-import?
+- App runs OLD parser behavior after a parser change:
+    stale WASM — use build-appimage.sh, not a partial manual build.
+- Loading takes very long:
+    first load of a demo must parse (44-67 s) + decode (~13 s). Later
+    loads hit the content-addressed cache. STOP REPLAY never deletes
+    the cache.
+- CSS/UI looks wrong:
+    foundation blocks live at the END of style.css under banners; the
+    roster reference layout is the RIGHT team card stack.
+
+╔════════════════════════════════════════════════════════════════════╗
+║  BLOCK 10 — HOW A DEMO FLOWS THROUGH THE FILES                     ║
+╚════════════════════════════════════════════════════════════════════╝
+
+1. Pick a .dem (native picker / drag&drop) in App.tsx.
+2. Content-hash cache check (Rust demo_cache_key) -> HIT: fetch the
+   cached replay blob; MISS: parser.worker.ts + WASM parse (Rust chain:
+   lib.rs -> collector.rs -> assemble.rs, shaped by schema.rs).
+3. App.tsx decodes the replay (MessagePack) and builds the scene from
+   assets/maps, renders HUD/rosters/killfeed (style.css = looks).
+4. While playing, demoAudio.ts schedules every sound from
+   assets/sounds at the recorded event times (ground-truth distance
+   curves, panning, distant crossfades, staged sequences, the
+   synthesized C4 beeps).
+5. Ship: tsc clean -> build-appimage.sh -> Gear Lever re-import ->
+   commit + push.

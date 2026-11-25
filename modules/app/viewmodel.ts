@@ -3,7 +3,7 @@
 // shipped animations from demo events (shots, reloads, silencer state).
 //
 // TO ADD A WEAPON VIEWMODEL, see the "ADDING A WEAPON VIEWMODEL" section in
-// PROJECT_FILE_GUIDE.txt — in short: run the converter, then add ONE entry
+// Docs/PROJECT_FILE_GUIDE.txt — in short: run the converter, then add ONE entry
 // to WEAPON_VIEWMODELS below.
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
