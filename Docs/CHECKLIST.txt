@@ -1,0 +1,387 @@
+================================================================================
+CS2 DEMO VIEWER — DATA CHECKLIST
+================================================================================
+WHAT THE .DEM FILES CONTAIN vs. WHAT THE VIEWER IMPLEMENTS
+Written: 23 November 2026
+Evidence: scanned anu.dem (171 MB) and mir.dem (173 MB) — both from the most
+recent CS2 build, so they carry the latest data format. Findings below are
+verified against those two files with the project's scanner tools
+(event-scan, event-fields, class-scan, prop-scan, sos-scan — see
+PROJECT_FILE_GUIDE.txt for how to re-run them).
+
+STATUS LEGEND
+------------
+[DONE]      = collected from the demo AND shown/played in the viewer
+[PARTIAL]   = collected but incomplete, or collected but not shown/played yet
+              ("missing:" says exactly what is missing)
+[TODO]      = in the demo, not collected at all yet
+[N/A here]  = exists in the game's data format but did not occur in these
+              two matches (verified by scan) — still listed so nothing is
+              overlooked
+[EXCLUDED]  = present in the demo, but the user decided not to implement it
+              (the "fun extras": chickens etc.)
+
+HOW A .DEM FILE IS STRUCTURED (30-second primer)
+------------------------------------------------
+A demo is not a video. It is a recording of everything the SERVER sent to a
+spectator while the match happened. It has five parts:
+1. GAME EVENTS  — named moments ("this player fired", "bomb planted", ...).
+2. ENTITY SNAPSHOT STREAM — the live state of every object in the game
+   (players, guns on the ground, smoke clouds, the bomb, fire areas),
+   updated continuously. This is where positions, health, weapons and
+   ANIMATION STATE live.
+3. SOS SOUND STREAM — the server's own "play this sound now" instructions,
+   including exactly which recording variant and pitch it picked. This is
+   what the game engine itself plays; it is how GOTV replays sound
+   game-perfect.
+4. VOICE STREAM — the players' microphone audio (compressed Opus packets).
+5. STRING TABLES — lookup lists (player names, the map baseline, etc.).
+The viewer currently reads parts 1, 2 and 5 selectively, archives 3,
+and ignores 4.
+
+================================================================================
+1. GAME EVENTS THAT ACTUALLY FIRE IN THESE MATCHES
+================================================================================
+(Mirrored from the scan counts: mir.dem / anu.dem. A "-" means the event
+did not fire in that match.)
+
+1.1 COMBAT
+----------
+- player_death (kills)                                    187 / 109   [DONE]
+  What it is in CS2: the killfeed entry, the death camera target, the
+  scoreboard K/D. Carries killer, victim, assister, weapon code, and the
+  full flag set: headshot, noscope, penetrated (through-wall), thrusmoke,
+  attackerblind (flash assist), dominated/revenge, assistedflash,
+  distance, hitgroup, dmg_health/dmg_armor, attackerinair, wipe (ace?).
+  MISSING [PARTIAL]: distance, hitgroup, dmg_health/dmg_armor,
+  attackerinair and wipe are in the event but not stored on our kill
+  entries (e.g. CS2 shows the hitgroup as the headshot icon; distance as
+  "the killer was 12m away" trivia on the death panel).
+- player_hurt (someone took damage)                       655 / 402   [DONE]
+  Feeds the ADR/DMG scoreboard totals and utility damage. MISSING
+  [PARTIAL]: as per-bullet *events* it is only used paired with
+  bullet_damage; health/armor REMAINING after the hit (the red screen
+  flash numbers) are not shown per hit.
+- bullet_damage (bullet impact intel)                     579 / 337   [DONE]
+  Direction of the damage, distance, no-scope/in-air/penetration flags,
+  the shooter's exact aim angles and inaccuracy values. Shown as the
+  floating "-HP" markers. MISSING [TODO]: shooter aim angles
+  (shoot_ang_x/y/z), aim punch, and the inaccuracy breakdown (a CS2
+  demo-tool specialty: they show WHY a shot missed) are not stored.
+- weapon_fire (a shot)                                   3771 / 2524 [DONE]
+  Drives all shot audio. The event also carries a direct `silenced` flag
+  (what the gun sounds like) — MISSING [PARTIAL]: we infer silencer state
+  from the item name instead of reading this field (works today; reading
+  the flag would be the cleaner source).
+- weapon_fire_on_empty (clicking an empty gun)              - /   -   [N/A here]
+  What it is: the dry-fire "clack" when you keep shooting an empty
+  magazine (we even have the clip in assets: clipempty_pistol.wav).
+- bullet_impact (exact wall-hit spark position)              - /   -   [N/A here]
+  What it is in CS2: bullet holes and sparks on walls. Not sent in these
+  matches (CS2 renders decals client-side). add_bullet_hit_marker exists
+  in the vocabulary for the same purpose (bone-level hit markers).
+- player_footstep (running feet)                          915 / 573   [DONE]
+  The main sound-intel cue. Covered in the SOUNDS block.
+- player_jump (a jump)                                      - /   -   [N/A here]
+  The event exists in the game's vocabulary but CS2 did not send it in
+  these matches. Our viewer DETECTS jumps anyway from the on-ground
+  flag transitions — so this is covered:                                [DONE]
+  2465 jumps detected in mir.dem.
+
+1.2 WEAPON HANDLING
+-------------------
+- item_equip (switched/drew a weapon)                    5117 / 3146 [DONE]
+  Switch/draw audio, per-weapon sequences. The event also carries weapon
+  capability metadata (canzoom, hassilencer, issilenced, hastracers,
+  weptype) — MISSING [TODO]: metadata not stored (would future-proof
+  silencer/tracer handling).
+- weapon_reload                                           100 /  38  [DONE]
+  Stage sequences (AK: clipout -> addammo -> boltpull).
+- item_pickup / item_pickup_slerp / item_pickup_failed /
+  item_remove / ammo_pickup / ammo_refill                1309 /  871  [PARTIAL]
+  Pickup foley + purchase tracking [DONE]. MISSING [TODO]: ammo pickups
+  and ammo_refill (walking over an ammo box in Deathmatch/wingman), the
+  "silent" pickup flag, slerp behavior and failure reasons (all minor
+  UI/audio niceties).
+- weapon_zoom (scope in/out)                              353 / 251   [PARTIAL]
+  Collected, NOT shown yet. What it is in CS2: the AWP/scoped-gun view
+  change, the scope overlay and the audible scope click. MISSING:
+  a "scoped" indicator on the player's model/name tag (the demo data is
+  already collected for this).
+- silencer_on / silencer_off / silencer_detach              - /   -   [N/A here]
+  Removing/attaching a silencer (sound + visual). Did not fire; our
+  silenced-shot tables handle it from item names.
+- inspect_weapon (pressing F)                               - /   -   [N/A here]
+- weaponhud_selection (scroll-wheel weapon preview)          - /   -   [N/A here]
+
+1.3 GRENADES
+------------
+- grenade_thrown + grenade_bounce (bounces!)                - /   -   [PARTIAL]
+  The throw is [DONE] (trajectories rendered from projectile entities).
+  MISSING [TODO]: grenade_bounce did not fire in these matches (bounces
+  are server-side), so bounces come from the projectile ENTITY sampling —
+  our current paths are already close to the real thing.
+- hegrenade / flashbang / smokegrenade detonate (+expired) 470 / 448 [DONE]
+  With detonation x/y/z.
+- molotov_detonate / inferno_startburn / inferno_expire      -        [PARTIAL]
+  What it is in CS2: the fire pool with its exact spreading polygon and
+  the burning sound. MISSING [TODO]: we record startburn/expire points
+  but do NOT sample the CInferno entity's fire-area polygon, so the
+  viewer cannot draw the exact burning area; the fire visual is a
+  placeholder. The fire SOUNDS are wired.
+- decoy_started / decoy_firing / decoy_detonate          2 (anu only)[PARTIAL]
+  The fake-shot decoy (plays gunshot sounds and shows a radar blip).
+  Throw/detonation handled [DONE]; the periodic decoy_firing shots (the
+  fake gunfire) are MISSING [TODO].
+- tagrenade_detonate (TAG grenade, marks players on radar)   - /   -   [N/A here]
+  Does not occur in competitive matches.
+
+1.4 BOMB / OBJECTIVE
+--------------------
+- bomb_beginplant / bomb_abortplant / bomb_planted /
+  bomb_defused / bomb_exploded / bomb_dropped / bomb_pickup        [DONE]
+  Full lifecycle, plant_start events collected (16/13). MISSING [TODO]:
+  plant_start/notice display hooks are collected but not yet shown on
+  screen (data is in the replay).
+- bomb_beep (the C4 beeping accelerating near detonation)    - /   -   [N/A here]
+  Did not fire as an event in these matches — the beeps likely travel in
+  the SOS sound stream instead (see section 4).
+- bomb_begindefuse / bomb_abortdefuse / defuser_dropped /
+  defuser_pickup / player_given_c4                                    [DONE/PARTIAL]
+  Defusing [DONE]; defuse-kit drops/pickups as world icons [TODO]
+  (defuser STATE is read from props already).
+- enter/exit_bombzone, enter/exit_buyzone, enter/exit_rescue_zone
+                                                            - /   -   [N/A here]
+  Zone-entry notifications (the "you can still buy" timer, site icons).
+- CPlantedC4 entity (live bomb position after planting)      10 entities [PARTIAL]
+  Bomb carrier/ground keyframes are tracked [DONE]; the planted bomb's
+  exact position is derivable from the plant event position.
+
+1.5 PLAYERS & MATCH FLOW
+------------------------
+- player_spawn / player_spawned / player_team                          [SKIPPED]
+  Derivable from already-collected state (documented decision).
+- player_connect / player_disconnect                          [DONE]
+- round_freeze_end / round_officially_ended / round_start     [DONE]
+- round_prestart / round_poststart / teamplay_round_start / cs_pre_restart /
+  cs_match_end_restart                                        [SKIPPED]
+  Round-boundary plumbing; the viewer derives its own round windows.
+- round_end (winner + reason + message)                                [PARTIAL]
+  We already show winners via the scoreboard; the round_end `reason`
+  string (e.g. "Terrorists Win" banner text) and cs_win_panel_round
+  (the victory panel with the FUN FACT line, e.g. "Navi defeated the
+  enemies with a Defuse Kit in hand") are MISSING [TODO].
+- round_mvp (the MVP banner at round end)                      - /   -  [N/A here]
+  The "#1 MVP" card with the music-kit flourish. Did not fire in these
+  matches (solo MVPs appear in some broadcasts only).
+- cs_round_start_beep / cs_round_final_beep / buytime_ended /
+  round_time_warning                                     99+ notices [PARTIAL]
+  Collected as "notice" events; NOT displayed/played yet. What it is in
+  CS2: the round-start beep and the final 10-second beep you hear every
+  round. NOTE: the beep SOUND assets are not in the export — text/SD
+  stub or new assets needed.
+- player_score (running kills/deaths/score)                    - /   -  [N/A here]
+- team_info / team_score / start_halftime                              [SKIPPED]
+  Derivable from our own round/score tracking.
+- player_changename / bot_takeover / player_activate            - /   -  [N/A here]
+
+1.6 PLAYER STATE & MOBILE INTEL
+--------------------------------
+- player_blind (flashbang blindness)                      119 /  85  [DONE]
+- player_falldamage                                         - /   -  [N/A here]
+  The fall-damage grunt and red flash when dropping from A site.
+- player_ping (the map ping wheel!)                      entity: 27  [TODO]
+  What it is in CS2: holding the ping key places a world marker your
+  team sees. The events did not fire here, but CPlayerPing entities (27)
+  DID exist — placeable pings are in the demo as entities with position.
+  Not collected.
+- player_sound (custom sound radius intel)                  - /   -  [N/A here]
+- entity_visible (spotting: who sees whom)                  - /   -  [N/A here]
+- player_hintmessage / gameinstructor_* / instructor_*      - /   -  [N/A here]
+  The on-screen hints/tutorial markers.
+
+1.7 TALKING & FEEDS
+-------------------
+- player_chat (typed chat messages)                         - /   -  [N/A here]
+  What it is in CS2: the bottom-left chat feed. The event exists in the
+  game's vocabulary; nobody typed in these matches (or chat was muted),
+  so nothing fired. Worth wiring when a chat-heavy demo appears.
+- player_radio (radio command menu, "Fire in the hole!")    - /   -  [N/A here]
+- hltv_chat (GOTV spectator chat)                           - /   -  [N/A here]
+- show_deathpanel / hide_deathpanel (the death recap panel)  - /   -  [N/A here]
+  What it is: the panel YOU see when dying — killer, damage taken, hits.
+- player_avenged_teammate (revenge banner)                  - /   -  [N/A here]
+
+1.8 WORLD & DESTRUCTIBLES
+-------------------------
+- break_breakable / broken_breakable / break_prop /
+  entity_killed (shot-down boxes, doors, windows)            - /   -  [TODO]
+  What it is in CS2: shooting wooden crates or the Mirage awning and
+  seeing it splinter. Did not fire in these matches.
+- door_open / door_closed / door_break / door_moving         - /   -  [N/A here]
+  The Mirage doors' state (the demo could replay door positions!).
+- player_decal (spray logos)                                - /   -  [N/A here]
+- ragdoll_dissolved (a ragdoll fading out)                  - /   -  [SEE §3]
+- votes (vote_started/passed/failed/cast)                   - /   -  [N/A here]
+  Kick-vote popups. Did not fire.
+- server_cvar / server_message / game_message / teamplay_broadcast_audio
+  (round-end music/voice announcements)                      - /   -  [PARTIAL]
+  Broadcast audio events did not fire here; our viewer plays no
+  announcer audio (the game plays "Counter-Terrorists Win" stingers).
+
+================================================================================
+2. ENTITY-LEVEL DATA (the live snapshot stream)
+================================================================================
+Verified class scan of anu.dem (what object types existed in the match):
+
+- CCSPlayerPawn / controller                                       [DONE]
+  Positions, yaw/pitch, health, weapons, ammo, armor, money, defuser kit.
+  This is the core of the viewer.
+- ANIMATION STATE on each pawn —                                    [PARTIAL]
+  The demo streams the animation controller per player:
+  m_hSequence (which animation is playing), m_flSeqFixedCycle (progress
+  through it), m_flSeqStartTime, plus the pose-recipe array
+  (m_SerializePoseRecipeAG2Dynamic.0000-0021+, Source 2's replacement for
+  CS:GO's pose parameters). We COLLECT sequence/cycle/start every ~0.5s
+  (top-level animSamples, 46,590 samples in mir.dem). MISSING:
+  the pose-recipe values are not sampled, and — the big one — PLAYING
+  the animations requires the CS2 character models + animation graph,
+  which are not in the asset export. Until then the viewer shows
+  procedural placeholder capsules (what you see now).
+- Ragdolls                                                          [TODO]
+  What it is in CS2: the body that flies and slumps when someone dies.
+  Surprising scan result: NO ragdoll entities are networked in CS2 demos
+  at all (the client builds them from the death position). The viewer
+  could still place a permanent death marker at the recorded death
+  position — the position is already in our kill events.
+- CPlantedC4 (10) / CC4 (19) / CBombTarget (4)                      [PARTIAL]
+  Bomb carrier/ground tracking [DONE]; planted-bomb live position could
+  be sampled from the CPlantedC4 entity for exact radar placement.
+- Projectile entities (live grenade flight + bounces):              [PARTIAL]
+  CSmokeGrenadeProjectile (59), CFlashbangProjectile (62),
+  CHEGrenadeProjectile (47), CMolotovProjectile (37),
+  CDecoyProjectile (2). Our trajectories come from these already
+  [DONE]; MISSING [TODO]: per-bounce ground contacts and the exact
+  rest position are not broken out as separate data points.
+- CInferno (35, the molotov fire)                                   [TODO]
+  The exact burning-area polygon (see §1.3).
+- World/ground weapons: CWeaponGlock (71), CWeaponHKP2000 (60),
+  CAK47 (23), CWeaponM4A1 (31), ...                        [PARTIAL]
+  Ground weapons are tracked (groundWeapons); MISSING: sampling them as
+  3D world objects so dropped rifles VISIBLY lie where they fell (in CS2
+  you see the gun mesh on the floor — currently only the radar shows it).
+- CPlayerPing (27)                                                  [TODO]
+  Player map pings as entities (see §1.6).
+- CChicken (41)                                                    [EXCLUDED]
+  The Mirage/Ancient chickens. User decision: fun extras stay out.
+- Map furniture: CDynamicProp (351), CFuncWater (86),
+  CParticleSystem (42), CPointCamera (20), CGradientFog,
+  CPostProcessingVolume, CCSMinimapBoundary (84)             [SKIPPED]
+  Lighting/camera/boundary plumbing; the map mesh itself is rendered
+  from the game-exported mesh instead.
+- Team intro / end-of-match lineup entities
+  (CCSGO_TeamIntroTerroristPosition, CCSGO_EndOfMatchLineup*)  [SKIPPED]
+  The pre-round lineup cameras and the victory lineup you see between
+  matches.
+
+================================================================================
+3. THE SERVER SOUND STREAM (SOS) — the big one
+================================================================================
+[COLLECTED — mapping + playback pending]
+- The demo carries 23,543 SOS "start sound" instructions in mir.dem
+  (every sound the game engine played: every footstep, every shot with
+  its exact pitch seed, C4 beeps, fire crackle, bullet whizzes, UI
+  beeps). Stored verbatim as top-level sosSounds [tick, hash, entity,
+  seed] (~0.65 MB).
+- The `seed` field is the exact variant/pitch the server rolled —
+  game-accurate audio is possible because the sound event definition
+  (which recordings a soundevent uses and how the seed picks between
+  them) is how CS2 itself plays sound.
+- MISSING (next steps):
+  1. hash -> soundevent NAME mapping (partially done: sos-scan already
+     identified the scope sound 3800583830 = weapon_zoom 245/245 exact,
+     footstep hash 1543118744, hurt/impact, death and fire hashes).
+  2. soundevent name -> our clip tables (or to the game's soundevent
+     definitions, which are NOT in the export).
+  3. Playback driven by the SOS stream instead of game events, with the
+     seed driving pitch. This would make viewer audio game-accurate:
+     the real sounds, the real mixes, no more calibration.
+- What it looks like in CS2: everything you HEAR in a match — footsteps,
+  gunfire, C4 beeping faster and faster, the smoke hiss, the fire
+  crackle, hit sounds, the round-start beep. All of it is in this stream.
+
+================================================================================
+4. VOICE (team microphone comms)
+================================================================================
+[PARTIAL — extracted, not played]
+- What it is in CS2: teammates talking over the in-game voice chat
+  (hold V). The demo carries their actual microphone audio as compressed
+  Opus packets (48 kHz mono), timestamped per tick, with per-packet
+  loudness.
+- The parser EXTRACTS it completely (the CLV2 blob; 655 packets in
+  mir.dem's reference parse; per-player tracks).
+- MISSING: the viewer app never decodes or plays it. The old plan (and
+  the schema) describes it: decode Opus, play at tick/tickRate seconds,
+  show the waveform on the timeline. So team comms are in the file and
+  ready — they just never reach your ears in the viewer yet.
+
+================================================================================
+5. DELIBERATELY EXCLUDED (user decisions)
+================================================================================
+- Chickens and other_death (the "fun extras")                        [EXCLUDED]
+- player_spawn/player_team/team_info/team_score and round plumbing
+  events — derivable from already-collected state                    [SKIPPED]
+- per-material footstep sets — the export has only 17 generic CT
+  concrete takes; both teams/all maps share them (user decision)     [EXCLUDED]
+- Danger Zone / Guardian / mission events (paradrops, drones, loot
+  crates, smoke beacons) — do not occur in competitive demos         [N/A]
+
+================================================================================
+6. PRIORITY SUMMARY (if you want a short version)
+================================================================================
+The four items that would change the viewer the most, in order:
+1. SOS hash -> name mapping + playback  (game-accurate audio: EVERY sound)
+2. Voice playback (team comms you can actually listen to)
+3. Character models (turns the collected animation data into real movement)
+4. Display hooks already collected but not shown: scope indicators,
+   plant-start banners, round notices, death markers, fire areas,
+   3D dropped weapons.
+Everything else in this file is polish or cosmetics by comparison.
+================================================================================
+
+23 NOVEMBER 2026 — FIX PASS STATUS UPDATE
+=========================================
+- Weapon draw + reload foley: DONE for all 22 sequenced weapons (explicit
+  six + auto-generated chains from folder contents; Deagle/Glock/M4 stage
+  offsets anchored to demo-measured ammo-counter refills: Deagle 0.88s,
+  Glock 0.97s, M4 1.45s). Nova/MAG-7/Sawed-Off/XM1014 shotguns remain on
+  the fallback single-clip tables (export has no clip files for them).
+- Pan sweep (moving shooter / own gun): FIXED — pan scales with proximity;
+  own gun always centered.
+- Footstep audibility: own steps 1.8, max range 2200u, jump/land play
+  logging + per-voice 'voice ENDED' diagnostics for the next ear test.
+- Decode reliability: background auto-retry (2s, 3 attempts) added.
+- Round picker: NEW UI item — DONE (R<N>/total counter opens an upward
+  grid of rounds; click to jump).
+- M4A1-S distant layer: DONE with the silenced take (m4a1_silencer_01.wav,
+  gain 1.2) instead of the unsilenced us_distant export.
+
+24 NOVEMBER 2026 — REAL MAP MODEL STATUS UPDATE
+===============================================
+- Map geometry: the 3D view now renders the REAL de_mirage model (668,710
+  triangles from the user's Blender-decimated GLB) instead of the 247k
+  exported mesh. Converted with the new permanent tool glb-to-mesh.py
+  (project root) (orientation auto-detect, color decode, stitch/oversize/
+  floating culls, auto-alignment). Old mesh backed up in assets/maps/
+  Map_Models/. Remaining for other maps: run the converter per map when
+  the user provides each map's GLB.
+
+24 NOVEMBER 2026 — ROLLBACK
+===========================
+- Real Mirage model rolled back per user decision (looked the same as the
+  247k mesh in practice): the 246,951-triangle original mesh is restored
+  and shipped; assets/maps/Map_Models/ (GLBs + blend) deleted. The
+  glb-to-mesh.py converter (project root) is kept for future map models.
+
+[24 Nov] USP-S viewmodel: DONE (first-person gun in POV view, driven by shot/reload/silencer data). NEXT: user verification in desktop build; then generalize weapon-to-glb.py to the other ~39 weapon exports; optionally draw/holster poses, arms model from a future VPK extraction, wall-clip fix via second render pass.
+[24 Nov] Viewmodel registry generalized: adding a weapon = 1 converter command + 1 WEAPON_VIEWMODELS line (recipe in PROJECT_FILE_GUIDE.txt). User can now add models/animations on their own.

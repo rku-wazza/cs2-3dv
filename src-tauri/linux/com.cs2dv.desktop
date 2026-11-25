@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=CS2 Demo Viewer
+Comment=Counter-Strike 2 demo viewer
+Exec=cs2_demo_viewer
+Icon=cs2_demo_viewer
+StartupWMClass=cs2_demo_viewer
+Terminal=false
+Categories=Game;Utility;

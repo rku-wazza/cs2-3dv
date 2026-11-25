@@ -1,0 +1,867 @@
+type Point3 = { x: number; y: number; z?: number }
+type ListenerPose = { x: number; y: number; yaw: number }
+
+// Persistent audio diagnostics. Each line is appended to the Tauri run log
+// (~/.local/state/cs2-demo-viewer/run.log) so a launch from Gear Lever leaves
+// a trail of what the audio stack did and where it stopped.
+let tauriLog: ((line: string) => void) | null = null
+try {
+  const mod = await import('@tauri-apps/api/core')
+  tauriLog = (line: string) => {
+    mod.invoke('audio_log', { line }).catch(() => {})
+  }
+} catch {
+  tauriLog = null
+}
+function audioLog(line: string) {
+  try { console.info('[demo-audio]', line) } catch { /* ignore */ }
+  tauriLog?.(line)
+}
+
+const firearmSounds: Record<string, string[]> = {
+  'AK-47': ['ak47/ak47_01.wav','ak47/ak47_02.wav','ak47/ak47_03.wav','ak47/ak47_04.wav'],
+  'AUG': ['aug/aug_01.wav','aug/aug_02.wav','aug/aug_03.wav','aug/aug_04.wav'],
+  'AWP': ['awp/awp_01.wav','awp/awp_02.wav'],
+  'PP-Bizon': ['bizon/bizon_01.wav','bizon/bizon_02.wav'],
+  'CZ75-Auto': ['cz75a/cz75_01.wav','cz75a/cz75_02.wav','cz75a/cz75_03.wav'],
+  'Deagle': ['deagle/deagle_01.wav','deagle/deagle_02.wav'],
+  'Dual Berettas': ['elite/elites_01.wav','elite/elites_02.wav','elite/elites_03.wav','elite/elites_04.wav'],
+  'FAMAS': ['famas/famas_01.wav','famas/famas_02.wav','famas/famas_03.wav'],
+  'Five-SeveN': ['fiveseven/fiveseven_01.wav'],
+  'G3SG1': ['g3sg1/g3sg1_01.wav','g3sg1/g3sg1_02.wav','g3sg1/g3sg1_03.wav'],
+  'Galil AR': ['galilar/galil_01.wav','galilar/galil_02.wav','galilar/galil_03.wav','galilar/galil_04.wav'],
+  'Glock-18': ['glock18/glock_01.wav','glock18/glock_02.wav'],
+  'P2000': ['hkp2000/hkp2000_01.wav','hkp2000/hkp2000_02.wav','hkp2000/hkp2000_03.wav'],
+  'M249': ['m249/m249_01.wav','m249/m249_02.wav','m249/m249_03.wav'],
+  'M4A4': ['m4a1/m4a1_01.wav','m4a1/m4a1_02.wav','m4a1/m4a1_03.wav','m4a1/m4a1_04.wav'],
+  'M4A1-S': ['m4a1/m4a1_silencer_01.wav'],
+  'MAC-10': ['mac10/mac10_01.wav','mac10/mac10_02.wav'],
+  'MAG-7': ['mag7/mag7_01.wav','mag7/mag7_02.wav'],
+  'MP5-SD': ['mp5/mp5_01.wav'],
+  'MP7': ['mp7/mp7_01.wav','mp7/mp7_02.wav','mp7/mp7_03.wav','mp7/mp7_04.wav'],
+  'MP9': ['mp9/mp9_01.wav','mp9/mp9_02.wav','mp9/mp9_03.wav','mp9/mp9_04.wav'],
+  'Negev': ['negev/negev_01.wav','negev/negev_02.wav'],
+  'Nova': ['nova/nova-1.wav'],
+  'P250': ['p250/p250_01.wav'],
+  'P90': ['p90/p90_01.wav','p90/p90_02.wav'],
+  'R8 Revolver': ['revolver/revolver-1_01.wav'],
+  'Sawed-Off': ['sawedoff/sawedoff-1.wav'],
+  'SCAR-20': ['scar20/scar20_01.wav','scar20/scar20_02.wav','scar20/scar20_03.wav'],
+  'SG 553': ['sg556/sg556_01.wav','sg556/sg556_02.wav','sg556/sg556_03.wav','sg556/sg556_04.wav'],
+  'SSG 08': ['ssg08/ssg08_01.wav'],
+  'Tec-9': ['tec9/tec9_02.wav'],
+  'UMP-45': ['ump45/ump45_02.wav'],
+  'USP-S': ['usp/usp_01.wav','usp/usp_02.wav','usp/usp_03.wav'],
+  'XM1014': ['xm1014/xm1014-1.wav'],
+  'Zeus x27': ['taser/taser_shoot.wav'],
+}
+
+const grenadeSounds: Record<string, { throw: string; detonate: string[] }> = {
+  he: { throw:'hegrenade/grenade_throw.wav', detonate:['hegrenade/hegrenade_detonate_02.wav','hegrenade/hegrenade_detonate_03.wav'] },
+  flash: { throw:'flashbang/grenade_throw.wav', detonate:['flashbang/flashbang_explode1.wav','flashbang/flashbang_explode2.wav'] },
+  smoke: { throw:'smokegrenade/grenade_throw.wav', detonate:['smokegrenade/smoke_emit.wav'] },
+  decoy: { throw:'decoy/grenade_throw.wav', detonate:[] },
+  fire: { throw:'molotov/grenade_throw.wav', detonate:['molotov/molotov_detonate_1.wav','molotov/molotov_detonate_2.wav','molotov/molotov_detonate_3.wav'] },
+}
+
+export type DemoSoundCue = { t: number; sounds: string[]; position?: Point3; steamId?: string; kind: CueKind; local?: boolean | number; distant?: { sounds: string[]; gain: number } }
+
+/** Cue categories decide the base volume (the game mixes handling sounds quieter
+ * than gunfire) and clip choice. */
+export type CueKind = 'shot' | 'grenade' | 'footstep' | 'jump' | 'land' | 'equip' | 'reload' | 'pickup'
+
+const FOOTSTEP_CLIPS = Array.from({ length: 17 }, (_, i) => `../player/footsteps/concrete_ct_${String(i + 1).padStart(2, '0')}.wav`)
+const SWITCH_CLIPS = ['auto_semiauto_switch_01.wav', 'auto_semiauto_switch_02.wav', 'auto_semiauto_switch_03.wav']
+
+/** Draw/reload candidates per weapon sound folder; the loader tries them in
+ * order (wav before mp3) and falls back to the shared switch foley. Filenames
+ * mirror the exported CS2 asset tree, which is irregular per gun. */
+const handlingClips: Record<string, { draw: string[]; reload: string[] }> = {
+  // Keys are the parser's weapon labels (display names).
+  'AK-47': { draw: ['ak47/ak47_draw.wav'], reload: ['ak47/ak47_boltpull.wav', 'ak47/ak47_clipout_01.wav'] },
+  'AUG': { draw: ['aug/aug_draw.mp3'], reload: ['aug/aug_clipin_01.mp3', 'aug/aug_clipin.mp3'] },
+  'AWP': { draw: ['awp/awp_draw.wav'], reload: ['awp/awp_clipin.mp3', 'awp/awp_boltback.wav'] },
+  'PP-Bizon': { draw: [], reload: ['bizon/bizon_clipin.mp3'] },
+  'CZ75-Auto': { draw: [], reload: ['cz75a/cz75_clipin_01.mp3'] },
+  'Deagle': { draw: ['deagle/de_draw.wav'], reload: ['deagle/de_clipin.mp3'] },
+  'Dual Berettas': { draw: ['elite/elite_draw.mp3'], reload: ['elite/elite_leftclipin.wav', 'elite/elites_clipin_07.mp3'] },
+  'FAMAS': { draw: ['famas/famas_draw.wav'], reload: ['famas/famas_clipin.mp3'] },
+  'Five-SeveN': { draw: ['fiveseven/fiveseven_draw.wav'], reload: ['fiveseven/fiveseven_clipin_02.mp3'] },
+  'G3SG1': { draw: ['g3sg1/g3sg1_draw.mp3'], reload: ['g3sg1/g3sg1_clipin.mp3'] },
+  'Galil AR': { draw: ['galilar/galil_draw.mp3'], reload: ['galilar/galil_clipin.wav'] },
+  'Glock-18': { draw: ['glock18/glock_draw.wav'], reload: ['glock18/glock_clipin.wav'] },
+  'P2000': { draw: [], reload: ['hkp2000/hkp2000_clipin.mp3'] },
+  'M249': { draw: ['m249/m249_draw.wav'], reload: [] },
+  'M4A4': { draw: ['m4a1/m4a1_draw.mp3'], reload: ['m4a1/m4a1_clipin.mp3', 'm4a1/m4a1_boltback.mp3'] },
+  'M4A1-S': { draw: ['m4a1/m4a1_draw.mp3'], reload: ['m4a1/m4a1_clipin.mp3', 'm4a1/m4a1_boltback.mp3'] },
+  'MAC-10': { draw: ['mac10/mac10_draw.wav'], reload: ['mac10/mac10_clipin.mp3'] },
+  'MAG-7': { draw: ['mag7/mag7_draw.mp3'], reload: ['mag7/mag7_clipin.mp3'] },
+  'MP5-SD': { draw: ['mp5/mp5_draw.wav'], reload: ['mp5/mp5_clipin.mp3'] },
+  'MP7': { draw: ['mp7/mp7_draw.wav'], reload: ['mp7/mp7_clipin.mp3'] },
+  'MP9': { draw: ['mp9/mp9_draw.wav'], reload: ['mp9/mp9_clipin.mp3'] },
+  'Negev': { draw: ['negev/negev_draw.wav'], reload: [] },
+  'Nova': { draw: ['nova/nova_draw.mp3'], reload: [] },
+  'P250': { draw: ['p250/p250_draw.wav'], reload: ['p250/p250_clipin.mp3'] },
+  'P90': { draw: ['p90/p90_draw.mp3'], reload: ['p90/p90_clipin.wav'] },
+  'R8 Revolver': { draw: ['revolver/revolver_draw.wav'], reload: ['revolver/revolver_clipin.wav'] },
+  'Sawed-Off': { draw: ['sawedoff/sawedoff_draw.wav'], reload: [] },
+  'SCAR-20': { draw: ['scar20/scar20_draw.mp3'], reload: ['scar20/scar20_clipin.wav', 'scar20/scar20_clipin_01.mp3'] },
+  'SG 553': { draw: ['sg556/sg556_draw.mp3'], reload: ['sg556/sg556_clipin.wav'] },
+  'SSG 08': { draw: ['ssg08/ssg08_draw.mp3'], reload: ['ssg08/ssg08_clipin.mp3', 'ssg08/ssg08_boltback.mp3'] },
+  'Tec-9': { draw: ['tec9/tec9_draw.mp3'], reload: ['tec9/tec9_clipin.mp3'] },
+  'UMP-45': { draw: ['ump45/ump45_draw.mp3'], reload: ['ump45/ump45_clipin.mp3'] },
+  'USP-S': { draw: ['usp/usp_draw.wav'], reload: ['usp/usp_clipin_02.mp3'] },
+  'XM1014': { draw: ['xm1014/xm1014_draw.mp3'], reload: [] },
+  'Zeus x27': { draw: ['taser/taser_draw.wav'], reload: [] },
+  'Faca': { draw: ['knife/knife_draw_med_clean_01.mp3', 'knife/knife_draw_med_clean_02.mp3', 'knife/knife_draw_med_clean_03.mp3', 'knife/knife_deploy1.wav'], reload: [] },
+  'HE': { draw: ['hegrenade/he_draw.wav'], reload: [] },
+  'Flash': { draw: ['flashbang/flashbang_draw.wav'], reload: [] },
+  'Smoke': { draw: ['smokegrenade/smokegrenade_draw.wav'], reload: [] },
+  'Molotov': { draw: ['molotov/molotov_draw.wav'], reload: [] },
+  'Decoy': { draw: ['decoy/decoy_draw.wav'], reload: [] },
+  'C4': { draw: ['c4/c4_draw.wav'], reload: [] },
+}
+
+function handlingSounds(kind: CueKind, weapon: string | undefined): string[] {
+  const key = weapon ? Object.keys(handlingClips).find(k => k.toLowerCase() === weapon.toLowerCase()) : undefined
+  const own = key ? handlingClips[key][kind === 'reload' ? 'reload' : 'draw'].filter(Boolean) : []
+  const list = own.length ? own : SWITCH_CLIPS
+  return list.length ? list : SWITCH_CLIPS
+}
+
+/** Silenced vs unsilenced shot sets, keyed by the raw event item name. CS2
+ * reports "weapon_usp_silencer"/"weapon_m4a1_silencer" for the silenced
+ * shots; the bare "weapon_usp"/"weapon_m4a1" item names are the unsilenced
+ * shots. When the raw name is missing, fall back to the main table. */
+const SILENCER_SHOTS: Record<string, { unsilencedRaw: string; silenced: string[]; unsilenced: string[] }> = {
+  'USP-S': {
+    unsilencedRaw: 'weapon_usp',
+    silenced: ['usp/usp_01.wav', 'usp/usp_02.wav', 'usp/usp_03.wav'],
+    unsilenced: ['usp/usp_unsilenced_01.wav', 'usp/usp_unsilenced_02.wav', 'usp/usp_unsilenced_03.wav'],
+  },
+  'M4A1-S': {
+    unsilencedRaw: 'weapon_m4a1',
+    silenced: ['m4a1/m4a1_silencer_01.wav'],
+    unsilenced: ['m4a1/m4a1_us_01.wav', 'm4a1/m4a1_us_02.wav', 'm4a1/m4a1_us_03.wav', 'm4a1/m4a1_us_04.wav'],
+  },
+}
+
+export function gunSoundCue(t: number, weapon: string | undefined, position: Point3, steamId?: string, rawItem?: string): DemoSoundCue | undefined {
+  let sounds: string[] | undefined
+  const silencer = weapon ? SILENCER_SHOTS[weapon] : undefined
+  if (silencer && rawItem) {
+    // Match on the raw item: '..._silencer' = silenced take, the bare
+    // unsilencedRaw item = loud take, anything else falls back to the label.
+    if (rawItem.includes('silencer')) sounds = silencer.silenced
+    else if (rawItem === silencer.unsilencedRaw) sounds = silencer.unsilenced
+  }
+  if (!sounds) sounds = weapon ? firearmSounds[weapon] : undefined
+  if (!sounds?.length) return undefined
+  // The game crossfades gunfire between the close crack layer and a separate
+  // distant echo layer as the shooter gets farther away. The distant exports
+  // are quieter recordings, so each carries a gain compensation measured from
+  // the files (close RMS vs distant RMS).
+  const distant = weapon ? DISTANT_SHOTS[weapon] : undefined
+  return distant ? { t, sounds, position, steamId, kind: 'shot', distant } : { t, sounds, position, steamId, kind: 'shot' }
+}
+
+/** Reload sequences: ordered stages (clip file + offset from the reload
+ * event), mirroring the game's mag-out -> mag-in -> bolt choreography.
+ * Weapons without an entry fall back to the single reload clip table. */
+const RELOAD_SEQUENCES: Record<string, { file: string; at: number }[]> = {
+  // Explicit, per-user spec with demo-measured ammo-counter refill anchors
+  // (mir.dem: Deagle 0.88s, Glock 0.97s, M4 1.45s).
+  'AK-47': [
+    { file: 'ak47/ak47_clipout_01.wav', at: 0 },
+    { file: 'ak47/ak47_addammo_02.wav', at: 1.2 },
+    { file: 'ak47/ak47_boltpull_04.wav', at: 2.0 },
+  ],
+  'USP-S': [
+    { file: 'usp/usp_clipout_01.mp3', at: 0 },
+    { file: 'usp/usp_clipin_02.mp3', at: 1.2 },
+  ],
+  'Glock-18': [
+    { file: 'glock18/glock_clipout.wav', at: 0 },
+    { file: 'glock18/glock_clipin.wav', at: 0.95 },
+  ],
+  'M4A1-S': [
+    { file: 'm4a1/m4a1_clipout.mp3', at: 0 },
+    { file: 'm4a1/m4a1_clipin.mp3', at: 1.4 },
+    { file: 'm4a1/m4a1_silencer_boltback.wav', at: 1.8 },
+    { file: 'm4a1/m4a1_silencer_boltforward.wav', at: 2.1 },
+  ],
+  'M4A4': [
+    { file: 'm4a1/m4a1_clipout.mp3', at: 0 },
+    { file: 'm4a1/m4a1_clipin.mp3', at: 1.4 },
+    { file: 'm4a1/m4a1_boltback.mp3', at: 1.8 },
+    { file: 'm4a1/m4a1_boltforward.mp3', at: 2.1 },
+  ],
+  'Deagle': [
+    { file: 'deagle/de_clipout.wav', at: 0 },
+    { file: 'deagle/de_clipin.mp3', at: 0.85 },
+    { file: 'deagle/de_slideback.wav', at: 1.4 },
+    { file: 'deagle/de_slideforward.wav', at: 1.7 },
+  ],
+  'AUG': [
+    { file: 'aug/aug_clipout.mp3', at: 0.0 },
+    { file: 'aug/aug_clipin.mp3', at: 0.9 },
+    { file: 'aug/aug_boltpull.mp3', at: 1.7 },
+  ],
+  'AWP': [
+    { file: 'awp/awp_clipout.mp3', at: 0.0 },
+    { file: 'awp/awp_clipin.mp3', at: 0.9 },
+    { file: 'awp/awp_boltback.wav', at: 1.6 },
+    { file: 'awp/awp_boltforward.wav', at: 1.95 },
+  ],
+  'Dual Berettas': [
+    { file: 'elite/elite_clipout.wav', at: 0.0 },
+    { file: 'elite/elite_leftclipin.wav', at: 0.9 },
+    { file: 'elite/elite_rightclipin.wav', at: 1.15 },
+  ],
+  'FAMAS': [
+    { file: 'famas/famas_clipout.wav', at: 0.0 },
+    { file: 'famas/famas_clipin.mp3', at: 0.9 },
+    { file: 'famas/famas_boltback.wav', at: 1.6 },
+    { file: 'famas/famas_boltforward.wav', at: 1.95 },
+  ],
+  'Five-SeveN': [
+    { file: 'fiveseven/fiveseven_clipout.wav', at: 0.0 },
+    { file: 'fiveseven/fiveseven_clipin.mp3', at: 0.9 },
+  ],
+  'G3SG1': [
+    { file: 'g3sg1/g3sg1_clipout.mp3', at: 0.0 },
+    { file: 'g3sg1/g3sg1_clipin.mp3', at: 0.9 },
+  ],
+  'Galil AR': [
+    { file: 'galilar/galil_clipout.mp3', at: 0.0 },
+    { file: 'galilar/galil_clipin.wav', at: 0.9 },
+    { file: 'galilar/galil_boltback.wav', at: 1.6 },
+    { file: 'galilar/galil_boltforward.wav', at: 1.95 },
+  ],
+  'MAC-10': [
+    { file: 'mac10/mac10_clipout.wav', at: 0.0 },
+    { file: 'mac10/mac10_clipin.mp3', at: 0.9 },
+    { file: 'mac10/mac10_boltback.wav', at: 1.6 },
+    { file: 'mac10/mac10_boltforward.wav', at: 1.95 },
+  ],
+  'MAG-7': [
+    { file: 'mag7/mag7_clipout.wav', at: 0.0 },
+    { file: 'mag7/mag7_clipin.mp3', at: 0.9 },
+  ],
+  'MP5-SD': [
+    { file: 'mp5/mp5_clipout.mp3', at: 0.0 },
+    { file: 'mp5/mp5_clipin.mp3', at: 0.9 },
+  ],
+  'MP7': [
+    { file: 'mp7/mp7_clipout.wav', at: 0.0 },
+    { file: 'mp7/mp7_clipin.mp3', at: 0.9 },
+  ],
+  'MP9': [
+    { file: 'mp9/mp9_clipout.mp3', at: 0.0 },
+    { file: 'mp9/mp9_clipin.mp3', at: 0.9 },
+    { file: 'mp9/mp9_boltback.wav', at: 1.6 },
+    { file: 'mp9/mp9_boltforward.wav', at: 1.95 },
+  ],
+  'P2000': [
+    { file: 'hkp2000/hkp2000_clipout.wav', at: 0.0 },
+    { file: 'hkp2000/hkp2000_clipin.mp3', at: 0.9 },
+  ],
+  'P250': [
+    { file: 'p250/p250_clipout.wav', at: 0.0 },
+    { file: 'p250/p250_clipin.mp3', at: 0.9 },
+  ],
+  'P90': [
+    { file: 'p90/p90_clipout.wav', at: 0.0 },
+    { file: 'p90/p90_clipin.wav', at: 0.9 },
+    { file: 'p90/p90_boltback.wav', at: 1.6 },
+    { file: 'p90/p90_boltforward.wav', at: 1.95 },
+  ],
+  'PP-Bizon': [
+    { file: 'bizon/bizon_clipout.wav', at: 0.0 },
+    { file: 'bizon/bizon_clipin.mp3', at: 0.9 },
+    { file: 'bizon/bizon_boltback.wav', at: 1.6 },
+    { file: 'bizon/bizon_boltforward.wav', at: 1.95 },
+  ],
+  'R8 Revolver': [
+    { file: 'revolver/revolver_clipout.wav', at: 0.0 },
+    { file: 'revolver/revolver_clipin.wav', at: 0.9 },
+  ],
+  'SCAR-20': [
+    { file: 'scar20/scar20_clipout.mp3', at: 0.0 },
+    { file: 'scar20/scar20_clipin.wav', at: 0.9 },
+    { file: 'scar20/scar20_boltback.mp3', at: 1.6 },
+    { file: 'scar20/scar20_boltforward.mp3', at: 1.95 },
+  ],
+  'SG 553': [
+    { file: 'sg556/sg556_clipout.mp3', at: 0.0 },
+    { file: 'sg556/sg556_clipin.wav', at: 0.9 },
+    { file: 'sg556/sg556_boltback.mp3', at: 1.6 },
+    { file: 'sg556/sg556_boltforward.wav', at: 1.95 },
+  ],
+  'SSG 08': [
+    { file: 'ssg08/ssg08_clipout.mp3', at: 0.0 },
+    { file: 'ssg08/ssg08_clipin.mp3', at: 0.9 },
+    { file: 'ssg08/ssg08_boltback.mp3', at: 1.6 },
+    { file: 'ssg08/ssg08_boltforward.mp3', at: 1.95 },
+  ],
+  'Tec-9': [
+    { file: 'tec9/tec9_clipout.wav', at: 0.0 },
+    { file: 'tec9/tec9_clipin.mp3', at: 0.9 },
+    { file: 'tec9/tec9_boltpull.wav', at: 1.7 },
+  ],
+  'UMP-45': [
+    { file: 'ump45/ump45_clipout.wav', at: 0.0 },
+    { file: 'ump45/ump45_clipin.mp3', at: 0.9 },
+    { file: 'ump45/ump45_boltback.wav', at: 1.6 },
+    { file: 'ump45/ump45_boltforward.wav', at: 1.95 },
+  ],
+}
+
+/** Draw sequences: the game's switch/draw sounds are foley + a mechanical
+ * follow-up (e.g. charging handle) rather than one clip. */
+const DRAW_SEQUENCES: Record<string, { file: string; at: number }[]> = {
+  'AK-47': [
+    { file: 'ak47/ak47_draw.wav', at: 0 },
+    { file: 'ak47/ak47_boltpull.wav', at: 0.4 },
+  ],
+  'USP-S': [
+    { file: 'usp/usp_draw.wav', at: 0 },
+    { file: 'usp/usp_slideback_01.mp3', at: 0.3 },
+    { file: 'usp/usp_sliderelease_01.mp3', at: 0.5 },
+  ],
+  'Glock-18': [
+    { file: 'glock18/glock_draw.wav', at: 0 },
+    { file: 'glock18/glock_slideback.wav', at: 0.35 },
+    { file: 'glock18/glock_sliderelease.wav', at: 0.55 },
+  ],
+  'M4A1-S': [
+    { file: 'm4a1/m4a1_draw.mp3', at: 0 },
+    { file: 'm4a1/m4a1_silencer_boltback.wav', at: 0.45 },
+    { file: 'm4a1/m4a1_silencer_boltforward.wav', at: 0.75 },
+  ],
+  'M4A4': [
+    { file: 'm4a1/m4a1_draw.mp3', at: 0 },
+    { file: 'm4a1/m4a1_boltback.mp3', at: 0.45 },
+    { file: 'm4a1/m4a1_boltforward.mp3', at: 0.75 },
+  ],
+  'Deagle': [
+    { file: 'deagle/de_draw.wav', at: 0 },
+    { file: 'deagle/de_slideback.wav', at: 0.35 },
+    { file: 'deagle/de_slideforward.wav', at: 0.6 },
+  ],
+  'AUG': [
+    { file: 'aug/aug_draw.mp3', at: 0.0 },
+    { file: 'aug/aug_boltpull.mp3', at: 0.4 },
+  ],
+  'AWP': [
+    { file: 'awp/awp_draw.wav', at: 0.0 },
+    { file: 'awp/awp_boltback.wav', at: 0.4 },
+    { file: 'awp/awp_boltforward.wav', at: 0.7 },
+  ],
+  'FAMAS': [
+    { file: 'famas/famas_draw.wav', at: 0.0 },
+    { file: 'famas/famas_boltback.wav', at: 0.4 },
+    { file: 'famas/famas_boltforward.wav', at: 0.7 },
+  ],
+  'Five-SeveN': [
+    { file: 'fiveseven/fiveseven_draw.wav', at: 0.0 },
+    { file: 'fiveseven/fiveseven_slideback.wav', at: 0.35 },
+    { file: 'fiveseven/fiveseven_sliderelease.mp3', at: 0.55 },
+  ],
+  'Galil AR': [
+    { file: 'galilar/galil_draw.mp3', at: 0.0 },
+    { file: 'galilar/galil_boltback.wav', at: 0.4 },
+    { file: 'galilar/galil_boltforward.wav', at: 0.7 },
+  ],
+  'MAC-10': [
+    { file: 'mac10/mac10_draw.wav', at: 0.0 },
+    { file: 'mac10/mac10_boltback.wav', at: 0.4 },
+    { file: 'mac10/mac10_boltforward.wav', at: 0.7 },
+  ],
+  'MP9': [
+    { file: 'mp9/mp9_draw.wav', at: 0.0 },
+    { file: 'mp9/mp9_boltback.wav', at: 0.4 },
+    { file: 'mp9/mp9_boltforward.wav', at: 0.7 },
+  ],
+  'P2000': [
+    { file: 'hkp2000/hkp2000_draw.wav', at: 0.0 },
+    { file: 'hkp2000/hkp2000_slideback.wav', at: 0.35 },
+    { file: 'hkp2000/hkp2000_sliderelease.wav', at: 0.55 },
+  ],
+  'P250': [
+    { file: 'p250/p250_draw.wav', at: 0.0 },
+    { file: 'p250/p250_slideback.wav', at: 0.35 },
+    { file: 'p250/p250_sliderelease.wav', at: 0.55 },
+  ],
+  'P90': [
+    { file: 'p90/p90_draw.mp3', at: 0.0 },
+    { file: 'p90/p90_boltback.wav', at: 0.4 },
+    { file: 'p90/p90_boltforward.wav', at: 0.7 },
+  ],
+  'PP-Bizon': [
+    { file: 'bizon/bizon_draw.wav', at: 0.0 },
+    { file: 'bizon/bizon_boltback.wav', at: 0.4 },
+    { file: 'bizon/bizon_boltforward.wav', at: 0.7 },
+  ],
+  'SCAR-20': [
+    { file: 'scar20/scar20_draw.mp3', at: 0.0 },
+    { file: 'scar20/scar20_boltback.mp3', at: 0.4 },
+    { file: 'scar20/scar20_boltforward.mp3', at: 0.7 },
+  ],
+  'SG 553': [
+    { file: 'sg556/sg556_draw.mp3', at: 0.0 },
+    { file: 'sg556/sg556_boltback.mp3', at: 0.4 },
+    { file: 'sg556/sg556_boltforward.wav', at: 0.7 },
+  ],
+  'SSG 08': [
+    { file: 'ssg08/ssg08_draw.mp3', at: 0.0 },
+    { file: 'ssg08/ssg08_boltback.mp3', at: 0.4 },
+    { file: 'ssg08/ssg08_boltforward.mp3', at: 0.7 },
+  ],
+  'Tec-9': [
+    { file: 'tec9/tec9_draw.mp3', at: 0.0 },
+    { file: 'tec9/tec9_boltpull.wav', at: 0.4 },
+  ],
+  'UMP-45': [
+    { file: 'ump45/ump45_draw.mp3', at: 0.0 },
+    { file: 'ump45/ump45_boltback.wav', at: 0.4 },
+    { file: 'ump45/ump45_boltforward.wav', at: 0.7 },
+  ],
+}
+
+/** Build the equip/reload cue stages for a weapon. Returns one cue per stage;
+ * weapons without a sequence table entry fall back to the single clip tables. */
+export function handlingCues(t: number, kind: 'equip' | 'reload' | 'pickup', weapon: string | undefined, steamId?: string, position?: Point3, local?: boolean | number): DemoSoundCue[] {
+  const stages = kind === 'reload'
+    ? weapon ? RELOAD_SEQUENCES[weapon] : undefined
+    : kind === 'equip'
+      ? weapon ? DRAW_SEQUENCES[weapon] : undefined
+      : undefined
+  if (stages?.length) {
+    return stages.map(stage => ({ t: t + stage.at, sounds: [stage.file], steamId, position: local ? undefined : position, local, kind }))
+  }
+  return [handlingCue(t, kind, weapon, steamId, position, local)]
+}
+
+/** Distant echo layer per weapon: files + measured gain compensation (the
+ * distant recordings are several dB quieter than the close shots in the
+ * export, so they need boosting to sit at the same mix level). */
+const DISTANT_SHOTS: Record<string, { sounds: string[]; gain: number }> = {
+  'AK-47': { sounds: ['ak47/ak47_distant.wav'], gain: 3.2 },
+  'AUG': { sounds: ['aug/aug_distant.wav'], gain: 2.8 },
+  'AWP': { sounds: ['awp/awp_distant.wav'], gain: 1.4 },
+  'PP-Bizon': { sounds: ['bizon/bizon-1-distant.wav'], gain: 3.0 },
+  'CZ75-Auto': { sounds: ['cz75a/cz75a-1-distant.wav'], gain: 1.4 },
+  'Deagle': { sounds: ['deagle/deagle-1-distant.wav'], gain: 3.0 },
+  'Dual Berettas': { sounds: ['elite/elite-1-distant.wav'], gain: 1.5 },
+  'FAMAS': { sounds: ['famas/famas_distant_01.wav'], gain: 2.4 },
+  'Five-SeveN': { sounds: ['fiveseven/fiveseven-1-distant.wav'], gain: 3.5 },
+  'G3SG1': { sounds: ['g3sg1/g3sg1_distant_01.wav','g3sg1/g3sg1_distant_02.wav','g3sg1/g3sg1_distant_03.wav'], gain: 2.7 },
+  'Galil AR': { sounds: ['galilar/galil_distant.wav'], gain: 1.9 },
+  'Glock-18': { sounds: ['glock18/glock18-1-distant.wav'], gain: 1.35 },
+  'P2000': { sounds: ['hkp2000/hkp2000-1-distant.wav'], gain: 3.3 },
+  'M249': { sounds: ['m249/m249-1-distant.wav'], gain: 2.6 },
+  'M4A4': { sounds: ['m4a1/m4a1_distant_01.wav'], gain: 3.35 },
+  'M4A1-S': { sounds: ['m4a1/m4a1_silencer_01.wav'], gain: 1.2 },
+  'MAC-10': { sounds: ['mac10/mac10-1-distant.wav'], gain: 2.9 },
+  'MAG-7': { sounds: ['mag7/mag7_distant_01.wav','mag7/mag7_distant_02.wav'], gain: 2.7 },
+  'MP7': { sounds: ['mp7/mp7-1-distant.wav'], gain: 1.3 },
+  'MP9': { sounds: ['mp9/mp9-1-distant.wav'], gain: 2.7 },
+  'Negev': { sounds: ['negev/negev-1-distant.wav'], gain: 1.05 },
+  'Nova': { sounds: ['nova/nova-1-distant.wav'], gain: 2.55 },
+  'P250': { sounds: ['p250/p250_distant_01.wav'], gain: 2.0 },
+  'P90': { sounds: ['p90/p90-1-distant.wav'], gain: 2.45 },
+  'R8 Revolver': { sounds: ['revolver/revolver-1_distant.wav'], gain: 1.8 },
+  'Sawed-Off': { sounds: ['sawedoff/sawedoff-1-distant.wav'], gain: 2.85 },
+  'SCAR-20': { sounds: ['scar20/scar20_distant_01.wav','scar20/scar20_distant_02.wav','scar20/scar20_distant_03.wav'], gain: 2.8 },
+  'SG 553': { sounds: ['sg556/sg556_distant.wav'], gain: 3.25 },
+  'SSG 08': { sounds: ['ssg08/ssg08_distant.wav'], gain: 1.8 },
+  'Tec-9': { sounds: ['tec9/tec9_distant_01.wav'], gain: 2.2 },
+  'UMP-45': { sounds: ['ump45/ump45-1-distant.wav'], gain: 2.5 },
+  'XM1014': { sounds: ['xm1014/xm1014-1-distant.wav'], gain: 4.5 },
+}
+
+export function grenadeSoundCue(t: number, kind: string, phase: 'throw'|'detonate', position?: Point3, steamId?: string): DemoSoundCue | undefined {
+  const sound = grenadeSounds[kind]?.[phase]
+  const sounds = typeof sound === 'string' ? [sound] : sound
+  if (!sounds?.length) return undefined
+  // Distant detonate layer (same crossfade idea as distant gun shots).
+  const distant = phase === 'detonate' ? GRENADE_DISTANT[kind] : undefined
+  return distant ? { t, sounds, position, steamId, kind: 'grenade', distant } : { t, sounds, position, steamId, kind: 'grenade' }
+}
+
+/** Distant detonate layers with measured gain compensation. */
+const GRENADE_DISTANT: Record<string, { sounds: string[]; gain: number }> = {
+  he: { sounds: ['hegrenade/hegrenade_distant_detonate_01.wav','hegrenade/hegrenade_distant_detonate_02.wav','hegrenade/hegrenade_distant_detonate_03.wav'], gain: 1.8 },
+  fire: { sounds: ['molotov/molotov_detonate_1_distant.wav','molotov/molotov_detonate_2_distant.wav','molotov/molotov_detonate_3_distant.wav'], gain: 1.15 },
+  smoke: { sounds: ['smokegrenade/sg_explode_distant.wav'], gain: 1.2 },
+}
+
+export function footstepCue(t: number, position: Point3, steamId?: string, selfVolume?: number): DemoSoundCue {
+  const index = Math.abs(Math.round(t * 100)) % FOOTSTEP_CLIPS.length
+  return { t, sounds: [FOOTSTEP_CLIPS[index]], position, steamId, kind: 'footstep', local: selfVolume }
+}
+
+/** Jump takeoff/landing placeholder sounds (the export has no dedicated
+ * jump/land clips; footstep takes stand in until proper assets are added). */
+export function jumpCue(t: number, position: Point3, steamId?: string, selfVolume?: number): DemoSoundCue {
+  const index = Math.abs(Math.round(t * 100)) % FOOTSTEP_CLIPS.length
+  return { t, sounds: [FOOTSTEP_CLIPS[index]], position, steamId, kind: 'jump', local: selfVolume }
+}
+export function landCue(t: number, position: Point3, steamId?: string, selfVolume?: number): DemoSoundCue {
+  const index = Math.abs(Math.round(t * 137)) % FOOTSTEP_CLIPS.length
+  return { t, sounds: [FOOTSTEP_CLIPS[index]], position, steamId, kind: 'land', local: selfVolume }
+}
+
+export function handlingCue(t: number, kind: 'equip' | 'reload' | 'pickup', weapon: string | undefined, steamId?: string, position?: Point3, local?: boolean | number): DemoSoundCue {
+  return { t, sounds: handlingSounds(kind, weapon), steamId, position, local, kind }
+}
+
+export class DemoAudio {
+  private context: AudioContext | null = null
+  private master: GainNode | null = null
+  private buffers = new Map<string, Promise<AudioBuffer | null>>()
+  private voices = new Set<AudioBufferSourceNode>()
+  private nextVariant = new Map<string, number>()
+  private enabled = true
+  private generation = 0
+  private masterVolume = DemoAudio.storedVolume()
+
+  private static storedVolume(): number {
+    try {
+      const raw = localStorage.getItem('cs2dv-master-volume')
+      const value = raw === null ? 1 : Number(raw)
+      return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1
+    } catch { return 1 }
+  }
+
+  getMasterVolume() {
+    return this.masterVolume
+  }
+
+  setMasterVolume(value: number) {
+    this.masterVolume = Math.min(1, Math.max(0, value))
+    try { localStorage.setItem('cs2dv-master-volume', String(this.masterVolume)) } catch { /* ignore */ }
+    audioLog(`master volume set to ${(this.masterVolume * 100).toFixed(0)}%`)
+    if (this.master) this.master.gain.value = this.masterVolume
+  }
+
+  enable(value: boolean) {
+    this.enabled = value
+    audioLog(`SOUND ${value ? 'ON' : 'OFF'}${value ? '' : ' (stopping all voices)'}`)
+    if (!value) this.stopAll()
+  }
+
+  async resume() {
+    if (!this.context) {
+      audioLog('creating AudioContext')
+      this.context = new AudioContext()
+      this.master = this.context.createGain()
+      this.master.gain.value = this.masterVolume
+      this.master.connect(this.context.destination)
+      this.buildReverb()
+      audioLog(`AudioContext created, state=${this.context.state}, rate=${this.context.sampleRate}, master=${(this.masterVolume * 100).toFixed(0)}%`)
+    }
+    if (this.context.state !== 'running') {
+      audioLog(`AudioContext state=${this.context.state}, resuming...`)
+      try {
+        await this.context.resume()
+        audioLog(`AudioContext resume() done, state=${this.context.state}`)
+      } catch (error) {
+        audioLog(`AudioContext resume() FAILED: ${error}`)
+        throw error
+      }
+    }
+  }
+
+  private load(path: string) {
+    if (!this.context) return Promise.resolve(null)
+    let pending = this.buffers.get(path)
+    if (!pending) {
+      // The bundled CS2 assets retain their original `weapons/` directory.
+      pending = fetch(`/sounds/weapons/${path}`).then(async response => {
+        if (!response.ok) {
+          audioLog(`clip fetch FAILED ${path}: HTTP ${response.status}`)
+          throw new Error(`Missing sound asset: ${path}`)
+        }
+        const bytes = await response.arrayBuffer()
+        const decoded = await this.decode(bytes, path)
+        this.decodeRetries.delete(path)
+        audioLog(`clip loaded ${path}: ${bytes.byteLength} bytes, ${decoded.duration.toFixed(2)}s`)
+        return decoded
+      }).catch(error => {
+        console.warn('[demo-audio] Could not load sound', path, error)
+        // Do not cache failures: WebKitGTK's decodeAudioData fails
+        // intermittently under concurrency, and a poisoned cache would silence
+        // that clip for the whole session. Evict so the next cue retries —
+        // AND retry in the background (transient decoder failures recover;
+        // missing files (404) never do, so those are not retried).
+        this.buffers.delete(path)
+        const message = error instanceof Error ? error.message : String(error)
+        if (!message.includes('Missing sound asset')) {
+          const attempts = (this.decodeRetries.get(path) ?? 0) + 1
+          this.decodeRetries.set(path, attempts)
+          if (attempts <= 3) {
+            audioLog(`clip decode FAILED ${path} (attempt ${attempts}) — retrying in 2s`)
+            window.setTimeout(() => { void this.load(path) }, 2000)
+          } else {
+            audioLog(`clip decode FAILED ${path} — giving up after ${attempts} attempts`)
+          }
+        }
+        return null
+      })
+      this.buffers.set(path, pending)
+    }
+    return pending
+  }
+
+  private stepPlays = 0
+  private decodeRetries = new Map<string, number>()
+  private reverb: ConvolverNode | null = null
+
+  /** A global reverb bus, generated procedurally (no assets needed). The game
+   *  renders echoes through a listener-side reverb engine, which is why a
+   *  moving shooter's echo stays anchored to the listener there; our clips
+   *  bake echo into the file at the fire position instead. Feeding a wet
+   *  copy of every voice through this bus restores that behavior. */
+  private buildReverb() {
+    if (!this.context || this.reverb) return
+    const rate = this.context.sampleRate
+    const dur = 1.8
+    const len = Math.floor(rate * dur)
+    const buf = this.context.createBuffer(2, len, rate)
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buf.getChannelData(ch)
+      let lp = 0
+      for (let i = 0; i < len; i++) {
+        const decay = Math.exp(-4 * (i / len))
+        const noise = Math.random() * 2 - 1
+        lp = lp * 0.6 + noise * 0.4 // soften the highs, like a room
+        data[i] = lp * decay
+      }
+      const peak = Math.max(...data.map(Math.abs)) || 1
+      for (let i = 0; i < len; i++) data[i] = (data[i] * 0.5) / peak
+    }
+    this.reverb = this.context.createConvolver()
+    this.reverb.buffer = buf
+    this.reverb.connect(this.master ?? this.context.destination)
+  }
+
+  /** How much of a voice goes to the reverb bus, per kind. The exported clips
+   *  already carry baked echo tails, so the bus stays VERY subtle — just
+   *  enough to anchor echo to the room without doubling the reverb. */
+  private reverbSend(kind: CueKind): number {
+    switch (kind) {
+      case 'shot': return 0.08
+      case 'grenade': return 0.06
+      case 'footstep': case 'jump': case 'land': return 0.03
+      default: return 0.04
+    }
+  }
+
+  /** Serialized decodeAudioData. WebKitGTK intermittently fails when several
+   * clips decode at once (shot + footstep + equip crossing the same frame),
+   * so decodes run one at a time through a promise chain. A 5s timeout keeps
+   * a hung decode from stalling the queue for every later clip. */
+  private decodeQueue: Promise<unknown> = Promise.resolve()
+  private decode(bytes: ArrayBuffer, path: string): Promise<AudioBuffer> {
+    const run = this.decodeQueue.then(async () => {
+      const decoded = await Promise.race([
+        this.context!.decodeAudioData(bytes),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`decode timeout: ${path}`)), 5000)),
+      ])
+      return decoded as AudioBuffer
+    })
+    this.decodeQueue = run.catch(() => { /* keep the queue alive */ })
+    return run
+  }
+
+  async play(cue: DemoSoundCue, listener?: ListenerPose) {
+    if (!this.enabled || !cue.sounds.length) return
+    if (!this.context) {
+      audioLog(`play: no AudioContext yet, resuming for cue t=${cue.t.toFixed(2)} sounds=${cue.sounds[0]}`)
+      await this.resume()
+    }
+    if (!this.context) {
+      audioLog(`play ABORTED: still no AudioContext (cue t=${cue.t.toFixed(2)})`)
+      return
+    }
+    if (this.context.state !== 'running') {
+      audioLog(`play ABORTED: AudioContext state=${this.context.state} (cue t=${cue.t.toFixed(2)}, sounds=${cue.sounds[0]})`)
+      return
+    }
+    const generation = this.generation
+    // How the game decides whether a world sound is audible at all: each sound
+    // event has its own falloff reference distance and a maximum audible range
+    // (the game simply does not start a sound beyond it). Calibrated constants:
+    // footsteps carry roughly mid-range intel (~1300 units), handling foley is
+    // only audible nearby (~850), gunfire stays map-wide like CS2.
+    const AUDIBILITY: Record<CueKind, { ref: number; max: number }> = {
+      shot: { ref: 650, max: Infinity },
+      grenade: { ref: 650, max: Infinity },
+      footstep: { ref: 1300, max: 2200 },
+      jump: { ref: 1300, max: 2200 },
+      land: { ref: 1300, max: 2200 },
+      equip: { ref: 220, max: 850 },
+      reload: { ref: 220, max: 850 },
+      pickup: { ref: 220, max: 850 },
+    }
+    // Footsteps are the main sound-intel cue in CS2 — they must sit ABOVE
+    // gunfire in perceived loudness, or running players go unheard (the
+    // land/jump placeholders at 1.9/1.1 were audible while 1.5 footsteps were
+    // not, so the threshold sits between: footsteps now lead at 2.4).
+    const base: Record<CueKind, number> = { shot: 0.95, grenade: 0.95, footstep: 2.4, jump: 1.0, land: 2.0, equip: 0.5, reload: 0.55, pickup: 0.5 }
+    let volume = (base[cue.kind] ?? 0.95)
+    let closeGain = volume
+    let distantGain = 0
+    // Per-weapon mix calibration: the exported Glock clips are already
+    // hard-clipped at the source and read harsh — pull them back 10%.
+    if (cue.sounds[0].includes('glock18/')) volume *= 0.9
+    let panValue = 0
+    const stepLike = cue.kind === 'footstep' || cue.kind === 'jump' || cue.kind === 'land'
+    if (cue.local !== undefined && cue.local !== false) {
+      // First-person sound of the spectated player. `true` = full-strength
+      // handling foley (draw/reload/pickup); a number = explicit self volume
+      // (the followed player's own footsteps, quieter like in the game).
+      volume = typeof cue.local === 'number' ? cue.local : Math.max(volume, 0.8)
+    } else if (cue.position && listener) {
+      const spec = AUDIBILITY[cue.kind] ?? AUDIBILITY.shot
+      const dx = cue.position.x - listener.x, dy = cue.position.y - listener.y
+      const distance = Math.hypot(dx, dy)
+      if (distance > spec.max) {
+        if (stepLike) audioLog(`step SKIP (${cue.kind}): ${Math.round(distance)}u beyond max ${spec.max}`)
+        return
+      }
+      volume /= 1 + distance / spec.ref
+      // Fade the last quarter of the range so sounds do not pop at the cutoff.
+      const fade = spec.max === Infinity ? 1 : Math.min(1, Math.max(0, (spec.max - distance) / (0.25 * spec.max)))
+      if (fade <= 0) {
+        if (stepLike) audioLog(`step SKIP (${cue.kind}): ${Math.round(distance)}u in fade tail`)
+        return
+      }
+      volume *= fade
+      // Distant-layer crossfade: below ~1000 units the close shot dominates,
+      // above ~1800 units only the distant echo layer remains (the game fades
+      // the mechanical close layer out and the echo layer in over that band).
+      closeGain = volume
+      distantGain = 0
+      if (cue.distant?.sounds.length) {
+        const raw = (distance - 1000) / 800
+        const w = Math.min(1, Math.max(0, raw))
+        const wDist = w * w * (3 - 2 * w) // smoothstep
+        if (wDist > 0.001) {
+          distantGain = (base[cue.kind] ?? 0.95) * cue.distant.gain * wDist / (1 + distance / 3000)
+          closeGain = volume * (1 - wDist)
+        }
+      }
+      // Pan the same way the 3D scene maps the world (demo y -> scene -y).
+      // Relative bearing = listener yaw minus source bearing; sin() of that is
+      // the lateral component along the camera's right vector (+1 right, -1 left).
+      const bearing = Math.atan2(dy, dx)
+      const yawRad = listener.yaw * Math.PI / 180
+      // At distance 0 (the spectated player's own gun) bearing is meaningless
+      // and pan would be sin(yaw) — the own weapon sweeping ear to ear as the
+      // player turns. Scale the pan by proximity: own/close shots stay
+      // centered, full stereo only at range.
+      panValue = Math.max(-1, Math.min(1, Math.sin(yawRad - bearing) * Math.min(1, distance / 150)))
+    } else {
+      // A remote world sound without a position cannot be placed in the world:
+      // skip it rather than playing it globally.
+      if (stepLike) audioLog(`step SKIP (${cue.kind}): no listener position`)
+      return
+    }
+    if (stepLike) {
+      this.stepPlays++
+      if (this.stepPlays <= 10 || this.stepPlays % 25 === 0) {
+        audioLog(`step play #${this.stepPlays} (${cue.kind}): gain=${volume.toFixed(2)} local=${cue.local ?? 'no'} ${cue.sounds[0]}`)
+      }
+    }
+    const key = cue.sounds.join('|')
+    const variant = this.nextVariant.get(key) ?? 0
+    this.nextVariant.set(key, (variant + 1) % cue.sounds.length)
+    // Load whichever layers this cue will actually voice.
+    const wantsClose = closeGain > 0.001
+    const wantsDistant = distantGain > 0.001 && !!cue.distant?.sounds.length
+    let distantKey = ''
+    let distantVariant = 0
+    if (wantsDistant) {
+      distantKey = cue.distant!.sounds.join('|')
+      distantVariant = this.nextVariant.get(distantKey) ?? 0
+      this.nextVariant.set(distantKey, (distantVariant + 1) % cue.distant!.sounds.length)
+    }
+    const [closeBuffer, distantBuffer] = await Promise.all([
+      wantsClose ? this.load(cue.sounds[variant]) : Promise.resolve(null),
+      wantsDistant ? this.load(cue.distant!.sounds[distantVariant]) : Promise.resolve(null),
+    ])
+    if ((!closeBuffer && !distantBuffer) || generation !== this.generation || !this.enabled || !this.context || this.context.state !== 'running') {
+      if (!closeBuffer && !distantBuffer) audioLog(`play ABORTED: clip did not decode (${cue.sounds[variant]})`)
+      else if (!this.enabled || generation !== this.generation) audioLog('play ABORTED: disabled/seek during load')
+      else audioLog(`play ABORTED: context not running after load (state=${this.context?.state})`)
+      return
+    }
+
+    // Both layers share one pan node and the same pitch so they stay coherent
+    // (the game's layers are phase-locked recordings of the same shot).
+    const pan = this.context.createStereoPanner()
+    pan.pan.value = panValue
+    pan.connect(this.master ?? this.context.destination)
+    const rate = 0.95 + Math.random() * 0.1
+    const when = this.context.currentTime
+    let pending = 0
+    const startVoice = (buffer: AudioBuffer, gainValue: number, envelope?: { hold: number; end: number }, debugVoice?: string) => {
+      const source = this.context!.createBufferSource()
+      const gain = this.context!.createGain()
+      source.buffer = buffer
+      source.playbackRate.value = rate
+      // The exported shot clips are 2.8-5 s long with baked-in echo tails, and
+      // each cue's pan is frozen at its fire position. While a shooter RUNS,
+      // the tails of previous shots keep sounding from the positions they were
+      // fired at (the game instead renders echo through a global reverb at the
+      // listener). Cap the audible tail so shots stay anchored to the shooter:
+      // close layer 0.9 s body + 0.6 s fade, distant echo layer a little
+      // longer. Other kinds keep their full clip.
+      gain.gain.setValueAtTime(gainValue, when)
+      if (envelope && buffer.duration > envelope.end) {
+        gain.gain.setValueAtTime(gainValue, when + envelope.hold)
+        gain.gain.linearRampToValueAtTime(0, when + envelope.end)
+      } else if (buffer.duration > 0.12) {
+        gain.gain.setValueAtTime(gainValue, when + buffer.duration - 0.06)
+        gain.gain.linearRampToValueAtTime(0, when + buffer.duration)
+      }
+      source.connect(gain).connect(pan)
+      if (debugVoice) {
+        const t0 = performance.now()
+        source.onended = () => { audioLog(`voice ENDED (${debugVoice}) after ${Math.round(performance.now() - t0)}ms`) }
+      }
+      // Wet copy to the global reverb bus: the echo belongs to the room at the
+      // LISTENER, not to the (stale) fire position. Baked tails + this bus
+      // together approximate the game's reverb engine.
+      if (this.reverb) {
+        const send = this.context!.createGain()
+        send.gain.value = this.reverbSend(cue.kind)
+        gain.connect(send).connect(this.reverb)
+      }
+      pending++
+      source.onended = () => {
+        this.voices.delete(source)
+        source.disconnect()
+        gain.disconnect()
+        pending--
+        if (pending === 0) pan.disconnect()
+      }
+      this.voices.add(source)
+      source.start(when)
+    }
+    const debugVoice = stepLike ? `${cue.kind} ${cue.sounds[0]}` : undefined
+    if (closeBuffer && closeGain > 0.001) startVoice(closeBuffer, closeGain, cue.kind === 'shot' ? { hold: 0.9, end: 1.5 } : undefined, debugVoice)
+    if (distantBuffer && distantGain > 0.001) startVoice(distantBuffer, distantGain, cue.kind === 'shot' ? { hold: 1.2, end: 2.4 } : undefined, debugVoice)
+  }
+
+  stopAll() {
+    this.generation++
+    for (const source of this.voices) {
+      try { source.stop() } catch { /* already ended */ }
+    }
+    this.voices.clear()
+  }
+}

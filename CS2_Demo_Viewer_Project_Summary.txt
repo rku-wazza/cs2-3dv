@@ -1,0 +1,62 @@
+
+25 NOVEMBER 2026 — SNAPPY RELOAD + TOOLBAR STATES + CANCELLABLE CACHE LOADS
+==========================================================================
+- Reload tilt timing matched to the reference recording ("fast, snappy"):
+  roll fully in by 0.22 of the clip (was 0.3, with a long ease), hold
+  through the mag insert, back out by 0.94; smoothing lerp 7/s -> 16/s
+  (~60 ms time constant). Direction verified against three.js Euler math:
+  +rz on top of rotY=pi swings the muzzle up-left, matching the reference;
+  the down-muzzle seen in the user's capture came from their slider
+  offsets stacking with the tilt.
+- Toolbar: WEAPON POV button disabled when no demo is loaded or a load is
+  running (COPY SETPOS was already gated on having a position); the tune
+  panel closes on stop. STOP REPLAY / CANCEL LOAD stays enabled.
+- CACHE LOADS ARE NOW CANCELLABLE: the cache branch registers a cancel
+  hook before the ~281 MB fetch (previously cancelPendingLoad was only
+  set in the parse branch, so CANCEL LOAD silently did nothing on a
+  cached load and the UI stayed busy). Cancel during the fetch aborts
+  immediately; cancel during the synchronous ~13 s decode discards the
+  result on completion (applyParsed already guards by generation).
+- AppImage rebuilt; tsc clean.
+
+25 NOVEMBER 2026 — RELOAD PUNCH + PROJECT-WIDE DEAD-CODE SWEEP
+=============================================================
+- Reload snap: the tilt now attacks with ease-out inside ~0.3 s and
+  overshoots ~14% before settling (the reference's mag is shoved out with
+  force), holds through the insert, whips back before the slide release.
+- AMMO DECODE FIX (parser): 2026 demos encode m_iClip1 through a
+  sign-flickering delta — negative reads mean value-1 (-7 = 6 rounds,
+  pairs (+6,-6) bracket one decrement). The old max(0) clamp displayed
+  guns sitting at N rounds as 0/2. Decode applied in
+  active_weapon_ammo; verified on mir.dem: safyy R1 now reads 6/2 idle
+  (warmup leftover, the demo's own value) -> 5/4...0 across his 12
+  shots; miracle's two reloads read perfectly 12/2 -> 12/1 -> 12/0
+  (reserve = spare MAGAZINES in the 2026 system). An intermediate
+  clip-tracker approach was tried and reverted — the decode is the
+  faithful fix. safyy R1 shows no reload because the demo records none
+  (other players' reloads come through fine).
+- DEAD-CODE SWEEP (whole project):
+  * Rust parser: 19 uses of the deprecated Entity::get_property_by_name
+    renamed to get_property (props.rs, ammo-scan.rs); unreachable
+    buytime_ended match arm removed (already handled by an earlier arm);
+    unused ctx/mut/total_ticks/counts bindings cleaned (weapons.rs,
+    lib.rs, event-scan.rs, ammo-scan.rs). cargo check: 0 warnings.
+  * Tauri main.rs: two unneeded `mut` bindings removed; 0 warnings.
+  * TypeScript: verified clean under --noUnusedLocals
+    --noUnusedParameters; every module export referenced; schema.ts
+    types all internally referenced (they document the wire format).
+    The dev-mock's temporary 12 s fetch delay (added for cancel testing)
+    reverted.
+  * CSS: 150 dead rule blocks removed across two passes (legacy HUD
+    selectors: brand-mark, roster-*, memory-*, score-team, phase-tag,
+    weapon-hud, inventory-hud, etc.). A first-pass detector bug (template
+    literal class names like `app-shell${...}` misread as unused) caused
+    a scare and a recovery attempt from the Gear Lever AppImage copy;
+    verification showed ZERO live rules were lost (the layout-critical
+    rules live in a preserved combined block) and a corrected second
+    pass removed only genuinely dead selectors. Empty-state layout
+    verified in the dev-harness browser after both passes.
+- Project hygiene note: style.css and other work files are UNTRACKED in
+  the git repo (only some files are committed) — the scare showed the
+  value of committing everything; offered to the user.
+- Not built into an AppImage yet (user is still reporting problems).

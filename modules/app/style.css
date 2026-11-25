@@ -1,0 +1,630 @@
+:root{font-family:Segoe UI Variable,Segoe UI,Arial,sans-serif;color:#e7edf3;background:#0a0d12;font-synthesis:none;text-rendering:optimizeLegibility}*{box-sizing:border-box}body{margin:0;min-width:900px;min-height:100vh}.app-shell{min-height:100vh}.topbar{height:66px;border-bottom:1px solid #222b36;display:flex;align-items:center;justify-content:space-between;padding:0 28px;background:#0d1117}.brand{display:flex;align-items:center;gap:11px;font-weight:800;letter-spacing:.04em;font-size:14px}.brand small,.top-meta,.eyebrow,.side-title,.memory-head{font:10px 'Segoe UI',sans-serif;letter-spacing:.045em;color:#82909f}.brand small{border-left:1px solid #303946;margin-left:6px;padding-left:16px}.load-btn,.outline-btn{background:#48d9ba;color:#071411;border:0;border-radius:4px;padding:11px 16px;font:700 10px 'Segoe UI',sans-serif;letter-spacing:.04em;cursor:pointer}.load-btn:disabled{opacity:.55}.top-meta .load-btn{margin-left:16px}.body-grid{display:grid;grid-template-columns:218px 1fr;min-height:calc(100vh - 66px)}.sidebar{border-right:1px solid #222b36;padding:30px 15px;display:flex;flex-direction:column}.nav-item{height:43px;text-align:left;border:0;background:transparent;color:#91a0ae;padding:0 12px;border-radius:4px;font-weight:600;cursor:pointer}.nav-item span{font-size:16px;margin-right:10px}.nav-item.active{background:#152620;color:#52ddbc}.nav-item b{float:right;font:10px 'Segoe UI';color:#4de1c1}.content{padding:31px 34px;max-width:1700px;width:100%;margin:auto}.page-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px}.page-head h1{font-size:23px;letter-spacing:-.04em;margin:7px 0}.page-head p{color:#8794a1;font-size:12px;margin:0}.viewer-grid{display:grid;grid-template-columns:minmax(460px,1fr) 330px;gap:17px}.viewer-column{min-width:0}.viewer-frame{height:min(62vh,610px);min-height:400px;background:#111923;border:1px solid #25313e;position:relative;overflow:hidden;border-radius:4px}.scene-host{width:100%;height:100%}.scene-host canvas{display:block;width:100%;height:100%}.empty-state{position:absolute;inset:0;background:#0d131bbd;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;backdrop-filter:blur(1px)}.empty-state h2{font-size:20px;margin:10px 0 4px}.empty-state p{font-size:12px;color:#8391a0;margin:0 0 18px}.transport{height:52px;border:1px solid #25313e;border-top:0;display:flex;align-items:center;gap:12px;padding:0 12px;background:#0d1219}.transport button,.copy-actions button{border:1px solid #35414d;background:#161f29;color:#c6d0d9;border-radius:3px;padding:8px 10px;font:9px 'Segoe UI';cursor:pointer}.transport .play-control{background:#49d9b9;color:#071411;border:0;font-size:12px;width:33px}.seek{flex:1}.seek input{width:100%;accent-color:#49d9b9}.timecode{font:10px 'Segoe UI';color:#8493a1;min-width:42px}.copy-actions{display:flex;gap:7px}.copy-actions button{color:#50ddbb;border-color:#315348}.copy-actions button:disabled{opacity:.35;cursor:not-allowed}.utility-panel{height:min(74vh,690px);min-height:460px;border:1px solid #25313e;background:#0d1219;display:flex;flex-direction:column}.panel-head{padding:17px 16px 13px;border-bottom:1px solid #25313e;display:flex;justify-content:space-between;align-items:center}.panel-head h2{margin:5px 0 0;font-size:16px}.filter-row{display:flex;gap:7px;padding:12px 12px;border-bottom:1px solid #25313e}.filter-row select{min-width:0;flex:1;background:#131b24;color:#bec9d3;border:1px solid #303c48;border-radius:3px;padding:8px;font:10px 'Segoe UI'}.throw-list{overflow:auto;flex:1}.throw-card{width:100%;border:0;border-bottom:1px solid #202a34;background:transparent;display:flex;align-items:center;text-align:left;padding:12px 13px;gap:11px;color:#e2eaf0;cursor:pointer}.throw-card:hover,.throw-card.chosen{background:#15231f}.throw-card.chosen{box-shadow:inset 2px 0 #4de1c1}.throw-icon{font-size:11px}.throw-main{display:grid;gap:4px;flex:1}.throw-main strong{font-size:11px}.throw-main small,.throw-time{font:9px 'Segoe UI';color:#83909e}.list-empty{padding:27px 15px;text-align:center;color:#71808e;font-size:11px;line-height:1.6}.selected-summary{border-top:1px solid #25313e;padding:14px;display:grid;gap:8px}.selected-summary strong{font-size:11px}.selected-summary>span{color:#8593a0;font-size:10px}.selected-summary button{border:1px solid #315348;background:#15231f;color:#52ddbc;border-radius:3px;padding:10px;font:9px 'Segoe UI';text-align:left;cursor:pointer}.error-banner,.progress-banner{margin:-8px 0 14px;padding:10px 13px;border:1px solid #6e3c39;background:#291818;color:#ffad9c;font-size:11px}
+.crosshair{position:absolute;left:50%;top:50%;width:3px;height:3px;transform:translate(-50%,-50%);pointer-events:none}.crosshair:before,.crosshair:after{content:"";position:absolute;background:#e8f5e9;box-shadow:0 0 2px #0a0d12}.crosshair:before{left:-7px;top:1px;width:17px;height:1px}.crosshair:after{left:1px;top:-7px;width:1px;height:17px}
+.replay-tools{height:40px;display:flex;align-items:center;gap:7px;padding:0 0 8px;font:9px 'Segoe UI',sans-serif;color:#8e9ca9}.replay-tools select,.transport select{background:#131b24;color:#d3dce4;border:1px solid #303c48;border-radius:3px;padding:7px 8px;font:9px 'Segoe UI',sans-serif}.replay-tools button{border:1px solid #35414d;background:#111923;color:#b9c6d0;border-radius:3px;padding:7px 8px;font:9px 'Segoe UI',sans-serif;cursor:pointer}.replay-tools span{white-space:nowrap;color:#58dabe}.replay-tools .fullscreen-btn{margin-left:auto;color:#55ddbc;border-color:#315348}.viewer-column:fullscreen{width:100vw;height:100vh;padding:10px;background:#080d13;display:grid;grid-template-rows:36px minmax(0,1fr) 52px 64px;gap:7px;box-sizing:border-box}.viewer-column:fullscreen .replay-tools{height:36px;padding:0}.viewer-column:fullscreen .viewer-frame{height:auto;min-height:0}.viewer-column:fullscreen .transport{height:52px}.viewer-column:fullscreen .pov-tools{margin:0}.transport{gap:7px}.transport button{white-space:nowrap}.transport select{width:57px}.viewer-frame{height:min(62vh,610px)}@media(max-width:1100px){.replay-tools{gap:4px}.replay-tools button{padding:6px}.transport{gap:4px}.transport button{padding:7px 6px}}
+.cs-hud{position:absolute;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:18px;min-width:300px;padding:8px 16px;border:1px solid #35414b;border-radius:4px;background:rgba(11,16,22,.88);color:#eef2f4;pointer-events:none}.round-clock{min-width:78px;display:grid;justify-items:center;gap:2px}.round-clock strong{font-size:21px;font-variant-numeric:tabular-nums;line-height:1.1}.round-clock small{font-size:9px;color:#aab5be}.phase-tag{font-size:9px;font-weight:700;letter-spacing:.03em;color:#bbc4cb}.phase-tag.freezetime{color:#e9c879}.phase-tag.live{color:#70d4a4}.phase-tag.bomb{color:#ef826f}.phase-tag.round-end{color:#a7b0b8}.drop-overlay{position:fixed;inset:0;z-index:100;background:rgba(5,10,14,.82);display:grid;place-items:center;pointer-events:none}.drop-overlay>div{border:2px dashed #78d7bb;border-radius:12px;background:#101a1b;padding:46px 64px;display:grid;gap:9px;text-align:center;color:#f1f4f2;box-shadow:0 12px 48px #0009}.drop-overlay strong{font-size:23px;font-weight:600}.drop-overlay span{font-size:14px;color:#b5c0c4}.side-title,.eyebrow,.memory-head{letter-spacing:.04em;font-weight:600}.brand{letter-spacing:.03em}.brand small{font-size:10px}.transport button,.replay-tools button{font-family:Segoe UI,Arial,sans-serif;font-size:11px;letter-spacing:0}.transport select,.replay-tools select{font-family:Segoe UI,Arial,sans-serif;font-size:12px}.throw-main strong,.panel-head h2,.page-head h1{font-weight:650}.throw-main small,.throw-time,.timecode{font-family:Segoe UI,Arial,sans-serif;font-size:11px}
+.cs-hud{top:14px}.phase-tag{text-transform:uppercase}.round-clock strong{font-variant-numeric:tabular-nums}.viewer-column:fullscreen .cs-hud{top:20px}.app-shell{font-family:Segoe UI Variable,Segoe UI,Arial,sans-serif}.page-head h1{letter-spacing:-.02em}
+.cs-hud{top:12px;min-width:0;width:min(520px,70%);gap:0;padding:7px 14px;border:1px solid #ffffff24;border-top:2px solid #d8e1e8;border-radius:0 0 5px 5px;background:linear-gradient(180deg,#0a1016f2,#101820e8);box-shadow:0 4px 16px #0006}
+.broadcast-team{min-width:150px;display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:10px;row-gap:2px}
+.broadcast-team .team-name{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.broadcast-team>b{grid-column:2;grid-row:1;font-size:23px;line-height:1;font-variant-numeric:tabular-nums}
+.broadcast-team.right{grid-template-columns:auto 1fr;text-align:right}
+.broadcast-team.right>b{grid-column:1;grid-row:1}
+.broadcast-team.right .team-name{grid-column:2;grid-row:1}
+.round-clock{position:relative;margin:0 15px;min-width:86px;padding:0 12px;border-left:1px solid #ffffff24;border-right:1px solid #ffffff24}
+.round-clock strong{font-size:19px}
+.cs-hud .phase-tag{font-size:8px}
+.viewer-column:fullscreen .cs-hud{top:14px}
+.broadcast-rosters{position:absolute;left:14px;right:14px;bottom:67px;z-index:7;display:flex;justify-content:space-between;gap:10px;pointer-events:none}
+.roster-side{display:grid;grid-template-columns:repeat(5,minmax(74px,1fr));gap:4px;width:min(47%,520px)}
+.t-roster .roster-player{border-top-color:#e4a75f}
+.roster-player.dead{opacity:.58}
+.roster-player.dead i em{background:#d36e68}
+.crosshair-note.missing{color:#ffd27d;border:1px solid #b28a3f88}
+
+.viewer-column:fullscreen .viewer-frame{width:100%;height:auto;min-height:0}
+.viewer-column:fullscreen .transport{height:52px}
+.brand{gap:10px}
+.brand-wordmark{color:#4de1c1;font-size:14px;font-weight:800;letter-spacing:.04em}
+.brand-title{font-size:14px;font-weight:700;letter-spacing:0}
+.brand small{font-size:9px}
+.nav-item span{display:inline-grid;place-items:center;width:20px;height:20px;margin-right:8px;border:1px solid #3a4855;border-radius:3px;font-size:9px;font-weight:600;color:#94a5b3}
+.nav-item.active span{color:#4de1c1;border-color:#315348}
+.replay-tools{gap:5px;flex-wrap:nowrap;min-width:0}
+.replay-tools select{flex:0 0 auto;white-space:nowrap}
+.replay-tools button{flex:0 0 auto;white-space:nowrap;padding:7px 6px;font-size:9px}
+.replay-tools select:first-child{width:100px}
+.replay-tools select:nth-child(2){width:118px}
+.replay-tools .fullscreen-btn{min-width:83px}
+.camera-hint{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.transport button{flex:0 0 auto;white-space:nowrap;padding:7px 7px}
+.transport .play-control{width:52px;padding:7px 4px;font-size:9px}
+.timecode{min-width:72px;text-align:center}
+@media(max-width:1200px){.camera-hint{display:none}}
+.broadcast-rosters{position:absolute;left:10px;right:10px;top:70px;bottom:72px;z-index:7;display:flex;align-items:center;justify-content:space-between;gap:10px;pointer-events:none}
+.roster-side{display:flex;flex-direction:column;gap:4px;width:164px;max-width:16%;}
+.roster-title{padding:5px 7px;background:#091018e8;border:1px solid #ffffff26;color:#eaf0f4;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.t-roster .roster-player{border-left-color:#e4a75f}
+.roster-player.dead{opacity:.55}
+.roster-player.dead i em{background:#d36e68}
+.roster-player.selected{background:#16252b;border-color:#f3d477;box-shadow:0 0 10px #e6c76b44}
+.broadcast-rosters{pointer-events:none}
+.roster-player.selected{border-color:#f3d477}
+.bomb-progress.defused{background:#163c2b}.bomb-progress.defused i{background:#45d483;box-shadow:0 0 8px #39d77d}
+.round-transport-controls{display:flex;align-items:center;gap:6px;margin-left:3px;position:relative}.round-transport-controls span{white-space:nowrap;color:#61d9bd;font-size:10px}.round-transport-controls .fullscreen-btn{font-size:19px;line-height:1;padding:4px 8px;color:#55ddbc;border-color:#315348}
+.round-picker-toggle{white-space:nowrap;color:#61d9bd;font-size:10px;padding:4px 8px;cursor:pointer;border:1px solid #315348;border-radius:6px;background:#0b1118}
+.round-picker-toggle:hover{border-color:#61d9bd}
+.round-picker{position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);display:grid;grid-template-columns:repeat(6,1fr);gap:4px;padding:8px;background:rgba(11,17,24,.97);border:1px solid #2a3a44;border-radius:10px;z-index:60;max-height:282px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.round-picker button{color:#c9d4dd;font-size:10px;padding:5px 4px;border:1px solid #22303a;border-radius:5px;background:#0e1620;cursor:pointer}
+.round-picker button:hover{border-color:#61d9bd;color:#fff}
+.round-picker button.active{border-color:#61d9bd;color:#61d9bd;font-weight:700}
+.spectator-player-card>div{justify-content:flex-start;padding-top:9px}
+.sidebar>.nav-item{text-align:center;display:grid;place-items:center}
+.toolbar-copy-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}.toolbar-copy-actions button{white-space:nowrap;padding:7px 8px}
+.viewer-frame{height:min(72vh,760px);min-height:400px}
+.cs-hud .broadcast-team>small{font-size:12px;font-weight:700;letter-spacing:.03em;color:#d3dce3}
+.cs-hud .broadcast-team>small strong{font-size:16px;color:#fff;margin-right:3px}
+.roster-player.dead strong{color:#f2a09b;font-weight:800;letter-spacing:.04em}
+.spectator-player-card{position:absolute;z-index:8;left:50%;bottom:12px;transform:translateX(-50%);display:flex;align-items:stretch;width:max-content;max-width:calc(100% - 24px);min-width:0;background:linear-gradient(135deg,#081018ed,#111a22ed);border:1px solid #ffffff35;border-top:2px solid #e4bd68;box-shadow:0 4px 18px #0008;color:#edf2f5;pointer-events:none}
+.spectator-player-card>div{min-width:84px;padding:8px 13px;display:flex;flex-direction:column;justify-content:center;gap:3px;border-right:1px solid #ffffff20}
+.spectator-player-card .focus-player{min-width:178px}
+.spectator-player-card small{font-size:8px;color:#aab8c2;letter-spacing:.07em;font-weight:700}
+.spectator-player-card strong{font-size:19px;line-height:1.05;font-variant-numeric:tabular-nums}
+.spectator-player-card .focus-player strong{font-size:14px}
+.spectator-player-card span{font-size:9px;color:#c0cbd3}
+.transport button[aria-label="Previous frame"],.transport button[aria-label="Next frame"]{min-width:34px;font-size:18px;line-height:1;padding:6px}
+.transport .play-control{min-width:38px;width:38px;font-size:15px}
+.transport .skip-freeze{white-space:nowrap;font-size:8px;padding-inline:7px}
+.trajectory-legend{position:absolute;z-index:6;top:12px;left:12px;transform:none;display:flex;gap:10px;padding:6px 9px;background:rgba(8,12,17,.78);border:1px solid rgba(190,204,214,.2);border-radius:4px;color:#d9e1e7;font:10px 'Segoe UI',Arial,sans-serif;pointer-events:none}.trajectory-legend span{display:flex;align-items:center;gap:4px;white-space:nowrap}.trajectory-legend i{width:7px;height:7px;border-radius:50%}
+.toolbar-copy-actions button{background:#48d9ba;color:#071411;border-color:#48d9ba}.toolbar-copy-actions button:hover:not(:disabled){background:#57e4c5;border-color:#57e4c5}.toolbar-copy-actions button:disabled{background:#19342e;color:#638c81;border-color:#315348}
+
+/* ESL-inspired roster cards: outer-edge K/D, inner-edge health, weapon and carried utility. */
+.broadcast-rosters{top:70px;bottom:72px;align-items:center;}
+.roster-side{width:190px;max-width:24%;gap:4px;}
+.roster-player.left{grid-template-areas:"kd info hp";border-left:2px solid #68a9d2;}
+.roster-player.right{grid-template-areas:"hp info kd";grid-template-columns:27px minmax(0,1fr) 30px;border-left:1px solid #ffffff24;border-right:2px solid #e4a75f;}
+.roster-kd{grid-area:kd;display:grid;grid-template-columns:1fr 1fr;align-items:center;justify-items:center;column-gap:2px;color:#e7edf1;}
+.roster-kd b{font-size:10px;line-height:12px;font-variant-numeric:tabular-nums;}
+.roster-kd small{font-size:7px;line-height:8px;color:#9eabb5;}
+.roster-health{grid-area:hp;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:750;font-variant-numeric:tabular-nums;color:#f2f5f7;}
+.roster-player.dead .roster-health{color:#e08d87;}
+.roster-player.dead .roster-kd{opacity:.65;}
+@media(max-width:1100px){.roster-side{width:170px;max-width:25%;}.roster-player{height:62px;padding:4px;gap:0 4px;grid-template-columns:27px minmax(0,1fr) 24px;}}
+/* Ensure inherited legacy span rules cannot pull the K/D indicator across the card. */
+.roster-player>.roster-kd{grid-area:1 / 1 / 2 / 2;align-self:center;}
+.roster-player>.roster-health{grid-area:1 / 3 / 2 / 4;}
+.roster-player.right>.roster-health{grid-area:1 / 1 / 2 / 2;}
+.roster-player.right>.roster-info{grid-area:1 / 2 / 2 / 3;}
+.roster-player.right>.roster-kd{grid-area:1 / 3 / 2 / 4;}
+.roster-kd{grid-template-columns:1fr 1fr;grid-template-rows:12px 8px;}
+.roster-kd>b:nth-child(1){grid-column:1;grid-row:1;}
+.roster-kd>small:nth-child(2){grid-column:1;grid-row:2;}
+.roster-kd>b:nth-child(3){grid-column:2;grid-row:1;}
+.roster-kd>small:nth-child(4){grid-column:2;grid-row:2;}
+.roster-player.dead .roster-info>i em{background:#d36e68;}
+.mini-radar{position:absolute;z-index:8;left:14px;bottom:14px;width:210px;padding:6px;background:rgba(7,12,18,.9);border:1px solid rgba(230,240,248,.28);border-radius:3px;box-shadow:0 4px 18px #0009;pointer-events:none}.mini-radar-head{height:18px;display:flex;justify-content:space-between;align-items:center;padding:0 3px 5px;color:#e8eef3;font:700 9px 'Segoe UI',Arial,sans-serif;letter-spacing:.07em}.mini-radar-head span{color:#aebbc5;font-size:8px}.mini-radar-map{position:relative;width:100%;aspect-ratio:1;overflow:hidden;background:#19212a;isolation:isolate}.mini-radar-map>img{display:block;width:100%;height:100%;object-fit:fill;opacity:.92;user-select:none}.radar-player{position:absolute;width:11px;height:11px;border:2px solid;border-radius:50%;background:#081018;box-shadow:0 0 0 1px #000b,0 0 5px #000;display:grid;place-items:center}.radar-player:after{content:"";position:absolute;left:2px;top:-6px;border-left:2px solid transparent;border-right:2px solid transparent;border-bottom:5px solid currentColor}.radar-player i{width:3px;height:3px;border-radius:50%}
+.radar-trails{position:absolute;inset:0;width:100%;height:100%;z-index:1;overflow:hidden;pointer-events:none}.radar-player{z-index:2}
+
+/* Let the replay use the former navigation rail and size overlays to the actual scene. */
+.body-grid{grid-template-columns:minmax(0,1fr)}
+.sidebar{display:none}
+.content{max-width:none;padding:clamp(18px,2.4vw,34px)}
+.viewer-grid{grid-template-columns:minmax(0,1fr) minmax(280px,330px);gap:clamp(12px,1.25vw,17px)}
+.viewer-frame{container-type:size;height:min(72vh,760px);min-height:400px;--hud-zoom:1}
+/* HUD "virtual fullscreen" layer: overlays lay out at the fullscreen frame's
+   dimensions (the layer is sized frame/zoom and container queries evaluate at
+   that size, so the fullscreen rules and proportions apply), then the whole
+   layer is scaled down to exactly cover the real frame. Windowed mode is thus
+   a uniform miniature of the fullscreen HUD, icons and text included. */
+.hud-space{position:absolute;top:0;left:0;width:calc(100%/var(--hud-zoom,1));height:calc(100%/var(--hud-zoom,1));transform:scale(var(--hud-zoom,1));transform-origin:0 0;pointer-events:none;container-type:size}
+.viewer-column:fullscreen .viewer-frame{height:auto;min-height:0}
+.cs-hud{width:min(520px,70cqw);padding:clamp(5px,1cqh,8px) clamp(8px,1.2cqw,14px)}
+.broadcast-team{min-width:clamp(94px,17cqw,150px);column-gap:clamp(4px,.8cqw,10px)}
+.broadcast-team .team-name{font-size:clamp(10px,.95cqw,13px);text-align:center;justify-self:stretch}
+.broadcast-team>b{font-size:clamp(17px,1.7cqw,23px)}
+.round-clock{margin:0 clamp(6px,1.1cqw,15px);min-width:clamp(64px,6.3cqw,86px);padding:0 clamp(5px,.9cqw,12px)}
+.broadcast-rosters{top:56px;bottom:auto;align-items:flex-start;gap:clamp(3px,.35cqh,4px)}
+.roster-side{width:clamp(132px,16cqw,190px);max-width:23%;gap:clamp(2px,.35cqh,4px)}
+.roster-title{padding:clamp(3px,.65cqh,5px) clamp(5px,.6cqw,7px);font-size:clamp(8px,.72cqw,10px)}
+.roster-kd b{font-size:clamp(8px,.74cqw,10px);line-height:1.1}
+.roster-health{font-size:clamp(10px,.9cqw,12px)}
+.mini-radar{width:clamp(128px,15.5cqw,210px);left:clamp(8px,1cqw,14px);bottom:clamp(8px,1cqh,14px)}
+.mini-radar-head{font-size:clamp(8px,.68cqw,9px)}
+.radar-player{width:clamp(8px,.82cqw,11px);height:clamp(8px,.82cqw,11px)}
+.radar-player:after{top:clamp(-6px,-.45cqw,-4px)}
+.spectator-player-card{width:max-content;min-width:0;bottom:clamp(8px,1cqh,12px)}
+.spectator-player-card>div{min-width:clamp(68px,6.2cqw,84px);padding:clamp(6px,.75cqh,8px) clamp(8px,1cqw,13px)}
+.spectator-player-card .focus-player{min-width:clamp(150px,13cqw,178px)}
+.spectator-player-card strong{font-size:clamp(16px,1.4cqw,19px)}
+.spectator-player-card .focus-player strong{font-size:clamp(12px,1.02cqw,14px)}
+@container (max-height:440px){.broadcast-rosters{display:none}.mini-radar{width:clamp(112px,27cqh,150px)}}
+@media(max-width:1100px){.viewer-grid{grid-template-columns:minmax(0,1fr) 280px}.content{padding:18px}.mini-radar{width:clamp(128px,15.5cqw,180px)}}
+@media(max-width:940px){.viewer-grid{grid-template-columns:minmax(0,1fr)}.utility-panel{height:420px;min-height:320px}.viewer-frame{height:min(68vh,640px)}}
+.trajectory-legend{position:static;top:auto;left:auto;z-index:auto;transform:none;margin-left:auto;flex:0 1 auto;max-width:100%;gap:clamp(4px,.8cqw,10px);padding:clamp(4px,.55cqw,6px) clamp(6px,.7cqw,9px);font-size:clamp(8px,.74cqw,10px)}
+.trajectory-legend i{width:clamp(5px,.52cqw,7px);height:clamp(5px,.52cqw,7px);flex:0 0 auto}
+
+/* Use the window title bar only; keep the viewer itself inside the window without a page scrollbar. */
+.topbar{display:none}
+.body-grid{min-height:100vh}
+.app-shell.empty-app{height:100dvh;min-height:100dvh;overflow:hidden}
+.empty-app .body-grid{height:100%;min-height:0}
+.empty-app .content{height:100%;min-height:0;display:flex;flex-direction:column;margin:0 auto;padding:clamp(12px,2vh,20px) clamp(18px,2.4vw,34px)}
+.empty-app .page-head{flex:0 0 auto;margin-bottom:12px}
+.empty-app .viewer-grid{flex:1;min-height:0}
+.empty-app .viewer-column{display:flex;flex-direction:column;min-height:0}
+.empty-app .viewer-frame{height:auto;min-height:0;flex:1}
+.empty-app .transport{flex:0 0 52px}
+.empty-app .utility-panel{height:auto;min-height:0}
+.empty-state .load-btn{text-transform:none;font-size:12px;padding:11px 18px}
+
+/* WebKitGTK otherwise paints native select controls white in the desktop build. */
+:root{color-scheme:dark}
+select,select option{-webkit-appearance:none;appearance:none;color-scheme:dark;background-color:#131b24!important;color:#d3dce4!important}
+select{border:1px solid #303c48!important;border-radius:4px!important;background-image:linear-gradient(45deg,transparent 50%,#91a0ad 50%),linear-gradient(135deg,#91a0ad 50%,transparent 50%)!important;background-position:calc(100% - 11px) 50%,calc(100% - 7px) 50%!important;background-repeat:no-repeat!important;background-size:4px 4px!important;padding-right:23px!important}
+select option{background-color:#111923!important;color:#d3dce4!important}
+select:disabled{background-color:#111820!important;color:#84919d!important;opacity:.72}
+select:focus-visible{outline:1px solid #49d9b9;outline-offset:1px}
+.fps-menu{position:relative;flex:0 0 auto;z-index:12;color:#d3dce4;font:11px 'Segoe UI',Arial,sans-serif}
+.fps-menu>summary{list-style:none;cursor:pointer;border:1px solid #315348;border-radius:3px;background:#111923;color:#59dfc0;padding:7px 9px;white-space:nowrap}
+.fps-menu>summary::-webkit-details-marker{display:none}
+.fps-menu[open]>summary{background:#15231f}
+.fps-menu-panel{position:absolute;top:calc(100% + 7px);left:0;width:220px;padding:12px;display:grid;gap:9px;border:1px solid #35414d;border-radius:4px;background:#0d1219;box-shadow:0 8px 24px #0009;color:#d3dce4}
+.fps-menu-panel>strong{font-size:11px}
+.fps-menu-panel>span{font-size:10px;color:#9aa8b4;white-space:nowrap}
+.fps-menu-panel>button{border:1px solid #35414d;border-radius:3px;background:#161f29;color:#d3dce4;padding:8px;font:10px 'Segoe UI',Arial,sans-serif;text-align:left;cursor:pointer}
+.fps-menu-panel>button.active{border-color:#315348;background:#15231f;color:#59dfc0}
+.fps-menu-panel>button:disabled{opacity:.45;cursor:not-allowed}
+
+/* Keep the killfeed in the upper right while giving both rosters a clear row below it. */
+.mini-radar{top:clamp(10px,1cqh,14px);bottom:auto;width:clamp(160px,16cqw,210px)}
+.broadcast-rosters{top:clamp(260px,40cqh,320px);bottom:auto;align-items:flex-start;gap:clamp(4px,.5cqh,6px)}
+.roster-side{width:clamp(172px,17cqw,230px);max-width:24%;gap:clamp(3px,.5cqh,5px)}
+.roster-title{padding:6px 8px;font-size:10px}
+.roster-kd b{font-size:10px;line-height:12px}
+.roster-kd small{font-size:8px;line-height:9px}
+.roster-player>.roster-health{font-size:clamp(18px,1.7cqw,22px);font-weight:900;text-shadow:0 1px 4px #000}
+.roster-player.right{grid-template-columns:clamp(42px,3.4cqw,50px) minmax(0,1fr) clamp(27px,2.5cqw,34px)}
+.roster-title{text-align:center;display:flex;align-items:center;justify-content:center}
+.broadcast-team .team-name{text-align:center;justify-self:stretch}
+
+/* Fullscreen controls are independent overlays; the scene canvas never resizes as they appear. */
+.viewer-column:fullscreen .viewer-frame{position:absolute;inset:0;width:100%;height:100%;min-height:0}
+.viewer-column:fullscreen .replay-tools,.viewer-column:fullscreen .transport{position:absolute;z-index:20;left:0;right:0;margin:0;transition:opacity .16s ease,transform .16s ease}
+.viewer-column:fullscreen .replay-tools{top:0;height:36px;padding:0 8px;background:rgba(8,13,19,.94);border-bottom:1px solid #26323d}
+.viewer-column:fullscreen .transport{bottom:0;height:52px;padding:0 10px;background:rgba(8,13,19,.96);border:1px solid #25313e}
+.viewer-column:fullscreen.top-chrome-hidden .replay-tools{opacity:0;transform:translateY(-105%);pointer-events:none}
+.viewer-column:fullscreen.bottom-chrome-hidden .transport{opacity:0;transform:translateY(105%);pointer-events:none}
+
+/* Command preview appears on hover/focus and stays readable over the 3D scene. */
+.toolbar-copy-actions button[data-preview]{position:relative}
+.toolbar-copy-actions button[data-preview]:not(:disabled):hover::after,.toolbar-copy-actions button[data-preview]:not(:disabled):focus-visible::after{content:attr(data-preview);position:absolute;z-index:60;top:calc(100% + 8px);right:0;width:max-content;max-width:min(620px,calc(100vw - 32px));padding:9px 11px;border:1px solid #485562;border-radius:8px;background:#0a0a0ab3;color:#edf3f6;box-shadow:0 5px 18px #0009;font:11px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;text-align:left;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
+.viewer-column:fullscreen .replay-tools{background:rgba(0,0,0,.7);border:1px solid rgba(255,255,255,.16);border-radius:12px;overflow:visible}
+.viewer-column:fullscreen .transport{border-radius:12px;overflow:visible}
+.viewer-column:fullscreen .replay-tools select,.viewer-column:fullscreen .replay-tools button{border-radius:7px}
+
+/* Center HUD readings within their dedicated columns. */
+.spectator-player-card>div:not(.focus-player){align-items:center;text-align:center}
+/* Fullscreen bars round only their inward-facing corners. */
+.viewer-column:fullscreen .replay-tools{background:rgba(0,0,0,.9);border-radius:0 0 12px 12px}
+.viewer-column:fullscreen .transport{border-radius:12px 12px 0 0}
+
+/* Fullscreen chrome uses straight edges; only the controls keep their own shape. */
+.viewer-column:fullscreen .replay-tools,
+.viewer-column:fullscreen .transport{border-radius:0!important}
+
+/* ESL-style roster hierarchy: full-row team-colored HP, mirrored by side. */
+.roster-title{display:flex;align-items:center;justify-content:center;text-align:center;border-top:2px solid #66b4e3;background:#091018ed;}
+.t-roster .roster-title{border-top-color:#dbad55;}
+.roster-player.left{border-left:3px solid #69b9e7;}
+.roster-player.right{border-left:1px solid #ffffff24;border-right:3px solid #d7a94e;}
+.roster-player.right::before{left:auto;right:0;background:#bd8c3d;}
+.roster-player.right{grid-template-columns:clamp(32px,3.1cqw,42px) minmax(0,1fr) clamp(42px,3.8cqw,52px);}
+.roster-kd{grid-template-columns:1fr 1fr;grid-template-rows:12px 8px auto;align-content:center;row-gap:1px;min-width:0;height:100%;}
+.roster-kd>b:nth-child(1){grid-column:1;grid-row:1;}
+.roster-kd>small:nth-child(2){grid-column:1;grid-row:2;}
+.roster-kd>b:nth-child(3){grid-column:2;grid-row:1;}
+.roster-kd>small:nth-child(4){grid-column:2;grid-row:2;}
+.roster-kd .roster-money{grid-column:1/3;grid-row:3;align-self:end;justify-self:start;color:#edf2f5;font-size:clamp(6px,.58cqw,8px);line-height:1;font-weight:700;white-space:nowrap;}
+.roster-player.right .roster-money{justify-self:end;}
+.roster-player.dead{opacity:1;}
+.roster-player.dead::before{opacity:0;}
+.roster-player.dead .roster-info>.roster-armor{color:#f0aaa3;font-weight:800;letter-spacing:.04em;}
+.roster-player.dead .roster-health{color:#f0aaa3;}
+.roster-player>.roster-health{text-shadow:none!important;}
+.roster-kd{align-content:start;grid-template-rows:11px 8px 1fr;row-gap:2px;padding-top:1px;}
+.roster-kd .roster-money{align-self:end;margin-top:4px;font-size:clamp(8px,.78cqw,10px);line-height:1.1;}
+.broadcast-team>small{width:100%;justify-self:center;text-align:center;}
+.roster-player.left{border:2px solid #69b9e7;}
+.roster-player.right{border:2px solid #d7a94e;}
+.recorded-crosshair{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6}
+/* Darker broadcast team outlines; keep the blue CT / gold T distinction. */
+.roster-title{border-top-color:#39718d}
+.t-roster .roster-title{border-top-color:#8e6b34}
+.roster-player.left{border-color:#39718d}
+.roster-player.right{border-color:#8e6b34}
+/* Dead cards have no health fill, so no zero-width slivers or selected glow artifacts. */
+.roster-player.dead{background:#101821ed;box-shadow:none!important}
+.roster-player.dead::before{display:none}
+.roster-player.disconnected{background:#101821ed;box-shadow:none!important;cursor:default}
+.roster-player.disconnected::before{display:none}
+.roster-player>.roster-health>img{display:block;width:clamp(14px,1.45cqw,19px);height:clamp(14px,1.45cqw,19px);object-fit:contain}
+.radar-player{box-shadow:none}
+
+/* Scoreboard top accent only: CT blue on the left, T gold on the right. */
+.cs-hud{border-top-color:transparent}
+.cs-hud::before,.cs-hud::after{content:"";position:absolute;top:-1px;height:2px;pointer-events:none}
+.cs-hud::before{left:-1px;width:calc(50% - 43px);background:#39718d}
+.cs-hud::after{right:-1px;width:calc(50% - 43px);background:#8e6b34}
+
+/* Keep each roster health fill lighter than its darker team-colored outline. */
+.roster-player.left{border-color:#28556b}
+.roster-player.right{border-color:#684a22}
+.roster-player.right::before{background:#d4a653}
+/* High-contrast, clean roster text: avoid tiny stroked glyphs that appear doubled. */
+.roster-player *,.killfeed *,.spectator-player-card *{
+  -webkit-text-stroke:0!important;
+  text-shadow:none!important;
+  -webkit-font-smoothing:antialiased;
+}
+.roster-player.right::before{background:#96702f;opacity:.66}
+.roster-player.dead .roster-health,.roster-player.dead .roster-info>.roster-armor{color:#ffd1cc!important}
+.roster-player .roster-info>b,.roster-player .roster-info>.roster-armor,.roster-player .roster-gear>strong,.roster-player .roster-kd b,.roster-player .roster-money,.roster-player .roster-health{color:#fff!important}
+.roster-kd small{color:#edf3f7!important}
+.roster-gear .equipment-weapon-icon{width:20px;height:12px;object-fit:contain;flex:0 0 auto}
+.killfeed-weapon{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.killfeed-weapon img{width:24px;height:13px;object-fit:contain}
+.spectator-weapon{display:flex;align-items:center;gap:4px}
+.spectator-weapon img{width:26px;height:14px;object-fit:contain}
+@container (max-height:600px){
+  .broadcast-rosters{top:clamp(196px,38.5cqh,218px);bottom:auto;gap:3px}
+  .roster-side{gap:clamp(2px,.45cqh,3px)}
+  .roster-title{min-height:23px;padding:3px 5px;font-size:clamp(8px,.72cqw,10px)}
+  .roster-player{height:clamp(40px,8.2cqh,46px);padding:2px 4px;gap:0 3px;grid-template-columns:clamp(27px,3cqw,36px) minmax(0,1fr) clamp(29px,3.2cqw,38px)}
+  .roster-player.right{grid-template-columns:clamp(29px,3.2cqw,38px) minmax(0,1fr) clamp(27px,3cqw,36px)}
+  .roster-kd{grid-template-rows:10px 7px 1fr;row-gap:1px;padding-top:0}
+  .roster-kd b{font-size:clamp(8px,.73cqw,10px);line-height:10px}
+  .roster-kd small{font-size:7px;line-height:7px}
+  .roster-kd .roster-money{margin-top:1px;font-size:clamp(7px,.68cqw,9px)}
+  .roster-gear .equipment-weapon-icon{width:16px;height:10px}
+  .roster-player>.roster-health{font-size:clamp(15px,1.55cqw,20px)}
+}
+@container (max-height:460px){
+  .broadcast-rosters{top:clamp(150px,36cqh,175px)}
+  .roster-player{height:clamp(34px,7.4cqh,40px)}
+  .roster-title{min-height:20px}
+  .roster-side{gap:2px}
+  .roster-kd .roster-money{font-size:7px}
+}
+/* Keep roster and killfeed typography flat; shadows were hurting small-text clarity. */
+.roster-player,.roster-player *,.killfeed,.killfeed *,.spectator-player-card,.spectator-player-card *{box-shadow:none!important;text-shadow:none!important;-webkit-text-stroke:0!important}
+
+/* Compact stat glyphs: use the provided kill/death artwork in place of letters. */
+.roster-kd>img.roster-kd-icon{display:block;width:9px;height:9px;object-fit:contain;align-self:center;justify-self:center;grid-row:2}
+.roster-kd>img.roster-kd-icon:nth-child(2){grid-column:1}
+.roster-kd>img.roster-kd-icon:nth-child(4){grid-column:2}
+.roster-kd>b:nth-child(3){grid-column:2;grid-row:1}
+.roster-kd .roster-money{grid-row:3}
+.roster-gear .equipment-weapon-icon{width:25px;height:15px;object-fit:contain;flex:0 0 auto}
+.killfeed-weapon img{width:30px;height:16px;object-fit:contain}
+.spectator-player-card .focus-player{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto 1fr;align-items:center;column-gap:14px;min-width:clamp(190px,19cqw,250px)}
+.spectator-player-card .focus-player>small{grid-column:1/3;grid-row:1}
+.spectator-player-card .focus-player>strong{grid-column:1;grid-row:2;min-width:0}
+.spectator-player-card .spectator-weapon{grid-column:2;grid-row:2;min-width:48px;min-height:24px;justify-content:center;border-left:1px solid #ffffff20;padding-left:12px}
+.spectator-player-card .spectator-weapon img{width:34px;height:19px;object-fit:contain}
+@container (max-height:600px){
+ .roster-kd>img.roster-kd-icon{width:8px;height:8px}
+ .roster-gear .equipment-weapon-icon{width:20px;height:12px}
+ .spectator-player-card .focus-player{min-width:clamp(175px,19cqw,225px);column-gap:10px}
+ .spectator-player-card .spectator-weapon{min-width:40px;padding-left:8px}
+ .spectator-player-card .spectator-weapon img{width:29px;height:17px}
+}
+.spectator-player-card .spectator-weapon{gap:10px}
+.spectator-player-card .spectator-weapon img.spectator-active-weapon{width:34px;height:18px;object-fit:contain}
+.spectator-player-card .spectator-weapon img.spectator-item-icon{width:16px;height:18px;object-fit:contain}
+/* Make equipment symbols legible without letting them crowd compact roster cards. */
+.roster-gear .equipment-weapon-icon{width:29px;height:17px}
+.roster-kd>img.roster-kd-icon{width:10px;height:10px}
+.killfeed-weapon img{width:34px;height:18px}
+.spectator-player-card .spectator-weapon img.spectator-active-weapon{width:40px;height:21px}
+.spectator-player-card .spectator-weapon img.spectator-item-icon{width:19px;height:21px}
+@container (max-height:600px){
+ .roster-armor img{width:11px;height:11px}
+ .roster-gear .equipment-weapon-icon{width:21px;height:13px}
+ .roster-kd>img.roster-kd-icon{width:8px;height:8px}
+ .spectator-player-card .spectator-weapon img.spectator-active-weapon{width:30px;height:17px}
+ .spectator-player-card .spectator-weapon img.spectator-item-icon{width:14px;height:17px}
+}
+
+/* ESL roster icon layout: HP on the inner edge, large weapon beside the name,
+   and armor/utility symbols grouped on the lower equipment line. */
+.roster-name-row{grid-column:1!important;grid-row:1!important;display:flex;align-items:center;gap:clamp(7px,.8cqw,11px);min-width:0;overflow:hidden;}
+.roster-name-row>b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(9px,.78cqw,11px)!important;line-height:1.1;font-weight:750;}
+.roster-name-row .equipment-weapon-icon{display:block;width:clamp(34px,4.1cqw,48px)!important;height:clamp(18px,2.1cqh,25px)!important;object-fit:contain;flex:0 0 auto;}
+.roster-player.left .roster-name-row{flex-direction:row-reverse;justify-content:flex-end;}
+.roster-gear .utility-chips img.roster-armor-icon{width:clamp(15px,1.45cqw,19px)!important;height:clamp(16px,1.7cqh,21px)!important;}
+@container (max-height:600px){
+ .roster-info{grid-template-rows:minmax(14px,1fr) 8px minmax(11px,auto)!important;gap:0!important}
+ .roster-name-row{gap:clamp(5px,.6cqw,8px)}
+ .roster-name-row>b{font-size:clamp(8px,.72cqw,10px)!important}
+ .roster-name-row .equipment-weapon-icon{width:clamp(26px,3.2cqw,36px)!important;height:clamp(14px,1.7cqh,19px)!important}
+ .roster-gear .utility-chips img.roster-armor-icon{width:clamp(12px,1.2cqw,16px)!important;height:clamp(13px,1.45cqh,18px)!important}
+}
+.mini-radar-head{height:26px;padding:0 3px 5px}
+.mini-radar-map-title{display:flex;align-items:center;gap:8px;min-width:0}
+.mini-radar-map-title>span{font-size:clamp(9px,.75cqw,11px);line-height:1;white-space:nowrap}
+.mini-radar-map-icon{display:block;width:20px;height:20px;object-fit:contain;flex:0 0 auto}
+@container (max-height:600px){.mini-radar-head{height:24px}.mini-radar-map-title{gap:6px}.mini-radar-map-icon{width:18px;height:18px}}
+.mini-radar-map-title>span{color:#e8eef3}
+.roster-player.right .roster-name-row{justify-content:flex-end}
+.roster-player.left .roster-gear .utility-chips{justify-content:flex-end}
+.roster-player.right .roster-gear .utility-chips{justify-content:flex-start}
+
+/* Fixed weapon columns keep every roster gun aligned regardless of player-name length. */
+.roster-name-row{display:grid!important;grid-template-columns:clamp(37px,4cqw,50px) minmax(0,1fr)!important;gap:clamp(6px,.7cqw,10px)!important;align-items:center;}
+.roster-weapon-slot{grid-column:1;grid-row:1;display:flex;align-items:center;justify-content:flex-start;width:100%;height:100%;min-width:0;overflow:hidden;}
+.roster-weapon-slot .equipment-weapon-icon{display:block;width:100%!important;height:clamp(17px,1.9cqh,23px)!important;max-width:50px;object-fit:contain;object-position:left center;}
+.roster-name-row>b{grid-column:2;grid-row:1;text-align:right;}
+.roster-player.left .roster-name-row{grid-template-columns:minmax(0,1fr) clamp(37px,4cqw,50px)!important;}
+.roster-player.left .roster-weapon-slot{grid-column:2;justify-content:flex-end;}
+.roster-player.left .roster-weapon-slot .equipment-weapon-icon{object-position:right center;}
+.roster-player.left .roster-name-row>b{grid-column:1;text-align:left;}
+@container (max-height:600px){
+ .roster-name-row{grid-template-columns:clamp(30px,3.2cqw,40px) minmax(0,1fr)!important;gap:clamp(4px,.5cqw,7px)!important;}
+ .roster-player.left .roster-name-row{grid-template-columns:minmax(0,1fr) clamp(30px,3.2cqw,40px)!important;}
+ .roster-weapon-slot .equipment-weapon-icon{height:clamp(13px,1.5cqh,18px)!important;}
+}
+
+/* Reference-matched roster card composition: health sits on the outside edge,
+   the weapon is centered in the card's name band, and the outer-side stats
+   remain grouped beneath the player name. */
+.roster-player.right{grid-template-columns:clamp(32px,3.1cqw,42px) minmax(0,1fr)!important;grid-template-areas:"hp info"!important;}
+.roster-player>.roster-health{grid-area:hp!important;align-self:start!important;justify-self:stretch!important;display:flex;align-items:flex-start!important;justify-content:center!important;padding-top:0!important;line-height:1!important;}
+.roster-player>.roster-kd{position:absolute!important;z-index:2!important;top:24px!important;bottom:3px!important;left:7px!important;right:auto!important;width:34%!important;height:auto!important;display:grid!important;grid-template-columns:16px 16px!important;grid-template-rows:8px 8px minmax(0,1fr)!important;align-content:stretch!important;justify-items:start!important;align-items:center!important;row-gap:0!important;padding:0!important;pointer-events:none;}
+.roster-player.right>.roster-kd{left:auto!important;right:7px!important;justify-items:end!important;}
+.roster-player>.roster-kd>b{font-size:clamp(8px,.72cqw,10px)!important;line-height:8px!important;}
+.roster-player>.roster-kd>img.roster-kd-icon{width:9px!important;height:9px!important;}
+.roster-player>.roster-kd .roster-money{grid-column:1/3!important;grid-row:3!important;align-self:end!important;justify-self:start!important;margin:0!important;font-size:clamp(8px,.72cqw,10px)!important;line-height:1!important;}
+.roster-player.right>.roster-kd .roster-money{justify-self:end!important;}
+.roster-player .roster-name-row{position:relative!important;grid-column:1!important;grid-row:1!important;display:grid!important;grid-template-columns:minmax(0,1fr) clamp(42px,5.2cqw,58px) minmax(0,1fr)!important;gap:0!important;align-items:start!important;overflow:visible!important;min-width:0;}
+.roster-player .roster-name-row>b{grid-column:1!important;grid-row:1!important;align-self:start!important;text-align:left!important;min-width:0;}
+.roster-player.right .roster-name-row>b{grid-column:3!important;text-align:right!important;}
+.roster-player .roster-weapon-slot{grid-column:2!important;grid-row:1!important;display:flex!important;align-items:flex-start!important;justify-content:center!important;width:100%!important;height:100%!important;min-width:0;overflow:hidden;}
+.roster-player .roster-weapon-slot .equipment-weapon-icon{display:block!important;width:100%!important;max-width:58px!important;height:clamp(17px,2.1cqh,25px)!important;object-fit:contain!important;object-position:center center!important;}
+.roster-player.right .roster-info>.roster-gear{left:clamp(32px,3.1cqw,42px)!important;right:calc(34% + 4px)!important;justify-content:flex-start!important;}
+.roster-player .roster-gear .utility-chips img.roster-armor-icon{width:clamp(16px,1.55cqw,20px)!important;height:clamp(17px,1.85cqh,22px)!important;}
+.mini-radar-map-icon{transform:translateY(-3px);}
+@container (max-height:600px){
+ .roster-player{grid-template-columns:minmax(0,1fr) clamp(27px,3cqw,36px)!important;}
+ .roster-player.right{grid-template-columns:clamp(27px,3cqw,36px) minmax(0,1fr)!important;}
+ .roster-player>.roster-info{grid-template-rows:minmax(16px,1fr) minmax(12px,auto)!important;}
+ .roster-player>.roster-kd{top:18px!important;bottom:2px!important;grid-template-columns:13px 13px!important;grid-template-rows:7px 7px minmax(0,1fr)!important;}
+ .roster-player>.roster-kd>img.roster-kd-icon{width:7px!important;height:7px!important;}
+ .roster-player .roster-name-row{grid-template-columns:minmax(0,1fr) clamp(32px,4.3cqw,45px) minmax(0,1fr)!important;}
+ .roster-player .roster-weapon-slot .equipment-weapon-icon{height:clamp(13px,1.6cqh,18px)!important;}
+ .roster-player .roster-info>.roster-gear{height:15px;}
+ .roster-player .roster-gear .utility-chips{gap:clamp(3px,.45cqw,6px)!important;}
+ .roster-player .roster-gear .utility-chips img{width:clamp(9px,1cqw,13px)!important;height:clamp(11px,1.35cqh,16px)!important;}
+ .roster-player .roster-gear .utility-chips img.roster-armor-icon{width:clamp(12px,1.2cqw,16px)!important;height:clamp(13px,1.45cqh,18px)!important;}
+ .mini-radar-map-icon{transform:translateY(-2px);}
+}
+
+/* Explicit two-row ESL reference layout. Each content block owns a grid cell,
+   preventing stats and equipment from overlapping at compact window sizes. */
+.roster-player.right{grid-template-columns:clamp(32px,3.1cqw,42px) minmax(42px,.72fr) minmax(0,1fr)!important;grid-template-areas:"hp weapon name" "gear gear stats"!important;}
+.roster-player .roster-name-row{grid-area:name!important;display:flex!important;flex-direction:column!important;justify-content:flex-start!important;align-items:flex-start!important;gap:0!important;min-width:0;overflow:hidden!important;}
+.roster-player.right .roster-name-row{align-items:flex-end!important;text-align:right!important;}
+.roster-player .roster-name-row>b{display:block;max-width:100%;font-size:clamp(9px,.82cqw,11px)!important;line-height:1.15!important;text-align:inherit!important;}
+.roster-player .roster-name-row>.roster-armor{display:block!important;min-height:0!important;font-size:clamp(7px,.62cqw,9px)!important;line-height:1.05!important;color:#fff!important;}
+.roster-player .roster-name-row>.roster-armor:empty{display:none!important;}
+.roster-player .roster-weapon-slot{grid-area:weapon!important;display:flex!important;align-items:flex-start!important;justify-content:center!important;width:100%!important;height:100%!important;min-width:0;overflow:hidden!important;}
+.roster-player .roster-weapon-slot .equipment-weapon-icon{display:block!important;width:100%!important;max-width:58px!important;height:clamp(18px,2.2cqh,26px)!important;object-fit:contain!important;object-position:center top!important;flex:0 1 auto!important;}
+.roster-player>.roster-health{grid-area:hp!important;align-self:start!important;justify-self:stretch!important;display:flex!important;align-items:flex-start!important;justify-content:center!important;padding:0!important;line-height:1!important;font-size:clamp(18px,1.65cqw,24px)!important;}
+.roster-player>.roster-kd{grid-area:stats!important;position:static!important;inset:auto!important;width:auto!important;height:100%!important;display:grid!important;grid-template-columns:16px 16px!important;grid-template-rows:8px 8px minmax(0,1fr)!important;align-content:stretch!important;justify-items:start!important;align-items:center!important;column-gap:2px!important;row-gap:0!important;padding:0!important;pointer-events:none;}
+.roster-player>.roster-kd>b:nth-child(1){grid-column:1!important;grid-row:1!important;}
+.roster-player>.roster-kd>img.roster-kd-icon:nth-child(2){grid-column:1!important;grid-row:2!important;}
+.roster-player>.roster-kd>b:nth-child(3){grid-column:2!important;grid-row:1!important;}
+.roster-player>.roster-kd>img.roster-kd-icon:nth-child(4){grid-column:2!important;grid-row:2!important;}
+.roster-player.right>.roster-kd{justify-items:end!important;}
+.roster-player>.roster-kd>b{font-size:clamp(8px,.72cqw,10px)!important;line-height:8px!important;}
+.roster-player>.roster-kd>img.roster-kd-icon{width:9px!important;height:9px!important;}
+.roster-player>.roster-kd .roster-money{grid-column:1/3!important;grid-row:3!important;align-self:end!important;justify-self:start!important;margin:0!important;font-size:clamp(8px,.72cqw,10px)!important;line-height:1!important;}
+.roster-player.right>.roster-kd .roster-money{justify-self:end!important;}
+.roster-player.right .roster-info>.roster-gear{justify-content:flex-start!important;}
+.roster-player .roster-gear .utility-chips img.roster-armor-icon{width:clamp(16px,1.55cqw,20px)!important;height:clamp(17px,1.85cqh,22px)!important;}
+.mini-radar-map-icon{transform:translateY(-3px);}
+@container (max-height:600px){
+ .roster-player{height:clamp(38px,8.2cqh,48px)!important;padding:3px 4px!important;grid-template-columns:minmax(0,1fr) minmax(30px,.62fr) clamp(27px,3cqw,36px)!important;}
+ .roster-player.right{grid-template-columns:clamp(27px,3cqw,36px) minmax(30px,.62fr) minmax(0,1fr)!important;}
+ .roster-player .roster-name-row>b{font-size:clamp(8px,.72cqw,10px)!important;}
+ .roster-player .roster-name-row>.roster-armor{font-size:7px!important;}
+ .roster-player .roster-weapon-slot .equipment-weapon-icon{height:clamp(13px,1.6cqh,18px)!important;}
+ .roster-player>.roster-kd{grid-template-columns:13px 13px!important;grid-template-rows:7px 7px minmax(0,1fr)!important;column-gap:1px!important;}
+ .roster-player>.roster-kd>b{font-size:7px!important;line-height:7px!important;}
+ .roster-player>.roster-kd>img.roster-kd-icon{width:7px!important;height:7px!important;}
+ .roster-player>.roster-kd .roster-money{font-size:7px!important;}
+ .roster-player .roster-gear .utility-chips{gap:clamp(3px,.45cqw,6px)!important;}
+ .roster-player .roster-gear .utility-chips img{width:clamp(9px,1cqw,13px)!important;height:clamp(11px,1.35cqh,16px)!important;}
+ .roster-player .roster-gear .utility-chips img.roster-armor-icon{width:clamp(12px,1.2cqw,16px)!important;height:clamp(13px,1.45cqh,18px)!important;}
+ .mini-radar-map-icon{transform:translateY(-2px);}
+}
+
+/* Final reference layout: preserve the established weapon placement, reserve
+   the health-side cell for armor, and place utility directly under the gun. */
+.roster-player.right{grid-template-columns:clamp(32px,3.1cqw,42px) minmax(42px,.72fr) minmax(0,1fr)!important;grid-template-areas:"hp weapon name" "armor gear stats"!important;}
+.roster-player>.roster-kd{grid-template-columns:9px auto 9px auto!important;grid-template-rows:10px minmax(0,1fr)!important;column-gap:2px!important;row-gap:0!important;justify-items:start!important;}
+.roster-player>.roster-kd>img.roster-kd-icon:nth-child(1){grid-column:1!important;grid-row:1!important;}
+.roster-player>.roster-kd>b:nth-child(2){grid-column:2!important;grid-row:1!important;}
+.roster-player>.roster-kd>img.roster-kd-icon:nth-child(3){grid-column:3!important;grid-row:1!important;}
+.roster-player>.roster-kd>b:nth-child(4){grid-column:4!important;grid-row:1!important;}
+.roster-player>.roster-kd .roster-money{grid-column:1/5!important;grid-row:2!important;align-self:end!important;}
+.roster-player.right>.roster-kd{justify-items:end!important;}
+.roster-player.right .roster-info>.roster-gear{justify-content:center!important;}
+.roster-player .roster-info>.roster-armor-icon-slot{grid-area:armor!important;position:static!important;display:grid!important;grid-template-columns:1fr 1fr!important;align-items:center!important;justify-items:center!important;gap:0!important;width:100%;height:100%;min-width:0;overflow:hidden;}
+.roster-player .roster-armor-icon-slot .roster-armor-icon{grid-column:1;width:clamp(14px,1.5cqw,19px)!important;height:clamp(15px,1.65cqh,21px)!important;object-fit:contain!important;}
+.roster-player .roster-armor-icon-slot .roster-bomb-icon{grid-column:2;width:clamp(12px,1.25cqw,16px)!important;height:clamp(14px,1.5cqh,19px)!important;object-fit:contain!important;}
+@container (max-height:600px){
+ .roster-player{grid-template-columns:minmax(0,1fr) minmax(30px,.62fr) clamp(27px,3cqw,36px)!important;}
+ .roster-player.right{grid-template-columns:clamp(27px,3cqw,36px) minmax(30px,.62fr) minmax(0,1fr)!important;}
+ .roster-player>.roster-kd{grid-template-columns:7px auto 7px auto!important;grid-template-rows:8px minmax(0,1fr)!important;column-gap:1px!important;}
+ .roster-player>.roster-kd .roster-money{font-size:7px!important;}
+ .roster-player .roster-gear .utility-chips img{width:clamp(10px,1cqw,13px)!important;height:clamp(11px,1.3cqh,16px)!important;}
+ .roster-player .roster-armor-icon-slot .roster-armor-icon{width:clamp(12px,1.2cqw,15px)!important;height:clamp(12px,1.3cqh,17px)!important;}
+ .roster-player .roster-armor-icon-slot .roster-bomb-icon{width:clamp(10px,1cqw,13px)!important;height:clamp(11px,1.25cqh,16px)!important;}
+}
+
+/* Dedicated HUD cells: absent gear stays absent in its own stable position. */
+.roster-player.right{grid-template-areas:"hp hp weapon weapon name name" "armor bomb utility utility money kd"!important;}
+.roster-player>.roster-name-row{grid-area:name!important;display:flex!important;flex-direction:column!important;justify-content:flex-start!important;align-items:flex-start!important;min-width:0;overflow:hidden!important;}
+.roster-player.right>.roster-name-row{align-items:flex-end!important;text-align:right!important;}
+.roster-player>.roster-name-row>b{font-size:clamp(9px,.8cqw,11px)!important;line-height:1.15!important;max-width:100%;}
+.roster-player>.roster-name-row>.roster-status{font-size:clamp(7px,.62cqw,9px)!important;line-height:1.05!important;color:#ffd1cc!important;}
+.roster-player>.roster-name-row>.roster-status:empty{display:none!important;}
+.roster-player>.roster-weapon-slot{grid-area:weapon!important;display:flex!important;align-items:flex-start!important;justify-content:center!important;min-width:0;overflow:hidden;}
+.roster-player>.roster-weapon-slot>.equipment-weapon-icon{display:block!important;width:100%!important;max-width:58px!important;height:clamp(18px,2.2cqh,26px)!important;object-fit:contain!important;object-position:center top!important;}
+.roster-player>.roster-health{grid-area:hp!important;display:flex!important;align-items:flex-start!important;justify-content:center!important;padding:0!important;font-size:clamp(18px,1.65cqw,24px)!important;line-height:1!important;}
+.roster-player>.roster-kd{grid-area:kd!important;position:static!important;inset:auto!important;width:100%!important;height:100%!important;display:grid!important;grid-template-columns:9px auto 9px auto!important;grid-template-rows:1fr!important;align-content:center!important;align-items:center!important;justify-items:start!important;gap:0 2px!important;padding:0!important;overflow:hidden;}
+.roster-player.right>.roster-kd{grid-area:kd!important;justify-items:end!important;}
+.roster-player>.roster-kd>img.roster-kd-icon:nth-child(1){grid-column:1!important;grid-row:1!important;width:9px!important;height:9px!important;}
+.roster-player>.roster-kd>b:nth-child(2){grid-column:2!important;grid-row:1!important;font-size:clamp(8px,.72cqw,10px)!important;line-height:1!important;}
+.roster-player>.roster-kd>img.roster-kd-icon:nth-child(3){grid-column:3!important;grid-row:1!important;width:9px!important;height:9px!important;}
+.roster-player>.roster-kd>b:nth-child(4){grid-column:4!important;grid-row:1!important;font-size:clamp(8px,.72cqw,10px)!important;line-height:1!important;}
+.roster-player>.roster-money{grid-area:money!important;display:flex!important;align-items:flex-end!important;justify-content:flex-start!important;min-width:0;overflow:hidden;white-space:nowrap;font-size:clamp(8px,.72cqw,10px)!important;line-height:1!important;padding-bottom:1px;}
+.roster-player.right>.roster-money{justify-content:flex-end!important;}
+.roster-player>.roster-utility-slot{grid-area:utility!important;display:flex!important;align-items:flex-end!important;justify-content:center!important;gap:clamp(4px,.55cqw,7px)!important;min-width:0;overflow:hidden;padding-bottom:1px;}
+.roster-player>.roster-utility-slot>img{display:block;width:clamp(12px,1.2cqw,15px)!important;height:clamp(14px,1.5cqh,18px)!important;object-fit:contain;flex:0 1 auto;}
+.roster-player>.roster-armor-icon-slot{grid-area:armor!important;display:flex!important;align-items:flex-end!important;justify-content:center!important;min-width:0;overflow:hidden;padding-bottom:1px;}
+.roster-player>.roster-armor-icon-slot>img{display:block;width:clamp(15px,1.5cqw,19px)!important;height:clamp(16px,1.65cqh,21px)!important;object-fit:contain;}
+.roster-player>.roster-bomb-slot{grid-area:bomb!important;display:flex!important;align-items:flex-end!important;justify-content:center!important;min-width:0;overflow:hidden;padding-bottom:1px;}
+.roster-player>.roster-bomb-slot>img{display:block;width:clamp(12px,1.25cqw,16px)!important;height:clamp(14px,1.5cqh,19px)!important;object-fit:contain;}
+@media(max-width:1100px){
+ .roster-player>.roster-kd{grid-template-columns:1fr auto!important;grid-template-rows:1fr 1fr!important;justify-items:start!important;align-content:center!important;gap:0 1px!important;}
+ .roster-player>.roster-kd>img.roster-kd-icon:nth-child(1){grid-column:1!important;grid-row:1!important;width:7px!important;height:7px!important;}
+ .roster-player>.roster-kd>b:nth-child(2){grid-column:2!important;grid-row:1!important;font-size:7px!important;}
+ .roster-player>.roster-kd>img.roster-kd-icon:nth-child(3){grid-column:1!important;grid-row:2!important;width:7px!important;height:7px!important;}
+ .roster-player>.roster-kd>b:nth-child(4){grid-column:2!important;grid-row:2!important;font-size:7px!important;}
+ .roster-player>.roster-money{font-size:clamp(6px,.65cqw,8px)!important;}
+ .roster-player>.roster-weapon-slot>.equipment-weapon-icon{height:clamp(14px,1.7cqh,19px)!important;}
+ .roster-player>.roster-utility-slot>img{width:clamp(9px,1cqw,13px)!important;height:clamp(11px,1.3cqh,16px)!important;}
+ .roster-player>.roster-armor-icon-slot>img{width:clamp(12px,1.2cqw,16px)!important;height:clamp(13px,1.4cqh,18px)!important;}
+ .roster-player>.roster-bomb-slot>img{width:clamp(10px,1cqw,13px)!important;height:clamp(11px,1.2cqh,16px)!important;}
+}
+
+/* Reference layout with dedicated HUD cells. Keep name and weapon positions;
+   stack K/D and economy beneath the name, utility beneath the weapon, and
+   align the health value over the armor icon on each team's outer edge. */
+.roster-player.right{grid-template-areas:"hp . weapon weapon . name name" "armor bomb utility utility kit kd kd" "armor bomb utility utility kit money money"!important;}
+.roster-player>.roster-name-row{grid-area:name!important;}
+.roster-player>.roster-weapon-slot{grid-area:weapon!important;}
+.roster-player>.roster-health{grid-area:hp!important;align-items:center!important;justify-content:center!important;white-space:nowrap;overflow:visible!important;}
+.roster-player>.roster-kd{grid-area:kd!important;position:static!important;inset:auto!important;width:100%!important;height:100%!important;display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;gap:2px!important;min-width:0;overflow:hidden;padding:0!important;}
+.roster-player.right>.roster-kd{justify-content:flex-end!important;}
+.roster-player>.roster-kd>img.roster-kd-icon{width:9px!important;height:9px!important;flex:0 0 auto;}
+.roster-player>.roster-kd>b{font-size:clamp(8px,.72cqw,10px)!important;line-height:1!important;flex:0 0 auto;}
+.roster-player>.roster-money{grid-area:money!important;display:flex!important;align-items:flex-start!important;justify-content:flex-start!important;min-width:0;overflow:hidden;white-space:nowrap;font-size:clamp(8px,.72cqw,10px)!important;line-height:1!important;padding:0!important;}
+.roster-player.right>.roster-money{justify-content:flex-end!important;}
+.roster-player>.roster-utility-slot{grid-area:utility!important;display:flex!important;align-items:center!important;justify-content:center!important;gap:clamp(4px,.55cqw,7px)!important;min-width:0;height:100%;overflow:hidden;padding:0!important;}
+.roster-player>.roster-utility-slot>img{display:block;width:clamp(12px,1.2cqw,15px)!important;height:clamp(14px,1.5cqh,18px)!important;object-fit:contain;flex:0 1 auto;}
+.roster-player>.roster-kit-slot{grid-area:kit!important;display:flex!important;align-items:center!important;justify-content:center!important;min-width:0;height:100%;overflow:hidden;}
+.roster-player>.roster-kit-slot>img{display:block;width:clamp(12px,1.2cqw,15px)!important;height:clamp(14px,1.5cqh,18px)!important;object-fit:contain;}
+.roster-player>.roster-armor-icon-slot{grid-area:armor!important;display:flex!important;align-items:center!important;justify-content:center!important;min-width:0;height:100%;overflow:hidden;padding:0!important;}
+.roster-player>.roster-armor-icon-slot>img{display:block;width:clamp(15px,1.5cqw,19px)!important;height:clamp(16px,1.65cqh,21px)!important;object-fit:contain;}
+.roster-player>.roster-bomb-slot{grid-area:bomb!important;display:flex!important;align-items:center!important;justify-content:center!important;min-width:0;height:100%;overflow:hidden;padding:0!important;}
+.roster-player>.roster-bomb-slot>img{display:block;width:clamp(12px,1.25cqw,16px)!important;height:clamp(14px,1.5cqh,19px)!important;object-fit:contain;}
+@media(max-width:1100px){
+ .roster-player{grid-template-columns:repeat(7,minmax(0,1fr))!important;}
+ .roster-player.right{grid-template-columns:repeat(7,minmax(0,1fr))!important;}
+ .roster-player>.roster-kd{gap:1px!important;}
+ .roster-player>.roster-kd>img.roster-kd-icon{width:7px!important;height:7px!important;}
+ .roster-player>.roster-kd>b{font-size:7px!important;}
+ .roster-player>.roster-money{font-size:clamp(6px,.65cqw,8px)!important;}
+ .roster-player>.roster-weapon-slot>.equipment-weapon-icon{height:clamp(14px,1.7cqh,19px)!important;}
+ .roster-player>.roster-utility-slot>img{width:clamp(9px,1cqw,13px)!important;height:clamp(11px,1.3cqh,16px)!important;}
+ .roster-player>.roster-kit-slot>img{width:clamp(10px,1cqw,13px)!important;height:clamp(11px,1.2cqh,16px)!important;}
+ .roster-player>.roster-armor-icon-slot>img{width:clamp(12px,1.2cqw,16px)!important;height:clamp(13px,1.4cqh,18px)!important;}
+ .roster-player>.roster-bomb-slot>img{width:clamp(10px,1cqw,13px)!important;height:clamp(11px,1.2cqh,16px)!important;}
+}
+
+/* Preserve the weapon's prior horizontal center while allocating fixed cells. */
+.roster-player.right{grid-template-columns:minmax(0,1.5fr) minmax(0,1.5fr) minmax(0,2fr) minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)!important;grid-template-areas:"hp . weapon weapon name name name" "armor bomb utility utility kit kd kd" "armor bomb utility utility kit money money"!important;}
+.roster-player>.roster-name-row{grid-area:name!important;}
+@media(max-width:1100px){
+ .roster-player{grid-template-columns:minmax(0,1.5fr) minmax(0,1.5fr) minmax(0,2fr) minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)!important;}
+ .roster-player.right{grid-template-columns:minmax(0,1.5fr) minmax(0,1.5fr) minmax(0,2fr) minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)!important;}
+}
+
+/* Latest reference adjustments: mirror health inset at the outside edges,
+   keep the right roster's name flush-right, and give money breathing room below K/D. */
+.roster-player.right{grid-template-areas:"hp . weapon weapon . name name" "armor bomb utility utility kit kd kd" "armor bomb utility utility kit money money"!important;}
+.roster-player.right>.roster-name-row,.roster-player.right>.roster-name-row>b{justify-content:flex-end!important;text-align:right!important;justify-self:end!important;}
+.roster-player.left>.roster-name-row,.roster-player.left>.roster-name-row>b{justify-content:flex-start!important;text-align:left!important;justify-self:start!important;}
+.roster-player>.roster-money{align-items:flex-end!important;padding:0 0 2px!important;}
+.roster-player>.roster-name-row{display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:flex-start!important;gap:2px!important;min-width:0;overflow:hidden!important;}
+.roster-player.left>.roster-name-row{align-items:flex-start!important;}
+.roster-player.right>.roster-name-row{align-items:flex-end!important;}
+.roster-player>.roster-name-row>b,.roster-player>.roster-name-row>.roster-status{display:block!important;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.roster-player.left>.roster-name-row>b,.roster-player.left>.roster-name-row>.roster-status{text-align:left!important;}
+.roster-player.right>.roster-name-row>b,.roster-player.right>.roster-name-row>.roster-status{text-align:right!important;}
+.roster-player>.roster-health{width:clamp(34px,3.1cqw,42px)!important;min-width:clamp(34px,3.1cqw,42px)!important;}
+.roster-player.left>.roster-health,.roster-player.left>.roster-armor-icon-slot{justify-self:end!important;margin-right:0!important;}
+.roster-player.right>.roster-health,.roster-player.right>.roster-armor-icon-slot{justify-self:start!important;margin-left:0!important;}
+.roster-player>.roster-armor-icon-slot{width:clamp(34px,3.1cqw,42px)!important;min-width:clamp(34px,3.1cqw,42px)!important;}
+.roster-player>.roster-money{margin-top:3px!important;}
+.toolbar-copy-actions .stop-replay-btn{background:#26313b;color:#e6edf3;border-color:#485562;}
+.toolbar-copy-actions .stop-replay-btn:hover{background:#35424f;border-color:#697987;}
+.sound-toggle.active{color:#52ddbc;border-color:#315348;background:#15231f}
+.master-volume{flex:0 0 auto;height:8px;margin-left:6px;cursor:pointer}
+.error-banner{display:flex;align-items:center;justify-content:space-between;gap:14px;}
+.error-banner>span{min-width:0;overflow-wrap:anywhere;}
+.error-banner .error-log-copy{flex:0 0 auto;padding:6px 9px;border:1px solid #8b514b;background:#351e1d;color:#ffe1dc;font:700 9px 'Segoe UI',Arial,sans-serif;cursor:pointer;}
+.error-banner .error-log-copy:hover{background:#472522;border-color:#ba6a5e;}
+
+/* The defused label grows from the bomb bar's lower edge as a connected cell. */
+.round-clock{position:relative}
+.bomb-status.defused{grid-template-rows:4px 18px}
+.bomb-defused-label{height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#163c2b;color:#d8ffe7;font:700 8px/1 'Segoe UI',Arial,sans-serif;letter-spacing:.06em;opacity:0;transition:height 280ms cubic-bezier(.2,.75,.25,1),opacity 180ms ease}
+.bomb-status.defused .bomb-defused-label{height:18px;opacity:1}
+
+/* Killfeed rows keep their identity so newly inserted kills can push older rows down. */
+.killfeed>div{will-change:transform,opacity}
+
+/* Flatten all in-game HUD artwork while retaining only the bomb's red/green glow. */
+.viewer-frame,.viewer-frame *,.viewer-frame *::before,.viewer-frame *::after{box-shadow:none!important;text-shadow:none!important}
+.viewer-frame .bomb-progress i{box-shadow:0 0 8px #fa3030!important}
+.viewer-frame .bomb-progress.defused i{box-shadow:0 0 8px #39d77d!important}
+
+
+/* Utility analysis remains in the side panel. */
+.utility-panel>.panel-head{flex:0 0 auto;}
+.utility-panel>.filter-row{flex:0 0 auto;}
+.utility-panel>.throw-list{flex:1;min-height:0;}
+.utility-panel>.selected-summary{flex:0 0 auto;}
+
+/* The defuse confirmation grows as a second cell beneath the clock's progress bar. */
+.round-clock{z-index:2;overflow:visible;}
+.cs-hud{overflow:visible;}
+.bomb-status.defused{grid-template-rows:4px 18px;}
+.bomb-defused-label{border-top:1px solid #2a6548;}
+
+/* Blind time is shown as a temporary white wash over the roster card. */
+.roster-player.flash-blinded::after{opacity:var(--flash-opacity,0);}
+
+/* Team colors identify both sides in the killfeed; the entire row fades at expiry. */
+.killfeed>div{transition:opacity 90ms linear;}
+.killfeed>div>span{color:var(--feed-team-color,#f0ae69)!important;}
+/* Killfeed follows the reference order: kill modifiers, attacker, flash assist, weapon, kill modifiers, victim. */
+.killfeed>div{gap:5px}.killfeed-icon{width:16px;height:16px;object-fit:contain;flex:none}.killfeed-assist{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.killfeed-assist>i{font-style:normal;color:#f0f3f5}.killfeed-assist>span{color:var(--feed-team-color,#78b9ed)}
+
+/* WEAPON POV: viewmodel tuning panel */
+.vm-tune{position:absolute;top:52px;left:10px;z-index:30;display:flex;flex-direction:column;gap:4px;background:rgba(10,15,22,.92);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.vm-tune-row{display:flex;align-items:center;gap:8px;font-size:10px;letter-spacing:.06em;color:#8fa3b8}
+.vm-tune-row input[type=range]{width:150px;accent-color:#52ddbc}
+.vm-tune-row b{font-size:10px;color:#dfe9f2;min-width:42px;font-variant-numeric:tabular-nums}
+.vm-tune-actions{display:flex;align-items:center;gap:8px;margin-top:4px}
+.vm-tune-actions button{background:#2a3542;color:#fff;border:0;border-radius:6px;padding:4px 10px;font-size:10px;letter-spacing:.06em;cursor:pointer}
+.vm-tune-actions button:hover{background:#35424f}
+.vm-tune-actions span{font-size:9px;color:#5f7183;letter-spacing:.04em}
+
+/* Parse bar: indeterminate shimmer while there is no percentage to show
+   (cached-replay fetch/decode has no progress events). */
+.parse-track.indeterminate{position:relative;overflow:hidden}
+.parse-track.indeterminate>div{width:100%!important;opacity:.35;animation:parse-shimmer 1.4s ease-in-out infinite;transform-origin:left}
+@keyframes parse-shimmer{0%{transform:scaleX(.1)}55%{transform:scaleX(.7)}100%{transform:scaleX(1)}}

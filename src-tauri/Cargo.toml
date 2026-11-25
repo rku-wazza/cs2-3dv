@@ -1,0 +1,27 @@
+[package]
+name = "cs2-demo-viewer"
+version = "0.1.0"
+description = "Counter-Strike 2 demo viewer"
+authors = ["Codex"]
+edition = "2021"
+
+[[bin]]
+name = "cs2_demo_viewer"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["image-png"] }
+cs2-demo-parser = { package = "cs2-demo-parser-wasm", path = "../modules/demo-parser", default-features = false }
+rfd = "0.15"
+serde_json = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+libc = "0.2"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

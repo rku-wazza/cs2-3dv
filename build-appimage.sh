@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Build the CS2 Demo Viewer AppImage.
+# Run it from a terminal:  ./build-appimage.sh
+# The finished AppImage is placed in this folder as: CS2-Demo-Viewer-x86_64.AppImage
+set -euo pipefail
+cd "$(dirname "$0")"
+
+echo "==> [1/4] Checking dependencies"
+pnpm install
+
+echo "==> [2/4] Compiling the app (frontend + Rust)"
+# Tauri's own bundling step fails on this machine, so we tolerate its failure:
+# it still compiles everything and prepares the AppDir that we bundle ourselves.
+pnpm exec tauri build --bundles appimage || true
+
+BUNDLE_DIR="src-tauri/target/release/bundle/appimage"
+APPDIR="$PWD/$BUNDLE_DIR/CS2 Demo Viewer.AppDir"
+BINARY="$APPDIR/usr/bin/cs2_demo_viewer"
+LINUXDEPLOY=$(ls "$HOME"/.cache/tauri/linuxdeploy-*-x86_64.AppImage 2>/dev/null | head -n 1 || true)
+
+if [ ! -x "$BINARY" ]; then
+    echo "ERROR: the app binary was not built. Look for compiler errors above." >&2
+    exit 1
+fi
+if [ -z "$LINUXDEPLOY" ]; then
+    echo "ERROR: linuxdeploy not found in ~/.cache/tauri. Run 'pnpm exec tauri build --bundles appimage' once so Tauri downloads it." >&2
+    exit 1
+fi
+
+echo "==> [3/4] Bundling the AppImage with linuxdeploy"
+# Stage GStreamer audio plugins into the AppDir so WebKitGTK's Web Audio
+# can reach the system PipeWire/PulseAudio/ALSA sound server. Without these,
+# the app never appears as an audio stream in KDE's volume control.
+GST_STAGE="$HOME/.cache/codex-build-tools/patchelf/gstreamer-plugins"
+GST_GOOD="$HOME/.cache/codex-build-tools/patchelf/gst-plugins-good-unpacked/usr/lib/gstreamer-1.0"
+if [ -d "$GST_STAGE" ]; then
+    mkdir -p "$APPDIR/usr/lib/gstreamer-1.0"
+    cp -aL "$GST_STAGE"/. "$APPDIR/usr/lib/gstreamer-1.0/"
+    # gst-plugins-good extras that the system does not have installed.
+    # - libgstautodetect.so provides autoaudiosink (WebKitGTK web audio output)
+    # - libgstinterleave.so provides deinterleave (WebKitGTK's decodeAudioData
+    #   pipeline links wavparse -> deinterleave; without it every clip fails
+    #   to decode and the app is silent)
+    # - libgstmpg123.so provides MP3 decode for the exported handling clips
+    #   (many reload/draw clips are .mp3 in the CS2 asset export)
+    # - libgstaudioparsers.so provides mpegaudioparse, which decodebin needs
+    #   in front of the MP3 decoder
+    # Copy only the minimal set; copying the whole package pulls exotic sinks
+    # whose system libraries do not exist here and would break linuxdeploy's
+    # dependency deployment.
+    if [ -d "$GST_GOOD" ]; then
+        for plugin in libgstautodetect.so libgstinterleave.so libgstmpg123.so libgstaudioparsers.so; do
+            [ -f "$GST_GOOD/$plugin" ] && cp -n "$GST_GOOD/$plugin" "$APPDIR/usr/lib/gstreamer-1.0/"
+        done
+    fi
+    cat > "$APPDIR/apprun-hooks/10-audio-plugins.sh" << 'HOOK'
+#!/bin/sh
+export GST_PLUGIN_PATH_1_0="${APPDIR}/usr/lib/gstreamer-1.0${GST_PLUGIN_PATH_1_0:+:$GST_PLUGIN_PATH_1_0}"
+# Launch diagnostics: append what the audio stack has available to the run
+# log so sound failures can be diagnosed afterwards.
+LOGDIR="${XDG_STATE_HOME:-$HOME/.local/state}/cs2-demo-viewer"
+LOGF="$LOGDIR/run.log"
+mkdir -p "$LOGDIR" 2>/dev/null
+{
+    echo "$(date -u '+%Y-%m-%d %H:%M:%S UTC') | --- LAUNCH (AppRun hook) ---"
+    echo "APPDIR=$APPDIR"
+    echo "GST_PLUGIN_PATH_1_0=$GST_PLUGIN_PATH_1_0"
+    if [ -d "$APPDIR/usr/lib/gstreamer-1.0" ]; then
+        echo "bundled GStreamer plugin files: $(find "$APPDIR/usr/lib/gstreamer-1.0" -maxdepth 1 -name 'libgst*.so' -type f | wc -l)"
+    else
+        echo "ERROR: bundled GStreamer plugin directory is MISSING"
+    fi
+    if command -v gst-inspect-1.0 >/dev/null 2>&1; then
+        GST_PLUGIN_PATH="$APPDIR/usr/lib/gstreamer-1.0" \
+        GST_PLUGIN_PATH_1_0="$APPDIR/usr/lib/gstreamer-1.0" \
+        GST_PLUGIN_SYSTEM_PATH= GST_PLUGIN_SYSTEM_PATH_1_0= \
+        gst-inspect-1.0 -b 2>&1 | grep -E "^" | head -30 | sed 's/^/blacklisted: /'
+        for element in autoaudiosink pulsesink pipewiresink alsasink wavparse; do
+            if GST_PLUGIN_PATH="$APPDIR/usr/lib/gstreamer-1.0" \
+               GST_PLUGIN_PATH_1_0="$APPDIR/usr/lib/gstreamer-1.0" \
+               GST_PLUGIN_SYSTEM_PATH= GST_PLUGIN_SYSTEM_PATH_1_0= \
+               gst-inspect-1.0 "$element" >/dev/null 2>&1; then
+                echo "sink/element AVAILABLE: $element"
+            else
+                echo "sink/element MISSING: $element"
+            fi
+        done
+    else
+        echo "gst-inspect-1.0 not installed on host; skipped element probes"
+    fi
+} >> "$LOGF" 2>&1
+HOOK
+    chmod +x "$APPDIR/apprun-hooks/10-audio-plugins.sh"
+else
+    echo "WARNING: $GST_STAGE not found; the build will have NO bundled audio plugins." >&2
+fi
+rm -f "$BUNDLE_DIR/CS2 Demo Viewer_0.1.0_amd64.AppImage"
+OUTPUT="$PWD/$BUNDLE_DIR/CS2 Demo Viewer_0.1.0_amd64.AppImage" \
+"$LINUXDEPLOY" --appimage-extract-and-run \
+    --appdir="$APPDIR" \
+    -e "$BINARY" \
+    -d "$APPDIR/usr/share/applications/CS2 Demo Viewer.desktop" \
+    -i "$APPDIR/CS2 Demo Viewer.png" \
+    --plugin gtk \
+    --output appimage
+
+echo "==> [4/4] Finalizing (Type 2 marker + copy to project root)"
+python3 scripts/finalize-appimage.py
+
+echo
+echo "Done! Your app is here: $(pwd)/CS2-Demo-Viewer-x86_64.AppImage"

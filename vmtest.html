@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>USP-S viewmodel tuning</title>
+  <style>
+    body { margin: 0; background: #111923; color: #cfd8e3; font: 12px system-ui; overflow: hidden; }
+    #bar { position: fixed; top: 0; left: 0; right: 0; background: #000a; padding: 8px; display: flex; gap: 6px; align-items: center; z-index: 2; flex-wrap: wrap; }
+    button { background: #2a3542; color: #fff; border: 0; border-radius: 4px; padding: 4px 10px; cursor: pointer; }
+    input { width: 90px; }
+    .grp { border-left: 1px solid #445; padding-left: 8px; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+<div id="bar">
+  <button data-act="shoot">shoot</button>
+  <button data-act="shoot_unsilenced">shoot_unsilenced</button>
+  <button data-act="reload">reload</button>
+  <span class="grp"><label><input type="checkbox" id="pov" checked> POV framing</label></span>
+  <span class="grp" id="tuners"></span>
+  <span class="grp"><span id="out"></span></span>
+</div>
+<script type="module">
+import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { VIEWMODEL_TRANSFORM as T } from '/modules/app/viewmodel.ts'
+import * as T3 from 'three'
+window.__T3 = T3
+
+const renderer = new THREE.WebGLRenderer({ antialias: true })
+renderer.setSize(innerWidth, innerHeight)
+document.body.appendChild(renderer.domElement)
+const scene = new THREE.Scene()
+scene.background = new THREE.Color('#111923')
+scene.add(new THREE.HemisphereLight(0xcce4ff, 0x35302a, 2.1))
+const sun = new THREE.DirectionalLight(0xffe5c4, 2.3); sun.position.set(-700, 1500, 800); scene.add(sun)
+// A wall + floor for scale reference (CS units: wall at 200 in front).
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(400, 260), new THREE.MeshStandardMaterial({ color: '#6d7a66', roughness: .9 }))
+wall.position.set(0, 130, -200); scene.add(wall)
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: '#7a6f63', roughness: .9 }))
+floor.rotation.x = -Math.PI / 2; scene.add(floor)
+
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 1, 12000)
+const orbit = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .01, 100)
+const oc = { theta: 0.6, phi: 1.1, r: 0.7, target: new THREE.Vector3(0, 0.08, 0) }
+scene.add(camera) // so camera children render
+scene.add(orbit)
+
+let vmRoot = null, silencer = null
+const mixer = new THREE.AnimationMixer(scene)
+const actions = {}
+let gltfSceneRef = null
+new GLTFLoader().load('/models/usp_silencer.glb', gltf => {
+  gltfSceneRef = gltf.scene
+  vmRoot = new THREE.Group()
+  vmRoot.add(gltf.scene)
+  vmRoot.scale.setScalar(T.scale)
+  vmRoot.position.copy(T.position)
+  vmRoot.rotation.copy(T.rotation)
+  gltf.scene.traverse(o => { if (o.name === 'silencer') silencer = o })
+  for (const clip of gltf.animations) actions[clip.name] = mixer.clipAction(clip)
+  camera.add(vmRoot)
+  document.title = 'loaded'
+}, undefined, e => { document.title = 'load error'; console.error(e) })
+
+// Tuner sliders bound live to the shared transform.
+const state = { x: T.position.x, y: T.position.y, z: T.position.z, s: T.scale, ry: T.rotation.y, rx: T.rotation.x, rz: T.rotation.z }
+const tuners = document.getElementById('tuners')
+for (const [key, label, min, max, step] of [
+  ['x', 'px', -80, 80, 0.5], ['y', 'py', -60, 20, 0.5], ['z', 'pz', -90, -5, 0.5],
+  ['s', 'scale', 8, 80, 0.5], ['ry', 'rotY', -3.2, 3.2, 0.05], ['rx', 'rotX', -0.6, 0.6, 0.02], ['rz', 'rotZ', -0.6, 0.6, 0.02],
+]) {
+  const l = document.createElement('label'); l.textContent = label + ' '
+  const i = document.createElement('input'); i.type = 'range'; i.min = min; i.max = max; i.step = step; i.value = state[key]
+  const v = document.createElement('span'); v.textContent = state[key]
+  i.oninput = () => { state[key] = parseFloat(i.value); v.textContent = i.value; apply(); show() }
+  l.appendChild(i); l.appendChild(v); tuners.appendChild(l)
+}
+function apply() {
+  if (!vmRoot) return
+  vmRoot.position.set(state.x, state.y, state.z)
+  vmRoot.rotation.set(state.rx, state.ry, state.rz)
+  vmRoot.scale.setScalar(state.s)
+}
+function show() { document.getElementById('out').textContent = `x=${state.x} y=${state.y} z=${state.z} scale=${state.s} rot=(${state.rx.toFixed(2)},${state.ry.toFixed(2)},${state.rz.toFixed(2)})` }
+show()
+window.__copyState = () => JSON.stringify(state)
+
+document.querySelectorAll('#bar button[data-act]').forEach(b => b.onclick = () => {
+  const a = actions[b.dataset.act]; if (a) { a.reset(); a.play() }
+})
+document.getElementById('pov').onchange = e => { applyMode() }
+function applyMode() {
+  const pov = document.getElementById('pov').checked
+  if (vmRoot) {
+    vmRoot.parent?.remove(vmRoot)
+    if (pov) { camera.add(vmRoot); apply() }
+    else { scene.add(vmRoot); vmRoot.position.set(0, 0.08, 0); vmRoot.rotation.set(0, 0, 0); vmRoot.scale.setScalar(1) }
+  }
+}
+// toggle silencer visibility with a key
+addEventListener('keydown', e => { if (e.key === 'h' && silencer) silencer.visible = !silencer.visible })
+
+window.__bbox = () => {
+  const THREE = window.__T3
+  const b = new THREE.Box3().setFromObject(vmRoot)
+  return { min: b.min.toArray().map(v => +v.toFixed(3)), max: b.max.toArray().map(v => +v.toFixed(3)) }
+}
+window.__silencer = (v) => {
+  let sil = null
+  gltfSceneRef?.traverse(o => { if (o.name === 'silencer') sil = o })
+  if (!sil) return 'silencer not found'
+  if (v !== undefined) sil.visible = v
+  return 'silencer visible=' + sil.visible
+}
+window.__bone = () => {
+  let slide = null
+  gltfSceneRef?.traverse(o => { if (o.name === 'slide') slide = o })
+  if (!slide) return 'slide not found'
+  const q = slide.quaternion, p = slide.position
+  return JSON.stringify({ q: [+q.x.toFixed(3), +q.y.toFixed(3), +q.z.toFixed(3), +q.w.toFixed(3)], p: [+p.x.toFixed(3), +p.y.toFixed(3), +p.z.toFixed(3)] })
+}
+window.__dbg = () => {
+  const names = Object.keys(actions)
+  const a = actions['shoot']
+  if (!a) return 'no shoot action; have: ' + names.join(',')
+  const clip = a.getClip()
+  return JSON.stringify({ tracks: clip.tracks.slice(0, 8).map(t => t.name), n: clip.tracks.length, dur: +clip.duration.toFixed(2) })
+}
+window.__pose = (name, at) => {
+  const a = actions[name]; if (!a) return 'no action'
+  a.reset(); a.play(); mixer.setTime ? null : null
+  a.paused = false; mixer.update(at); a.paused = true
+  return 'frozen ' + name + ' at ' + at + 's'
+}
+window.__unfreeze = () => { for (const a of Object.values(actions)) a.paused = false; return 'running' }
+let last = performance.now()
+function loop() {
+  const now = performance.now(), dt = (now - last) / 1000; last = now
+  mixer.update(dt)
+  const pov = document.getElementById('pov').checked
+  if (pov) {
+    camera.position.set(0, 0, 0)
+    camera.rotation.set(0, 0, 0)
+  } else {
+    orbit.position.set(oc.target.x + oc.r * Math.sin(oc.phi) * Math.cos(oc.theta), oc.target.y + oc.r * Math.cos(oc.phi), oc.target.z + oc.r * Math.sin(oc.phi) * Math.sin(oc.theta))
+    orbit.lookAt(oc.target)
+  }
+  const act = pov ? camera : orbit
+  renderer.render(scene, act)
+  requestAnimationFrame(loop)
+}
+loop()
+</script>
+</body>
+</html>

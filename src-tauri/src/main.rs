@@ -1,0 +1,505 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use tauri::Manager;
+
+// ------------------------------------------------------------- parse jobs ---
+// Native parsing replaces the in-webview WASM worker: the demo file is read
+// directly from disk inside a background OS thread (the frontend passes a
+// PATH, never the bytes — a 226 MB raw-IPC body freezes the GTK main thread
+// and the window shows "Not Responding"). Measured ~6x faster than the WASM
+// path (~16 s vs ~97 s for a 226 MB demo). Progress is written into a small
+// registry that the frontend polls, so the existing progress UI keeps working.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
+
+struct ParseJob {
+    stage: u32,
+    tick: u32,
+    total: u32,
+    done: bool,
+    // Cancellation: parse_cancel drops the sender, which makes parse_wait's
+    // recv return Disconnected, and sets the flag the parse thread checks.
+    rx: Option<Receiver<Result<(Vec<u8>, Vec<u8>), String>>>,
+    _tx: Option<Sender<Result<(Vec<u8>, Vec<u8>), String>>>,
+    cancel_flag: Option<Arc<AtomicBool>>,
+}
+
+fn parse_jobs() -> &'static Mutex<HashMap<u32, ParseJob>> {
+    static JOBS: OnceLock<Mutex<HashMap<u32, ParseJob>>> = OnceLock::new();
+    JOBS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+static NEXT_JOB: AtomicU32 = AtomicU32::new(0);
+
+/// Native file picker (GTK dialog). Returns the metadata the frontend needs:
+/// absolute path + size + modified time (ms since epoch) for the cache key.
+#[tauri::command]
+fn pick_demo_file() -> Option<serde_json::Value> {
+    let Some(file) = rfd::FileDialog::new()
+        .add_filter("CS2 demo", &["dem"])
+        .set_title("Open CS2 demo")
+        .pick_file()
+    else {
+        return None;
+    };
+    let path = file.to_string_lossy().to_string();
+    let (size, modified_ms) = match std::fs::metadata(&file) {
+        Ok(md) => (
+            md.len(),
+            md.modified()
+                .ok()
+                .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0),
+        ),
+        Err(_) => (0, 0),
+    };
+    Some(serde_json::json!({ "path": path, "size": size, "modifiedMs": modified_ms }))
+}
+
+/// File metadata for a dropped-path load (cache key + diagnostics).
+#[tauri::command]
+fn demo_file_info(path: String) -> Option<serde_json::Value> {
+    let md = std::fs::metadata(&path).ok()?;
+    let size = md.len();
+    let modified_ms = md
+        .modified()
+        .ok()
+        .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    Some(serde_json::json!({ "path": path, "size": size, "modifiedMs": modified_ms }))
+}
+
+/// Starts a native parse job for a demo file on disk. The file is read inside
+/// the worker thread so the GTK main loop never blocks.
+#[tauri::command]
+fn parse_demo_path(path: String) -> Result<u32, String> {
+    if !path.to_ascii_lowercase().ends_with(".dem") {
+        return Err("Not a .dem file".into());
+    }
+    let job = NEXT_JOB.fetch_add(1, Ordering::Relaxed) + 1;
+    log_line(&format!("native parse: job {} start {}", job, path));
+    if let Ok(mi) = std::fs::read_to_string("/proc/meminfo") {
+        if let Some(av) = mi.lines().find(|l| l.starts_with("MemAvailable")) {
+            log_line(&format!("native parse: {} ", av.trim()));
+        }
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let job_flag = cancel_flag.clone();
+    parse_jobs().lock().unwrap().insert(
+        job,
+        ParseJob { stage: 0, tick: 0, total: 0, done: false, rx: Some(rx), _tx: Some(tx), cancel_flag: Some(cancel_flag.clone()) },
+    );
+    let registry = parse_jobs();
+    std::thread::spawn(move || {
+        let bytes = match std::fs::read(&path) {
+            Ok(b) => b,
+            Err(e) => {
+                if let Ok(mut m) = registry.lock() {
+                    if let Some(j) = m.get_mut(&job) {
+                        j.done = true;
+                        if let Some(tx) = j._tx.take() {
+                            let _ = tx.send(Err(format!("Could not read demo file: {e}")));
+                        }
+                    }
+                }
+                return;
+            }
+        };
+        log_line(&format!("native parse: job {} file read ({} bytes)", job, bytes.len()));
+        let started = std::time::Instant::now();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            cs2_demo_parser::parse_all_with(&bytes, 30, move |stage, tick, total| {
+                if job_flag.load(Ordering::Relaxed) {
+                    // Cancellation requested: abort the parse promptly.
+                    panic!("parse cancelled");
+                }
+                if let Ok(mut m) = registry.lock() {
+                    if let Some(j) = m.get_mut(&job) {
+                        j.stage = stage;
+                        j.tick = tick;
+                        j.total = total;
+                    }
+                }
+            }, true)
+        }));
+        let result = match result {
+            Ok(r) => r,
+            Err(_) => Err("parse cancelled".to_string()),
+        };
+        match &result {
+            Ok((replay, voice)) => log_line(&format!("native parse: job {} finished in {:.1}s (replay {} bytes, voice {} bytes)", job, started.elapsed().as_secs_f32(), replay.len(), voice.len())),
+            Err(e) => log_line(&format!("native parse: job {} FAILED: {}", job, e)),
+        }
+        if let Ok(mut m) = registry.lock() {
+            if let Some(j) = m.get_mut(&job) {
+                j.done = true;
+                if let Some(tx) = j._tx.take() {
+                    let _ = tx.send(result);
+                }
+            }
+        }
+    });
+    Ok(job)
+}
+
+
+#[tauri::command]
+fn parse_progress(job: u32) -> (u32, u32, u32, bool) {
+    let m = parse_jobs().lock().unwrap();
+    match m.get(&job) {
+        Some(j) => (j.stage, j.tick, j.total, j.done),
+        None => (3, 0, 0, true),
+    }
+}
+
+#[tauri::command]
+fn parse_cancel(job: u32) -> bool {
+    if let Ok(mut m) = parse_jobs().lock() {
+        if let Some(j) = m.get_mut(&job) {
+            // Drop the sender: parse_wait's recv returns Disconnected.
+            // Also set the flag so the parse thread aborts promptly.
+            j._tx = None;
+            if let Some(f) = &j.cancel_flag {
+                f.store(true, Ordering::Relaxed);
+            }
+            return true;
+        }
+    }
+    false
+}
+
+#[tauri::command]
+async fn parse_wait(job: u32) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        // CRITICAL: never block while holding the registry mutex — it is also
+        // locked by parse_progress, which runs on the GTK main thread. The
+        // previous version called recv_timeout INSIDE the lock, starving the
+        // whole window ("Not Responding" then force-quit). Take the receiver
+        // out under a quick lock, then wait with no lock held.
+        let rx = {
+            let mut m = parse_jobs().lock().unwrap();
+            match m.get_mut(&job) {
+                Some(j) => j.rx.take(),
+                None => return Err("unknown parse job".into()),
+            }
+        };
+        let Some(rx) = rx else { return Err("Demo loading cancelled".into()) };
+        loop {
+            match rx.recv_timeout(std::time::Duration::from_millis(200)) {
+                Ok(result) => {
+                    let (replay, voice) = result?;
+                    log_line(&format!("native parse: job {} done, serving blob ({}+{} bytes)", job, replay.len(), voice.len()));
+                    let mut blob = Vec::with_capacity(4 + replay.len() + voice.len());
+                    blob.extend_from_slice(&(replay.len() as u32).to_le_bytes());
+                    blob.extend_from_slice(&replay);
+                    blob.extend_from_slice(&voice);
+                    if let Ok(mut m) = parse_jobs().lock() {
+                        m.remove(&job);
+                    }
+                    return Ok(tauri::ipc::Response::new(blob));
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(_) => return Err("Demo loading cancelled".into()),
+            }
+        }
+    })
+    .await
+    .map_err(|e| format!("{e}"))?
+}
+// ------------------------------------------------------------- parse jobs ---
+
+// ---------------------------------------------------------------- run log ---
+// Every launch appends a diagnostic section to this file so we can see what
+// the app and its GStreamer audio stack did (and what failed) afterwards.
+
+fn run_log_path() -> Option<std::path::PathBuf> {
+    if std::env::var("APPDIR").is_err() {
+        // Only log the packaged AppImage runs, not plain `cargo` runs.
+        return None;
+    }
+    let base = std::env::var("XDG_STATE_HOME")
+        .map(std::path::PathBuf::from)
+        .ok()
+        .filter(|p| p.is_absolute())
+        .or_else(|| {
+            std::env::var("HOME")
+                .ok()
+                .map(|h| std::path::PathBuf::from(h).join(".local/state"))
+        })?;
+    Some(base.join("cs2-demo-viewer"))
+}
+
+fn log_line(text: &str) {
+    let Some(dir) = run_log_path() else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    let stamped = format!("{} | {}\n", iso_now(), text);
+    let _ = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("run.log"))
+        .and_then(|mut f| std::io::Write::write_all(&mut f, stamped.as_bytes()));
+}
+
+/// Days-since-civil conversion (Howard Hinnant's algorithm) so we can emit a
+/// human-readable UTC timestamp without adding a date crate.
+fn iso_now() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let days = secs / 86_400;
+    let z = days as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    let rem = secs % 86_400;
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC",
+        y, m, d, rem / 3600, (rem % 3600) / 60, rem % 60
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn capture_stderr_into_run_log() {
+    use std::os::unix::io::AsRawFd;
+    let Some(dir) = run_log_path() else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    let file = dir.join("run.log");
+    if let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
+        unsafe {
+            libc::dup2(f.as_raw_fd(), libc::STDERR_FILENO);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- parse cache ---
+// The parsed replay (MessagePack bytes + voice blob) is cached on disk keyed by
+// # the demo file's identity so re-opening the same demo skips parsing entirely.
+// Payloads travel as raw bytes both ways ([u32 key_len][key][blob]) to avoid
+// # serializing megabytes as JSON number arrays.
+
+fn cache_dir() -> Option<std::path::PathBuf> {
+    let base = std::env::var("XDG_STATE_HOME")
+        .map(std::path::PathBuf::from)
+        .ok()
+        .filter(|p| p.is_absolute())
+        .or_else(|| {
+            std::env::var("HOME")
+                .ok()
+                .map(|h| std::path::PathBuf::from(h).join(".local/state"))
+        })?;
+    Some(base.join("cs2-demo-viewer").join("cache"))
+}
+
+/// FNV-1a 64-bit of the cache key, hex — used as the on-disk filename so
+/// arbitrary key characters (file names) never touch the filesystem.
+fn cache_key_id(key: &str) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in key.as_bytes() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// Payload layout from the frontend: [u32 key_len LE][key utf8][blob...].
+fn split_cache_payload(bytes: &[u8]) -> Option<(String, &[u8])> {
+    if bytes.len() < 4 {
+        return None;
+    }
+    let key_len = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+    if key_len > 1024 || bytes.len() < 4 + key_len {
+        return None;
+    }
+    let key = String::from_utf8(bytes[4..4 + key_len].to_vec()).ok()?;
+    Some((key, &bytes[4 + key_len..]))
+}
+
+// ASYNC on purpose: a sync command's 281 MB raw response is delivered on
+// the GTK main thread and never reaches the webview (the app hung at the
+// cache-read step). async commands deliver exactly like parse_wait, which
+// is proven to work at this size. The raw bytes are cloned out of the
+// request first (async commands may not hold references across awaits).
+#[tauri::command]
+async fn cache_read(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let raw: Option<Vec<u8>> = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => Some(bytes.to_vec()),
+        _ => None,
+    };
+    Ok(tauri::async_runtime::spawn_blocking(move || cache_read_impl(raw))
+        .await
+        .map_err(|e| format!("{e}"))?)
+}
+
+fn cache_read_impl(raw: Option<Vec<u8>>) -> tauri::ipc::Response {
+    let parsed = match raw.as_deref() {
+        Some(bytes) => split_cache_payload(bytes).and_then(|(key, _)| {
+            let dir = cache_dir()?;
+            match std::fs::read(dir.join(format!("{}.bin", cache_key_id(&key)))) {
+                Ok(b) => Some((key, b)),
+                Err(e) => {
+                    log_line(&format!("cache: READ ERROR {}: {}", cache_key_id(&key), e));
+                    None
+                }
+            }
+        }),
+        None => {
+            // The frontend sends an ArrayBuffer, which maps to a raw body — if
+            // that ever changes (silent cache misses), say so in the log.
+            log_line("cache: READ SKIPPED (invoke body was not raw bytes)");
+            None
+        }
+    };
+    match parsed {
+        Some((key, blob)) => {
+            log_line(&format!("cache: HIT {} ({} bytes)", key, blob.len()));
+            tauri::ipc::Response::new(blob)
+        }
+        None => {
+            if let Some(bytes) = raw {
+                if let Some((key, _)) = split_cache_payload(&bytes) {
+                    log_line(&format!("cache: MISS {}", key));
+                }
+            }
+            tauri::ipc::Response::new(Vec::new())
+        }
+    }
+}
+
+#[tauri::command]
+async fn cache_write(request: tauri::ipc::Request<'_>) -> Result<bool, String> {
+    let raw: Option<Vec<u8>> = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => Some(bytes.to_vec()),
+        _ => None,
+    };
+    tauri::async_runtime::spawn_blocking(move || cache_write_impl(raw))
+        .await
+        .map_err(|e| format!("{e}"))
+}
+
+/// Keep the cache bounded (~280 MB per demo adds up fast): if the
+/// directory exceeds 4 GB, evict the oldest files until under 3 GB.
+fn evict_cache_dir(dir: &std::path::Path) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        let mut files: Vec<(std::time::SystemTime, u64, std::path::PathBuf)> = entries
+            .flatten()
+            .filter_map(|e| {
+                let md = e.metadata().ok()?;
+                if !md.is_file() { return None }
+                Some((md.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH), md.len(), e.path()))
+            })
+            .collect();
+        let mut total: u64 = files.iter().map(|f| f.1).sum();
+        if total > 4_000_000_000 {
+            files.sort();
+            for (_, size, path) in files {
+                if total <= 3_000_000_000 { break }
+                if std::fs::remove_file(&path).is_ok() { total -= size; }
+            }
+        }
+    }
+}
+
+fn cache_write_impl(raw: Option<Vec<u8>>) -> bool {
+    let parsed = raw.as_deref().and_then(split_cache_payload);
+    let Some((key, blob)) = parsed else { return false };
+    if blob.is_empty() {
+        return false;
+    }
+    let Some(dir) = cache_dir() else { return false };
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join(format!("{}.bin", cache_key_id(&key)));
+    match std::fs::write(&path, blob) {
+        Ok(_) => {
+            log_line(&format!("cache: STORED {} ({} bytes)", key, blob.len()));
+            evict_cache_dir(&dir);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+// ---------------------------------------------------------------- parse cache ---
+
+#[tauri::command]
+fn audio_log(line: String) {
+    log_line(&format!("audio: {}", line));
+}
+// ---------------------------------------------------------------- run log ---
+
+#[cfg(target_os = "linux")]
+#[link(name = "gdk-3")]
+unsafe extern "C" {
+    fn gdk_wayland_window_set_application_id(
+        window: *mut gtk::gdk::ffi::GdkWindow,
+        application_id: *const std::ffi::c_char,
+    );
+}
+
+#[cfg(target_os = "linux")]
+fn set_wayland_application_id(window: &gtk::ApplicationWindow, app_id: &str) {
+    use gtk::prelude::*;
+    use gtk::glib::translate::ToGlibPtr;
+    use std::ffi::CString;
+
+    let Ok(app_id) = CString::new(app_id) else { return };
+    let apply = move |window: &gtk::ApplicationWindow| {
+        let Some(gdk_window) = window.window() else { return };
+        if !gdk_window.display().backend().is_wayland() {
+            return;
+        }
+
+        unsafe { gdk_wayland_window_set_application_id(gdk_window.to_glib_none().0, app_id.as_ptr()) }
+    };
+
+    if window.is_mapped() {
+        apply(window);
+    } else {
+        window.connect_map(move |window| apply(window));
+    }
+}
+
+fn main() {
+    log_line("--- APP START ---");
+    if let Ok(v) = std::env::var("GST_PLUGIN_PATH_1_0") {
+        log_line(&format!("GST_PLUGIN_PATH_1_0={} ", v));
+    }
+    if let Ok(v) = std::env::var("LD_LIBRARY_PATH") {
+        log_line(&format!("LD_LIBRARY_PATH={} ", v));
+    }
+    // WebKitGTK and GStreamer print their errors ("Failed to load plugin",
+    // audio pipeline failures, ...) on stderr. Capture all of it into the
+    // run log so a silent launch still leaves a trail.
+    #[cfg(target_os = "linux")]
+    capture_stderr_into_run_log();
+
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![audio_log, cache_read, cache_write, pick_demo_file, demo_file_info, parse_demo_path, parse_progress, parse_cancel, parse_wait])
+        .setup(|app| {
+            let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
+            if let Some(window) = app.get_webview_window("main") {
+                window.set_icon(icon)?;
+                #[cfg(target_os = "linux")]
+                // Gear Lever derives the integrated desktop filename from the
+                // visible name (`CS2 Demo Viewer` -> `cs2_demo_viewer.desktop`).
+                // Use that basename as Wayland's app_id so KWin can match the
+                // app icon in Alt+Tab as well as the taskbar.
+                set_wayland_application_id(&window.gtk_window()?, "cs2_demo_viewer");
+            }
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("failed to launch CS2 Demo Viewer");
+}

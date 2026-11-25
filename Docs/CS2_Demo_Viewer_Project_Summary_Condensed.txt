@@ -1,0 +1,404 @@
+CS2 DEMO VIEWER — CONDENSED PROJECT SUMMARY
+Condensed: 23 November 2026 (covers work from 18–23 November 2026)
+Full detail: CS2_Demo_Viewer_Project_Summary.txt
+
+PROJECT GOAL
+============
+Build a desktop app for reviewing Counter-Strike 2 demo (.dem) files. The viewer
+lets the user watch a replay from a player's perspective, inspect player
+positions and match info, and review grenade throws on a 3D map and radar.
+Demos are parsed locally (nothing is uploaded). Near-term target: an installable
+Linux AppImage for the user's Arch Linux / KDE Plasma 6 machine. A Windows
+installer for a friend was discussed but is not the current focus.
+
+WHERE THE PROJECT IS NOW (23 NOVEMBER 2026)
+===========================================
+- Location: /home/r3try/Data/BACKUP/cs2-dv/
+- Current deliverable: CS2-Demo-Viewer-x86_64.AppImage in that folder
+  (212.65 MiB, Type 2 AppImage, runtime verified).
+- Rebuild command: open a terminal and run
+    cd ~/Data/BACKUP/cs2-dv
+    ./build-appimage.sh
+  The finished AppImage is always placed in the cs2-dv folder. The script
+  handles everything: dependency install, WASM parser + frontend + Rust/Tauri
+  compile, the manual linuxdeploy bundling workaround, audio-plugin staging,
+  and Type 2 finalization.
+- The app is feature-rich and builds cleanly. AUDIO IS FULLY WORKING
+  (verified 23 November 2026 by the user) with an in-app MASTER VOLUME
+  slider next to SOUND ON/OFF (persists across launches, applies live).
+  The mix approximates the game: close shots loud (0.95 base, distance
+  falloff), random ±5% pitch per shot, and CORRECTED stereo pan (23 Nov: the
+  old formula added yaw instead of subtracting, mirroring left/right and
+  distorting off-axis directions; pan now matches the 3D camera's right
+  vector exactly). PLUS (later 23 Nov): footstep, weapon-switch/draw,
+  reload and pickup sounds now play, scheduled from the demo's recorded
+  player_footstep / item_equip / weapon_reload / item_pickup events; the 17
+  concrete footstep clips are GENERIC (both teams, all maps, per user
+  decision); own footsteps/equips are silent; pickups dedupe against equips.
+  MP3 handling clips decode (libgstmpg123.so staged). Verified chain:
+  bundled GStreamer plugins + AppRun hook -> WebKitGTK web audio decode ->
+  autoaudiosink -> PipeWire -> OS mixer. Not yet modeled: occlusion, HRTF,
+  per-category buses.
+- IMPORTANT delivery note: Gear Lever runs its own imported cached copy. To run
+  a new build, either launch the project-root file directly or re-import it in
+  Gear Lever (Remove, then drag in the new AppImage). Launching the old Gear
+  Lever entry runs the OLD build.
+
+TECH STACK / ARCHITECTURE
+=========================
+- Frontend: React + TypeScript + Three.js (3D map/players), built with Vite.
+- Desktop wrapper: Tauri v2 (Linux AppImage). UI runs inside the system
+  WebKitGTK webview on Linux; Tauri does not render the 3D scene itself.
+- Demo parsing: a CS2-compatible Rust parser compiled to WebAssembly
+  (wasm-bindgen 0.2.125), run in a Web Worker. Parser source is in
+  modules/demo-parser; it is based on the source2-demo library (0.5.11).
+- Map assets: per-map meshes and radar images under assets/maps, loaded on
+  demand (~1–2 MB compressed each).
+- Audio: timeline-synced game SFX from exported CS2 sound clips in
+  assets/sounds; playback via Web Audio through WebKitGTK/GStreamer.
+
+WHAT THE APP DOES TODAY
+=======================
+Replay viewing
+- Loads a local .dem via file picker or drag-and-drop; parses in a Web Worker
+  with a progress bar; CANCEL LOAD while parsing, STOP REPLAY after load.
+- Starts in first-person POV of the first living player.
+- Cameras: POV (V), third-person follow, tactical top-down, free camera (C)
+  with WASD (orientation-relative), Shift speed, mouse-drag orbit, wheel zoom.
+- F toggles fullscreen. Space toggles play/pause globally (except text inputs).
+  Left/Right seek 5 s; Shift+Left/Right change rounds; Comma/Period step
+  sampled frames; -/= change playback speed (0.25x–8x). 1–9 follow player
+  slots. Clicking a roster player switches POV; on death, POV follows the
+  killer. SKIP FREEZE jumps to first live-play tick.
+- Player motion is RAW/stepped (no interpolation) at ~30 Hz requested sampling
+  (~32 Hz effective on 64-tick demos); exact demo-tick timestamps are
+  preserved. Health/alive state are sample-stepped.
+
+HUD and analysis
+- Broadcast-style HUD: top scoreboard with round clock/phase (FREEZETIME, LIVE,
+  BOMB, ROUND END), team scores; ESL-style roster cards (health fill mirrored,
+  blue CT / gold T, weapon icon centered, K/D + money, utility chips, armor /
+  defuse kit / carried C4 icons); bottom spectator card with name, health,
+  weapon icon and clip/reserve ammo.
+- Killfeed with full reference icon order (revenge/domination/attacker-blind
+  markers, killer, flash-assist, assister, weapon, no-scope/smoke/penetration/
+  headshot markers, victim), side-colored names, disconnect entries, 7 s
+  lifetime with fade; world/self deaths show once with the suicide icon.
+- Radar (upper-left) with grenade trajectories, landing markers, 30 Hz player
+  markers, map icon + name label. Grenade utility panel with throw list,
+  filters, jump-to-throw POV, and COPY SETPOS (copies setpos/setang commands;
+  AIMPOS button was removed as not useful).
+- Recorded crosshair overlay: decodes the player's CS2 share code and draws the
+  actual recorded crosshair shape/color in POV (older CSGO- codes unsupported).
+- Late-join players and disconnects are handled (models/labels, roster
+  disconnect cards, correct CT/T placement at halftime, side colors switch at
+  halftime).
+- Fullscreen-only auto-hiding chrome: top toolbar / bottom controls hide after
+  0.5 s idle, edge-zone reveal, stable scene (no resize flash).
+- FPS monitor in the toolbar: live/avg FPS per state (playing/paused), plus
+  extensive diagnostics (WebGL renderer, draw calls, triangles, viewport,
+  motion-tick rate, repeated poses, skipped ticks, playback clock rate,
+  source-stream cadence) copied to a diagnostic log.
+- COPY ERROR LOG beside error banners (captures error details, demo metadata,
+  parser stage, runtime info; not demo contents).
+
+Audio (most recent feature)
+- SOUND ON/OFF toolbar control (on by default). Weapon shots, grenade throws
+  and detonations are scheduled from parser-recorded events (weapon label,
+  shooter position, timestamps) against the exported CS2 sound library
+  (~1,800 clips, ~102 MB, pruned of cosmetic inspect clips). Stereo pan and
+  distance attenuation from the followed player. Cues follow playback speed,
+  are skipped on seek, and stop on pause/round change/stop.
+- Footstep clips (17 CT concrete variants) are bundled but NOT yet played —
+  the parser does not capture footstep events yet. No footsteps/T surfaces,
+  reload handling, bounce ambience, or recorded player voice yet.
+- Verified working 23 November 2026: the user hears demo audio and the app
+  appears as a stream in KDE Volume Control Applications.
+- No in-app mixer/master volume exists. Each clip gets its own gain node
+  (base 0.28, distance-attenuated) plus stereo pan straight to the output;
+  the only in-app control is the SOUND ON/OFF mute. Volume is adjustable only
+  in the OS mixer, or by changing the base volume constant in demoAudio.ts.
+  A master-volume slider and/or per-category mixing is a possible follow-up.
+  UPDATE, later on 23 November 2026: DONE — master volume slider added next
+  to SOUND ON/OFF (persists via localStorage, live-applies through a master
+  GainNode) and the mix moved closer to the game (0.95 base with distance
+  falloff so the followed player's own gun is loud, ±5% random pitch per
+  take). Still an approximation: no occlusion, no HRTF, no category buses.
+
+BUILD & PACKAGING HISTORY (WHAT'S SOLVED)
+=========================================
+- AppImage pipeline: Tauri build -> scripts/finalize-appimage.py stamps the
+  Type 2 marker (bytes 8-10 = AI\x02) so Gear Lever recognizes it, verifies the
+  runtime, and copies to the project root.
+- Offline runtime: AppImage runtime is provided locally (earlier builds used
+  LDAI_RUNTIME_FILE because GitHub downloads failed).
+- linuxdeploy workaround (23 Nov): Tauri's own bundling fails silently on this
+  machine because linuxdeploy rejects relative -e/-d/-i paths; the build script
+  runs linuxdeploy manually with absolute paths against Tauri's prepared
+  AppDir. This is baked into build-appimage.sh.
+- Audio plugins: the AppImage must bundle GStreamer audio sinks
+  (libgstpipewire.so, libgstpulseaudio.so, libgstalsa.so) plus wavparse and
+  helper plugins, with an AppRun hook setting GST_PLUGIN_PATH_1_0. This was
+  lost once when a rebuild recreated the AppDir; staging is now a permanent
+  build-appimage.sh step (source: ~/.cache/codex-build-tools/patchelf/
+  gstreamer-plugins). WebKitGTK routes Web Audio through GStreamer
+  autoaudiosink; without these plugins there is no stream in KDE volume
+  control.
+- node_modules corruption (23 Nov): the Linux Tauri CLI native binding was
+  empty; fixed by clean reinstall. Toolchain verified: rustc 1.100.0,
+  wasm32-unknown-unknown target, wasm-bindgen-cli 0.2.125, pnpm 12.21.0.
+- Known non-fatal build warnings: Vite large-chunk advisory (~830 kB minified
+  JS) and some Rust deprecation warnings for source2-demo property access.
+
+DESKTOP INTEGRATION (KDE PLASMA / GEAR LEVER)
+=============================================
+- Resolved after several iterations: Tauri identifier is com.cs2dv; the Linux
+  binary and desktop entry use the name cs2_demo_viewer so Gear Lever's
+  fresh-import launcher basename matches the Wayland app id
+  (xdg_toplevel.set_app_id verified via protocol trace). Visible app name
+  remains "CS2 Demo Viewer".
+- Window icon decodes the packaged icon.png correctly (earlier SGI-encoded
+  icon.rgba buffer was malformed and showed fallback icons).
+- User's verified Gear Lever workflow: Remove entry, then drag in the new
+  AppImage (fresh import). Fresh import works and shows the correct icon;
+  task-switcher icon confirmation improved but was last still pending user
+  verification.
+
+PERFORMANCE WORK (WHAT WE LEARNED)
+==================================
+- FPS logging established that Battery Saver power profile causes ~7x slower
+  playback FPS (6.13 vs 42.91 FPS matched runs, plugged in, same scene);
+  YouTube in the background adds ~28% more load. Balanced profile is fine.
+  Use Balanced when reviewing demos.
+- Choppy motion was diagnosed, not guessed: FPS logs showed ~46 FPS rendering
+  but only ~10 distinct pose ticks/s. Root causes found and fixed:
+  (1) stale prebuilt parser WASM not rebuilt from Rust source -> added
+  scripts/build-parser-wasm.mjs so pnpm build always regenerates it;
+  (2) motion timestamps rounded to 0.1 s -> now exact tick fractions.
+  Result: 64 Hz unique timestamps, ~32 pose ticks/s presented, repeated poses
+  down from 78% to ~24%.
+- Sampling evolution: 16 -> 20 -> 30 Hz full-state; brief 64 Hz every-tick
+  capture was too slow to parse, rolled back to 30 Hz full snapshots plus a
+  compact per-tick raw motion stream (position/pitch/yaw/alive) merged at
+  playback. User explicitly wants raw stepped motion, no interpolation
+  (Smooth Motion toggle was added then removed on request).
+- React/HUD publication reduced to ~12 Hz (radar markers 30 Hz via a separate
+  light updater); grenade trajectory lookup switched to binary search.
+- 3D view stutters could still relate to WebKitGTK/WebGL (renderer string
+  shows "Apple GPU" from the user's hardware/driver), single large Mirage mesh
+  (~250k triangles), or driver config. Next performance ideas (not started):
+  spatial mesh chunking/culling, stage-by-stage parse timing, and measuring
+  whether WebKitGTK is the bottleneck before any rewrite (a Rust rewrite would
+  NOT automatically be faster).
+
+PARSER ACCURACY WORK
+====================
+- Ammo tracking was rebuilt from per-round timelines: freeze-time clips seed to
+  magazine capacity, weapon_fire events decrement the exact weapon (event name
+  authoritative, item-definition disambiguation for M4A4/M4A1-S and
+  USP-S/P2000), reloads refill, and clip state follows the physical weapon
+  entity across owners (verified drop/pickup chains in NaviVsFalcons/mir.dem
+  round 19). Negative values are rejected/clamped everywhere.
+- Purchases seed new weapons' clips from a capacity table (Deagle/Desert Eagle
+  label mismatch fixed).
+- Chat: implemented, then removed. The Valve 9 Sep 2026 update encrypts demo
+  chat (team chat unreadable, all-chat only via in-game Watch UI), so third-
+  party parsers cannot show it reliably; the user requested removal. The side
+  panel now opens directly to Utility Throws.
+- source2-demo updated 0.5.4 -> 0.5.11 to fix a panic on an empty field path
+  that crashed parsing of mir.dem.
+- Voice: parser can extract Opus voice packets, but the worker discards the
+  blob and playback is not implemented; the tested demos had none.
+- Parsed outputs for the two Mirage demos are kept in cs2-dv/ParsedOutput/.
+
+CS:GO SUPPORT: dual CS:GO/CS2 support is feasible but needs a Source 1 parser
+backend mapped to the shared replay schema (demoscope was noted as a possible
+base). Not started.
+
+GAME SOUND ASSETS
+=================
+- Sound assets live in the CS2 VPK (pak01_dir.vpk + numbered chunks;
+  soundevents/ + sounds/*.vsnd_c). The user exported a sound set to
+  /home/r3try/Data/BACKUP/cs2_files/cs2_files_export/sounds; a pruned copy
+  (~102 MB, 1,816 files) is in cs2-dv/assets/sounds. Source 2 Viewer
+  (https://s2v.app/...) is the reference tool for exporting more.
+
+KNOWN OPEN ITEMS / NEXT STEPS
+=============================
+1. DONE — audio verified working (23 November 2026). The chain of fixes that
+   got there, in order: bundled GStreamer audio sinks (pipewire/pulse/alsa),
+   autoaudiosink via libgstautodetect.so, and the clip decoder's
+   libgstinterleave.so (deinterleave) — each found via the run.log
+   diagnostics.
+2. Optional audio follow-up: occlusion muffling (low-pass when the shooter is
+   out of line-of-sight), per-category mixing, and real game soundevent
+   volume/attenuation values (not in the export). Master volume slider,
+   pitch variation, and the footstep/switch/reload/pickup groups are DONE.
+3. Audio events: DONE (later 23 Nov). Remaining gaps: jump/land sounds; the
+   footstep clip set stays the generic 17 concrete takes per user decision.
+4. Audio pan correction (23 Nov): shooter direction was mirrored (heard right
+   when the shooter was left). Fixed in demoAudio.ts — pan is now
+   sin(yaw - bearing), matching the 3D camera convention. Needs the user's
+   audible confirmation on the new build.
+5. Audio reliability + game-style range (23 Nov): WebKitGTK decodeAudioData
+   fails under concurrency and the old failure cache poisoned clips (footsteps
+   "mostly silent"). Decodes are now serialized and failures evicted so the
+   next cue retries; MP3 handling clips fully decodable (mpg123 +
+   audioparsers staged). Game-like audibility: per-kind falloff + maximum
+   audible range (footstep ref 900 / max ~1400u, handling ~850u; the
+   followed player's own footsteps play quieter (0.55, centered) — in CS2
+   you DO hear your own steps, and that was the real "footsteps don't work"
+   cause). Remote sounds without position are skipped; the spectated
+   player's draw/reload/pickup are full-volume first-person cues. Glock mix
+   pulled back 10% (source clips are hard-clipped); every clip gets a 60 ms
+   end fade. USP-S sounds pruned to what the game uses (user removed unused
+   exports): draw = slideback_01.mp3 + sliderelease_01.mp3 (+0.2s), reload =
+   clipout_01.mp3 + clipin_02.mp3 (+1.2s). Needs user confirmation.
+6. Distant shot/echo layers (23 Nov): the export contains separate "distant"
+   recordings for most guns (the far-away echo layer the game mixes in).
+   The mixer now crossfades close <-> distant over a 1000-1800 unit band
+   (smoothstep; below ~1000u full close shot, above ~1800u only the distant
+   echo; both layers phase-coherent — same pitch and pan). Each distant file
+   carries a measured gain compensation (1.05-4.5x; the distant exports are
+   3-13 dB quieter). 30 weapons wired incl. variants; HE/molotov/smoke
+   detonates use their distant recordings too. USP-S, MP5-SD, flash and
+   decoy have no distant export. Far gunfire should now sound like muffled
+   distant cracks. Needs user confirmation.
+6b. Silencer-aware shots + staged reload/draw (23 Nov): parser records the
+   raw weapon_fire item name per shot (weapon_usp_silencer vs weapon_usp),
+   so USP-S/M4A1-S pick their silenced or unsilenced take automatically
+   (in CS2 the silencer stays on, so silenced sets play). Reloads are now
+   stage sequences: AK-47 = clipout_01 -> addammo_02 -> boltpull_04 (the old
+   "sometimes no clipin" was variant rotation alternating boltpull/clipout —
+   the AK export has NO clipin file); draws can be sequences too (AK-47 =
+   draw + boltpull at +0.4s; USP-S slide rack). Footsteps boosted again
+   (base 1.5, ref 1100/max 1500, own steps 0.8) with per-play run-log
+   diagnostics ('step play #N' / 'step SKIP: reason') for the next
+   diagnosis round; decode queue got a 5s timeout. A dedicated "SOUNDS —
+   HOW TO WIRE, CHANGE OR REMOVE ANYTHING" how-to block was added to
+   PROJECT_FILE_GUIDE.txt. Needs user confirmation.
+6c. "Everything the demo contains" batch 1 (23 Nov): the parser now ALSO
+   collects: bullet damage events with direction (amount paired from the
+   same-tick player_hurt; shown as floating "-HP" markers on victims),
+   zoom toggles, bomb plant start/abort, round-phase notices, jump/land
+   (detected from the on-ground flag; placeholder sounds = footstep takes,
+   landing 1.9x / takeoff 1.1x, own quieter), per-player animation state
+   (sequence/cycle, ~0.5s samples, top-level animSamples), AND the server's
+   own SOS sound-event stream verbatim (top-level sosSounds, 23.5k events
+   with hash+entity+seed — the game-accurate audio path; sos-scan tool
+   correlates hashes to names: weapon_zoom and footstep hashes already
+   identified). Deliberately skipped: player_spawn/team (derivable),
+   other_death (chickens = fun extras), protocol noise. Remaining: SOS
+   mapping + playback, display hooks for zoom/plant/notice, ragdoll
+   sampling, character models for animation playback. Needs user
+   confirmation (jump/land placeholder sounds, damage markers).
+6d. CHECKLIST.txt (23 Nov): complete data-vs-implementation inventory from
+   new scans (class-scan, event-fields on anu.dem). Top open items: SOS
+   mapping+playback (BLOCKED on missing soundevent definition files — the
+   export has only raw waves; stream stays collected; global reverb bus
+   shipped instead as the permanent echo fix), voice playback (parser
+   extracts comms, app ignores them), character models, display hooks for
+   collected-but-hidden data. Footstep audibility threshold fixed (base
+   2.4 > land 2.0 > jump 1.0; own steps 1.8 as of item 6e).
+6e. 12-problem fix pass (23 Nov): (1) pan sweep root-caused — own gun
+   sounded from sin(yaw) at distance 0; pan now scales with proximity
+   (×min(1, distance/150)); (2) footsteps: own 1.2->1.8, max range
+   1600->2200u, play logging extended to jump/land + definitive 'voice
+   ENDED' per step voice; (3-7,10) explicit RELOAD/DRAW_SEQUENCES with
+   demo-measured refill anchors (Deagle 0.88s/Glock 0.97s/M4 1.45s;
+   Deagle = clipout->clipin->slideback->slideforward, Glock clipin
+   aligned to the counter, M4A1-S 4-stage with silenced bolts); (8-9)
+   USP-S draw = draw foley + slideback + sliderelease, and decode
+   auto-retry (2s, 3 attempts, 404 excluded) for the flaky WebKitGTK
+   decoder; (11) ALL 22 weapons now have generated draw + reload foley
+   chains (build-verified, no missing files); (5) M4A1-S distant layer
+   = m4a1_silencer_01.wav @1.2 (was unsilenced us_distant); (12) round
+   counter is now a button opening an upward round-picker grid.
+7. Windowed HUD scaling (23 Nov, three attempts): the HUD must look like a
+   uniformly scaled-down copy of the fullscreen layout, icons included.
+   CSS zoom and per-element scale both failed (WebKit zoom quirks; compact
+   @container rules changed proportions without shrinking icons). CURRENT
+   approach: all HUD overlays render inside a `.hud-space` "virtual
+   fullscreen" layer sized to frame/zoom — container queries evaluate at
+   fullscreen dimensions so the compact rules never trigger — and the whole
+   layer is transform-scaled by --hud-zoom = frameWidth/1366 (clamped 0.5-1;
+   fullscreen = exactly the layout the user likes). Geometrically guaranteed
+   to fit. Needs user visual confirmation at several window sizes.
+8. Map-geometry baseline: after earlier regressions (approximate dedup and
+   simplifier caused holes/red faces), the loader is back on source triangles
+   with exact-coordinate dedup only. A safe, localized fix for source
+   z-fighting/overlaps is still outstanding; visual checks of Mirage ramps,
+   A-site crates and doorways should accompany the next geometry change.
+9. Parse-time reduction (24 Nov): three big items shipped. (a) MessagePack
+   instead of JSON on the app path (validated in Node: 25.5M nodes, no
+   decoder diffs; 281 MB vs 320 MB, decode ~15 s). (b) A disk parse cache
+   (~/.local/state/cs2-demo-viewer/cache/, keyed by file name/size/mtime +
+   SCHEMA_TAG; re-open skips the parse entirely; evicts oldest past 4 GB;
+   logs cache: MISS/HIT/STORED in run.log). (c) NATIVE parsing instead of
+   WASM: the demo bytes go over Tauri raw IPC to a background thread
+   (parse_start/parse_progress/parse_wait/parse_cancel) — measured 15.7 s
+   vs ~97 s WASM for mir.dem (~6x). The WASM worker stays as the plain-
+   browser dev fallback. Current mir.dem timings: first open ~16 s parse +
+   ~15 s decode; re-open ~15 s decode only. Remaining open: the ~15 s
+   MessagePack decode (columnar/typed-array schema is the documented next
+   lever) and collector micro-optimizations.
+
+10. Full-round camera navigation, CS2 character/weapon models, and photoreal
+   map reproduction remain unimplemented (procedural stand-ins are used).
+11. Optional size trim: current AppImage is ~203->212 MiB vs ~119 MiB earlier;
+   diff the AppDir usr/lib against an older package to drop unneeded libraries.
+12. 6 GB peak-memory profiling with large demos was noted as untested.
+13. Real CS2 map model experiment (24 Nov): CONVERTED, THEN ROLLED BACK
+    per user decision — the 668k-triangle real Mirage model rendered
+    correctly (fine alignment + game-palette color transfer) but looked
+    the same as the shipped 247k mesh in practice, so the old mesh is
+    restored and the GLB/blend files removed. What remains: glb-to-mesh.py
+    (project root) with the fine-alignment and color-transfer machinery,
+    ready for any future map model conversion.
+13b. Native parse path + no-freeze file access (24 Nov): first open runs
+    the Rust parser on a background OS thread via Tauri commands. The
+    frontend passes a PATH (never bytes): the Choose button opens a
+    native dialog (rfd), drops use Tauri's native drag events. Cache +
+    MessagePack decode unchanged; WASM worker stays as the browser
+    fallback. The freeze was NOT the IPC — it was a deadlock: parse_wait
+    held the job-registry mutex inside recv_timeout(200 ms), which
+    starved parse_progress (a sync command on the GTK main thread).
+    parse_wait now takes the receiver out under a quick lock and waits
+    with no lock held (mir.dem: parse 44 s, 1.46 GiB peak; JS graph
+    ~0.6 GiB).
+13c. USP-S first-person viewmodel (24 Nov, pilot for weapon models): the
+    followed player's USP-S renders in the POV camera, animated from demo
+    data — shoot/shoot_unsilenced/reload clips from the model's shipped
+    animations, silencer bone visibility follows the shot's raw item name.
+    New tool scripts/weapon-to-glb.py packs Source 2 Viewer weapon exports
+    into GLBs (textures downscaled; HD-only variant; 7.8 MB per weapon);
+    assets/models/usp_silencer.glb shipped. Placement constants shared with
+    the /vmtest.html dev tuning page. No hands model (export has none);
+    no draw anim (export has none); gun may clip walls up close.
+
+KEY PATHS
+=========
+A full walkthrough of every file/folder in the project, a WHERE-DO-I-CHANGE-X
+index and practical how-to recipes (dedicated SOUNDS, HUD and APP UI blocks)
+are in PROJECT_FILE_GUIDE.txt (same folder).
+- Project root:          /home/r3try/Data/BACKUP/cs2-dv/
+- Deliverable AppImage:  /home/r3try/Data/BACKUP/cs2-dv/CS2-Demo-Viewer-x86_64.AppImage
+- One-command build:     /home/r3try/Data/BACKUP/cs2-dv/build-appimage.sh
+- Full history log:      /home/r3try/Data/BACKUP/cs2-dv/CS2_Demo_Viewer_Project_Summary.txt
+- App source:            modules/app/   Parser source: modules/demo-parser/
+- Desktop wrapper:       src-tauri/     Map assets: assets/maps/
+- Sound assets:          assets/sounds/  Icons: assets/icons/cs2/, assets/map_icons/
+- Sound-event scanner:   modules/demo-parser/src/bin/event-scan.rs — dumps every
+  game-event name a demo carries (footsteps, equips, reloads, pickups, ...).
+  Run: cargo build --release --bin event-scan && ./target/release/event-scan <demo>
+- Test demos:            /home/r3try/Data/BACKUP/NaviVsFalcons/ (mir.dem,
+                         natus-vincere-vs-falcons-m3-mirage.dem)
+- GStreamer plugin staging source (do not delete):
+                         ~/.cache/codex-build-tools/patchelf/gstreamer-plugins
+- Parsed replay JSONs:   /home/r3try/Data/BACKUP/cs2-dv/ParsedOutput/
+
+23 NOVEMBER 2026 — DEMO EVENT SCAN: WHAT SOUNDS THE DEMO CAN TRIGGER
+====================================================================
+- Built an event scanner (`event-scan` binary + `scan_event_names()` in the parser) that dumps every game-event name a demo carries. Result for mir.dem: the demo explicitly records per-player events for everything the audio engine needs: item_equip 5117 (weapon switch/draw), weapon_fire 3771 (used today), item_pickup 1309 (today only for purchase tracking), player_footstep 915 (unused), weapon_reload 100 (unused), bomb_pickup 60 / bomb_dropped 49, plus weapon_zoom, bullet_damage (impacts), inferno burn, round start/final beeps. No generic gun-drop event exists (bomb_dropped covers the bomb; gun drops inferable from the next owner's item_pickup).
+- Sound inventory on disk (~606 WAVs): shots for every mapped gun; reload/handling clips for most guns (clipin/clipout/bolt/addammo, varies); switch/draw clips (per-gun draw + shared auto_semiauto_switch_01-03 + slideback); grenade throw/detonate/pin sets; knife hits; C4 clips; bullet whiz/ricochet fx; dry-fire clicks; and 17 CT concrete footstep clips ONLY (no T, no other surfaces, no jump/land).
+- Decision (user): the 17 concrete footstep clips are generic — use them for BOTH teams on ALL maps/materials; per-material footstep sets are not feasible. Remaining audio work queued: pass footstep/equip/reload/pickup events through the parser to the audio engine and map them to clips.
