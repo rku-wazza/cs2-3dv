@@ -15,9 +15,13 @@ import type { Round, ShotEvent } from './schema'
 // by eye against the recorded-aim framing (gun low-right, barrel forward).
 // Exported so the dev test page (/vmtest.html) tunes the same numbers that
 // ship in the app.
+// The packed FP viewmodels carry the WHOLE rig (arms + weapon) authored
+// relative to the player's eye: rig origin = eye, rig forward = +z (which
+// the Y=PI rotation maps onto the camera's -z). Units are meters, so the
+// scale is the plain m->CS-units factor (~31.6).
 export const VIEWMODEL_TRANSFORM = {
-  scale: 44,
-  position: new THREE.Vector3(9, -10, -18),
+  scale: 31.6,
+  position: new THREE.Vector3(0, 0, 0),
   rotation: new THREE.Euler(0, Math.PI, 0),
 }
 const { SCALE, POSITION, ROTATION } = { SCALE: VIEWMODEL_TRANSFORM.scale, POSITION: VIEWMODEL_TRANSFORM.position, ROTATION: VIEWMODEL_TRANSFORM.rotation }
@@ -106,13 +110,6 @@ export class WeaponViewmodel {
   private queue: VmEvent[] = []
   private queueIdx = 0
   private lastT = -1
-  // Procedural reload tilt: the shipped clip moves the parts but barely
-  // rolls the whole gun, while the in-game viewmodel rolls ~45° around the
-  // barrel while the mag is out (see the user's reference recording). The
-  // roll is driven by the reload timing and smoothed so interruptions blend.
-  private reloadStart: number | null = null
-  private reloadDuration = 2.57
-  private tilt = 0
 
   private constructor(private config: WeaponViewmodelConfig, gltfScene: THREE.Object3D, animations: THREE.AnimationClip[]) {
     this.group.add(gltfScene)
@@ -133,6 +130,9 @@ export class WeaponViewmodel {
       this.actions[clip.name] = action
     }
     gltfScene.traverse(o => { if (o.name === (config.silencerBone ?? 'silencer')) this.silencer = o })
+    // Full FP rigs ship an idle clip (hands breathe); play it so the
+    // viewmodel isn't a frozen pose between shots.
+    this.actions['idle']?.reset().play()
   }
 
   static async load(config: WeaponViewmodelConfig): Promise<WeaponViewmodel | null> {
@@ -142,18 +142,6 @@ export class WeaponViewmodel {
       // meshopt decoder registered on every load.
       loader.setMeshoptDecoder(MeshoptDecoder)
       const gltf = await loader.loadAsync(`/models/${config.file}`)
-      // The shipped shoot AND reload clips move the whole weapon rig
-      // (weapon / weapon_offset bones) — authored for the game's own rig
-      // placement. Under ours the shoot kick reads as the gun teleporting
-      // and the reload pitches the muzzle straight up. Strip the root-bone
-      // tracks from both and keep the parts (slide, hammer, clip,
-      // silencer, trigger); the reload's look is reproduced procedurally
-      // (see the tilt overlay below) to match the reference recording.
-      for (const clip of gltf.animations) {
-        if (/^(shoot|reload)/.test(clip.name)) {
-          clip.tracks = clip.tracks.filter(t => !/^(weapon|weapon_offset)\./.test(t.name))
-        }
-      }
       return new WeaponViewmodel(config, gltf.scene, gltf.animations)
     } catch (e) {
       console.warn(`viewmodel: ${config.label} model failed to load`, e)
@@ -186,8 +174,6 @@ export class WeaponViewmodel {
       if (this.group.visible) {
         this.group.visible = false
         for (const a of Object.values(this.actions)) a.stop()
-        this.reloadStart = null
-        this.tilt = 0
       }
       return
     }
@@ -199,37 +185,14 @@ export class WeaponViewmodel {
         const anims = this.config.anims ?? {}
         const name = ev.silenced ? (anims.shootSilenced ?? 'shoot') : (anims.shootUnsilenced ?? 'shoot_unsilenced')
         this.play(name)
-        this.reloadStart = null // the gun comes up to shoot
+
         if (this.silencer) this.silencer.visible = !!ev.silenced
       } else if (ev.kind === 'reload') {
         const a = this.actions[this.config.anims?.reload ?? 'reload']
-        this.reloadStart = ev.t
-        if (a) this.reloadDuration = a.getClip().duration
         this.play(this.config.anims?.reload ?? 'reload')
       }
     }
     this.mixer.update(dt)
-    // Procedural reload roll (smoothed): ease in while the mag drops, hold
-    // through the insert, ease back as the slide releases.
-    let target = 0
-    if (this.reloadStart !== null) {
-      const p = (t - this.reloadStart) / this.reloadDuration
-      if (p >= 1) this.reloadStart = null
-      else {
-        // Fast, forceful ramps like the reference recording: the roll whips
-        // in within ~0.3 s with a small overshoot (the mag is shoved out),
-        // holds through the insert, and whips back before the slide release.
-        // easeOut gives the attack its punch; the overshoot decays quickly.
-        const easeOut=(a:number,b:number,x:number)=>{const u=THREE.MathUtils.clamp((x-a)/(b-a),0,1);return 1-(1-u)*(1-u)}
-        const attack=easeOut(0.02,0.13,p)
-        const settle=1+0.14*Math.exp(-(p-0.13)*14)*(p>0.13?1:0)
-        target = 0.8 * (p < 0.13 ? attack : p < 0.78 ? settle : 1 - easeOut(0.78, 0.9, p))
-      }
-    }
-    this.tilt += (target - this.tilt) * Math.min(1, dt * 16)
-    if (Math.abs(this.tilt) < 0.001) this.tilt = target
-    this.group.rotation.z = viewmodelRuntime.rotation.z + this.tilt
-    this.group.position.y = viewmodelRuntime.position.y - this.tilt * 7
     this.lastT = t
   }
 

@@ -39,9 +39,22 @@ function skinWith(d, jointName) {
   }
   return null
 }
+function skinWithAny(d, jointNames) {
+  const base = (n) => n.replace(/_[lr]$/, '')
+  for (const skin of d.getRoot().listSkins()) {
+    const names = new Set(skin.listJoints().map(j => base(j.getName())))
+    if (jointNames.some(j => names.has(j))) return skin
+  }
+  return null
+}
 const templateArmsSkin = skinWith(doc, 'arm_upper_L')
-const templateWeaponSkin = skinWith(doc, 'slide')
+// The weapon skin's part bones vary per gun (slide/bolt/clip/hammer…);
+// only the shared root names are guaranteed.
+const templateWeaponSkin = skinWithAny(doc, ['slide', 'bolt', 'clip', 'magazine', 'muzzle', 'trigger', 'hammer'])
 if (!templateArmsSkin || !templateWeaponSkin) throw new Error('template skins not found')
+// Magazine bone: 'magazine' on most guns, 'clip' on pistols.
+const weaponJointNames = templateWeaponSkin.listJoints().map(j => j.getName())
+const magBone = weaponJointNames.includes('magazine') ? 'magazine' : (weaponJointNames.includes('clip') ? 'clip' : null)
 const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0]
 
 // The clip rig keeps the weapon hierarchy as a scene-root SIBLING of the
@@ -346,6 +359,46 @@ async function graftMesh(meshDocPath, templateSkin, refNames, skinKind, opts = {
   }
 }
 
+/** The app (viewmodel.ts) drives clips by normalized names ('shoot',
+ *  'reload', 'idle', 'draw', 'inventory_inspect', 'dropped'). The weapon
+ *  model docs embed their own weapon-only clips under those names — the
+ *  FULL first-person clips (arms + weapon) must win them, so model-doc
+ *  clips get a 'model_' prefix before the FP clips are merged. Source FP
+ *  clips are named <anim>_<gun>; map by base name, keeping the original
+ *  name on collision. */
+const MODEL_DOC_CLIP = /^(shoot|reload|draw|idle|dropped|inventory_|lookat|bolt|shell|mag)/
+const usedNormNames = new Set()
+function normalizeClipName(raw) {
+  const base = raw.split('/').pop() || raw
+  const pri = [
+    [/^shoot1/, 'shoot'],
+    [/^shoot_left1|^shoot_right1/, 'shoot'],
+    [/^reload_silent/, 'reload_silent'],
+    [/^reload/, 'reload'],
+    [/^idle(?=$|_)/, 'idle'],
+    [/^draw/, 'draw'],
+    [/^lookat01/, 'inventory_inspect'],
+    [/^dropped/, 'dropped'],
+  ]
+  for (const [re, name] of pri) {
+    if (re.test(base)) {
+      if (usedNormNames.has(name)) return base // collision: keep source name
+      usedNormNames.add(name)
+      return name
+    }
+  }
+  return base
+}
+const templateClips = new Set()
+{
+  // Normalize the template doc's own idle animation first.
+  for (const a of doc.getRoot().listAnimations()) {
+    const norm = normalizeClipName(a.getName())
+    a.setName(norm)
+    templateClips.add(norm)
+  }
+}
+
 const armsPath = path.join(modelDir, '..', 'shared', 'arms', 'weapon_arms.gltf')
 const gltfs = fs.readdirSync(modelDir).filter(f => f.endsWith('.gltf') && !/_physics\.gltf$/.test(f))
 const bodyGltf = gltfs.filter(f => !/_mag\.gltf$/.test(f))
@@ -357,10 +410,17 @@ await graftMesh(armsPath, templateArmsSkin, armsRef, 'arms')
 let weaponWorld = null
 await graftMesh(path.join(modelDir, bodyGltf), templateWeaponSkin, weaponRef, 'weapon',
   { saveWorldMap: (m) => { weaponWorld = m } })
-for (const f of magGltfs) await graftMesh(path.join(modelDir, f), templateWeaponSkin, weaponRef, 'weapon',
-  { staticBone: 'magazine', worldMap: weaponWorld })
+if (magBone) for (const f of magGltfs) await graftMesh(path.join(modelDir, f), templateWeaponSkin, weaponRef, 'weapon',
+  { staticBone: magBone, worldMap: weaponWorld })
+else for (const f of magGltfs) await graftMesh(path.join(modelDir, f), templateWeaponSkin, weaponRef, 'weapon')
 
 // ---- bring in every other clip's animations, re-targeted -------------------
+// The weapon model doc embedded weapon-only clips (shoot/reload/…) —
+// prefix them so the full-rig FP clips own the normalized names.
+for (const a of doc.getRoot().listAnimations()) {
+  const base = a.getName().split('/').pop() || a.getName()
+  if (MODEL_DOC_CLIP.test(base) && !base.startsWith('model_') && !templateClips.has(base)) a.setName('model_' + base)
+}
 for (const f of clipFiles) {
   if (f === idleFile) continue
   const clip = await io.read(path.join(clipsDir, f))
@@ -375,7 +435,7 @@ for (const f of clipFiles) {
   mergedIn.forEach((n, i) => { if (i < clipNodes.length) originalName.set(n, clipNodeNames[i]) })
   const templateByName = new Map(doc.getRoot().listNodes().slice(0, before).map(n => [n.getName(), n]))
   for (const anim of mergedAnims) {
-    const copy = doc.createAnimation(anim.getName())
+    const copy = doc.createAnimation(normalizeClipName(anim.getName()))
     for (const channel of anim.listChannels()) {
       const target = channel.getTargetNode()
       const name = target ? originalName.get(target) : null

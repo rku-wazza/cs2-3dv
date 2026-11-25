@@ -1,0 +1,74 @@
+/** Batch-pack first-person viewmodels for every weapon the app supports.
+ *  Each output REPLACES the weapon-only GLB the app already references
+ *  (same filename), so viewmodel.ts needs no file changes. */
+import { execFileSync } from 'child_process'
+import fs from 'fs'
+import path from 'path'
+
+const ROOT = '/home/r3try/Data/BACKUP/cs2_files/cs2_files_export'
+const MODELS = path.join(ROOT, 'weapons', 'models')
+const ANIMS = path.join(ROOT, 'animation', 'anims', 'viewmodel')
+const OUT = '/home/r3try/Data/BACKUP/cs2-dv/assets/models'
+const TMP = '/tmp/vm-pack'
+
+// weapon model dir -> FP clip dir (relative to ANIMS)
+const CLIP_DIR = {
+  ak47: 'rifle/rifle_ak',
+  aug: 'rifle/rifle_aug',
+  awp: 'rifle/rifle_awp',
+  bizon: 'rifle/rifle_bizon',
+  cz75a: 'pistol/pistol_cz75a',
+  deagle: 'pistol/pistol_deagle',
+  elite: 'pistol/pistol_elite',
+  famas: 'rifle/rifle_famas',
+  fiveseven: 'pistol/pistol_fiveseven',
+  g3sg1: 'rifle/rifle_g3sg1',
+  galilar: 'rifle/rifle_galilar',
+  glock18: 'pistol/pistol_glock18',
+  hkp2000: 'pistol/pistol_hkp2000',
+  m249: 'rifle/rifle_m249',
+  m4a1_silencer: 'rifle/_default_rifle',
+  m4a4: 'rifle/rifle_m4a4',
+  mac10: 'rifle/rifle_mac10',
+  mag7: 'rifle/rifle_mag7',
+  mp5sd: 'rifle/rifle_mp5sd',
+  mp7: 'rifle/rifle_mp7',
+  mp9: 'rifle/rifle_mp9',
+  negev: 'rifle/rifle_negev',
+  nova: 'rifle/rifle_nova',
+  p250: 'pistol/pistol_p250',
+  p90: 'rifle/rifle_p90',
+  revolver: 'pistol/pistol_revolver',
+  sawedoff: 'rifle/rifle_sawedoff',
+  scar20: 'rifle/rifle_scar20',
+  sg556: 'rifle/rifle_sg556',
+  ssg08: 'rifle/rifle_ssg08',
+  taser: 'pistol/pistol_taser',
+  tec9: 'pistol/pistol_tec9',
+  ump45: 'rifle/rifle_ump45',
+  usp_silencer: 'pistol/_default_pistol',
+  xm1014: 'rifle/rifle_xm1014',
+}
+
+fs.mkdirSync(TMP, { recursive: true })
+const only = process.argv[2] // optional single weapon to (re)pack
+for (const [weapon, clipDir] of Object.entries(CLIP_DIR)) {
+  if (only && weapon !== only) continue
+  const modelDir = path.join(MODELS, weapon)
+  const clipsDir = path.join(ANIMS, clipDir)
+  if (!fs.existsSync(modelDir) || !fs.existsSync(clipsDir)) {
+    console.log(`SKIP ${weapon} (missing ${!fs.existsSync(modelDir) ? 'model' : 'clips'})`)
+    continue
+  }
+  const raw = path.join(TMP, weapon + '_raw.glb')
+  const outGlb = path.join(OUT, weapon + '.glb')
+  try {
+    execFileSync('node', ['scripts/pack-viewmodel.mjs', modelDir, clipsDir, raw], { stdio: ['ignore', 'pipe', 'inherit'] })
+    execFileSync(process.execPath, ['node_modules/.pnpm/@gltf-transform+cli@4.5.1_@types+node@26.6.6/node_modules/@gltf-transform/cli/bin/cli.js', 'webp', raw, outGlb], { stdio: ['ignore', 'pipe', 'inherit'] })
+    const mb = (fs.statSync(outGlb).size / 1e6).toFixed(1)
+    fs.rmSync(raw, { force: true })
+    console.log(`OK ${weapon} -> ${outGlb} (${mb} MB)`)
+  } catch (e) {
+    console.log(`FAIL ${weapon}: ${e.message?.split('\n')[0]}`)
+  }
+}
