@@ -51,7 +51,7 @@ scene.add(camera) // so camera children render
 scene.add(orbit)
 
 let vmRoot = null, silencer = null
-const mixer = new THREE.AnimationMixer(scene)
+let mixer = new THREE.AnimationMixer(scene) // rebound to the gltf scene on load
 const actions = {}
 let gltfSceneRef = null
 // ?model=<file> picks any viewmodel GLB (defaults to the shipped USP-S);
@@ -66,7 +66,11 @@ loader.load('/models/'+modelFile, gltf => {
   vmRoot.position.copy(T.position)
   vmRoot.rotation.copy(T.rotation)
   gltf.scene.traverse(o => { if (o.name === 'silencer') silencer = o })
+  mixer = new THREE.AnimationMixer(gltf.scene)
   for (const clip of gltf.animations) actions[clip.name] = mixer.clipAction(clip)
+  // Full FP rigs: the grip pose lives in the idle clip (the rest pose is the
+  // hanging reference pose), so start it like the app does.
+  actions['idle']?.reset().play()
   camera.add(vmRoot)
   window.__scene = gltf.scene
   window.__camera = camera
