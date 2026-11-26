@@ -129,6 +129,9 @@ export class WeaponViewmodel {
   private queueIdx = 0
   private lastT = -1
   private lastReloadFlag = false
+  /** Weapon meshes that live in the shared arms tree after the rebind —
+   *  hidden/shown with the viewmodel (group visibility does NOT cover them). */
+  private sharedHolders: THREE.Mesh[] = []
 
   private constructor(private config: WeaponViewmodelConfig, gltfScene: THREE.Object3D, animations: THREE.AnimationClip[], arms: ArmsModel | null) {
     this.root = gltfScene
@@ -143,7 +146,7 @@ export class WeaponViewmodel {
       // re-bind them onto the shared arms skeleton. ONE mixer rooted at the
       // arms root then drives arm bones AND weapon nodes (every clip track
       // resolves under it after the weapon's duplicate bones are stripped).
-      bindWeaponToArms(gltfScene, arms)
+      this.sharedHolders = bindWeaponToArms(gltfScene, arms)
       this.mixer = new THREE.AnimationMixer(arms.root)
       this.ikRoot = arms.root
       // The arms root carries the runtime transform too (it is the rig the
@@ -242,11 +245,15 @@ export class WeaponViewmodel {
       if (this.group.visible) {
         this.group.visible = false
         for (const a of Object.values(this.actions)) a.stop()
+        for (const h of this.sharedHolders) h.visible = false
         vmLog('hide', `${this.config.label}: hidden, all actions stopped`)
       }
       return
     }
-    if (!this.group.visible) vmLog('show', `${this.config.label}: shown again`)
+    if (!this.group.visible) {
+      vmLog('show', `${this.config.label}: shown again`)
+      for (const h of this.sharedHolders) h.visible = true
+    }
     this.group.visible = true
     this.setTeam(side)
     // The held Idle is the base layer. Hiding the viewmodel (weapon switch,

@@ -479,6 +479,33 @@ unsafe extern "C" {
 }
 
 #[cfg(target_os = "linux")]
+/// Gear Lever's integrated desktop file is named like
+/// `cs2_demo_viewer.appimage_0.desktop` — KWin matches the Alt+Tab icon by
+/// Wayland app_id == desktop-file basename, so the id must be that exact
+/// name, not the bare app name. Probe the local applications directory for
+/// the file Gear Lever actually created; fall back to the bare name.
+fn detect_wayland_app_id() -> String {
+    let mut best: Option<(bool, String)> = None;
+    if let Ok(dir) = std::fs::read_dir(format!("{}/.local/share/applications", std::env::var("HOME").unwrap_or_default())) {
+        for entry in dir.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !(name.starts_with("cs2_demo_viewer") && name.ends_with(".desktop")) {
+                continue;
+            }
+            let stem = name.trim_end_matches(".desktop").to_string();
+            let exact = stem == "cs2_demo_viewer";
+            let better = match &best {
+                None => true,
+                Some((best_exact, best_stem)) => (exact && !*best_exact) || (exact == *best_exact && stem.len() < best_stem.len()),
+            };
+            if better {
+                best = Some((exact, stem));
+            }
+        }
+    }
+    best.map(|(_, stem)| stem).unwrap_or_else(|| "cs2_demo_viewer".into())
+}
+
 fn set_wayland_application_id(window: &gtk::ApplicationWindow, app_id: &str) {
     use gtk::prelude::*;
     use gtk::glib::translate::ToGlibPtr;
@@ -526,7 +553,7 @@ fn main() {
                 // visible name (`CS2 Demo Viewer` -> `cs2_demo_viewer.desktop`).
                 // Use that basename as Wayland's app_id so KWin can match the
                 // app icon in Alt+Tab as well as the taskbar.
-                set_wayland_application_id(&window.gtk_window()?, "cs2_demo_viewer");
+                set_wayland_application_id(&window.gtk_window()?, &detect_wayland_app_id());
             }
             Ok(())
         })

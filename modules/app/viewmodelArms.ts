@@ -126,7 +126,7 @@ export function setArmsTeam(side: 'CT' | 'T' | undefined) {
  * After this every clip track (arm bones AND weapon nodes) resolves under
  * the arms root, so ONE mixer rooted at arms.root drives the whole rig.
  */
-export function bindWeaponToArms(weaponScene: THREE.Object3D, arms: ArmsModel) {
+export function bindWeaponToArms(weaponScene: THREE.Object3D, arms: ArmsModel): THREE.Mesh[] {
   const isBone = (name: string) => arms.bonesByName.has(name)
   // 1. Re-bind every skinned mesh onto the shared skeleton FIRST — the
   //    strip below re-parents mesh holders out of this subtree, and a
@@ -145,6 +145,14 @@ export function bindWeaponToArms(weaponScene: THREE.Object3D, arms: ArmsModel) {
   //    nearest surviving ancestor.
   const dead = new Set<THREE.Object3D>()
   weaponScene.traverse(o => { if (isBone(o.name)) dead.add(o) })
+  // The weapon meshes end up parented under the SHARED arms skeleton (their
+  // holder nodes survive the strip but re-attach under the mapped bone).
+  // They must be tracked so the owning viewmodel can hide them when the
+  // weapon is not the active one — a group-hidden viewmodel does NOT hide
+  // meshes that live in the shared tree, and the last-loaded gun otherwise
+  // stays visible frozen mid-pose (the "ghost AK-47 while spectating a
+  // MAC-10" bug).
+  const sharedHolders: THREE.Mesh[] = []
   for (const o of [...dead]) {
     // Per-gun bones that exist in the weapon doc but not in the arms doc
     // (e.g. the USP-S 'hammer') survive the strip — re-attach them under
@@ -157,9 +165,12 @@ export function bindWeaponToArms(weaponScene: THREE.Object3D, arms: ArmsModel) {
       let a = o.parent
       while (a && dead.has(a)) a = a.parent
       ;(mapped ?? a ?? weaponScene).add(c)
+      if ((c as THREE.Mesh).isMesh) sharedHolders.push(c as THREE.Mesh)
     }
   }
   for (const o of dead) o.parent?.remove(o)
+  ;(weaponScene as unknown as { userData: { vmSharedHolders?: THREE.Mesh[] } }).userData.vmSharedHolders = sharedHolders
+  return sharedHolders
 }
 
 // ---- the game's IK layer (shared by the arms root and legacy full GLBs) ----
