@@ -126,7 +126,10 @@ else
 fi
 rm -f "$BUNDLE_DIR/CS2 Demo Viewer_0.1.0_amd64.AppImage"
 OUTPUT="$PWD/$BUNDLE_DIR/CS2 Demo Viewer_0.1.0_amd64.AppImage" \
-"$LINUXDEPLOY" --appimage-extract-and-run \
+# ARCH must be pinned: the AppDir contains both usr/lib and usr/lib64 (the
+# lib64 one is WebKit's helper processes and is required at runtime), and
+# appimagetool refuses to guess between them.
+ARCH=x86_64 "$LINUXDEPLOY" --appimage-extract-and-run \
     --appdir="$APPDIR" \
     -e "$BINARY" \
     -d "$APPDIR/usr/share/applications/CS2 Demo Viewer.desktop" \
