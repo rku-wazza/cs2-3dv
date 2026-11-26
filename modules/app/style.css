@@ -587,7 +587,7 @@ select:focus-visible{outline:1px solid #49d9b9;outline-offset:1px}
 .bomb-status.defused .bomb-defused-label{transform:translate(-50%,0);opacity:1}
 
 /* Killfeed rows keep their identity so newly inserted kills can push older rows down. */
-.killfeed>div{display:flex;align-items:center;white-space:nowrap;will-change:transform,opacity;background:rgba(7,12,18,.65);border-radius:4px;padding:5px 8px;width:max-content}
+.killfeed>div{display:flex;align-items:center;white-space:nowrap;will-change:transform,opacity;background:rgba(23,23,21,.82);border-radius:6px;padding:5px 10px;width:max-content}
 
 /* Flatten all in-game HUD artwork while retaining only the bomb's red/green glow. */
 .viewer-frame,.viewer-frame *,.viewer-frame *::before,.viewer-frame *::after{box-shadow:none!important;text-shadow:none!important}
@@ -611,9 +611,9 @@ select:focus-visible{outline:1px solid #49d9b9;outline-offset:1px}
 
 /* Team colors identify both sides in the killfeed; the entire row fades at expiry. */
 .killfeed>div{transition:opacity 90ms linear;}
-.killfeed>div>span{color:var(--feed-team-color,#f0ae69)!important;}
+.killfeed>div>span{color:var(--feed-team-color,#eabe54)!important;}
 /* Killfeed follows the reference order: kill modifiers, attacker, flash assist, weapon, kill modifiers, victim. */
-.killfeed>div{gap:5px}.killfeed-icon{width:16px;height:16px;object-fit:contain;flex:none}.killfeed-assist{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.killfeed-assist>i{font-style:normal;color:#f0f3f5}.killfeed-assist>span{color:var(--feed-team-color,#78b9ed)}
+.killfeed>div{gap:5px}.killfeed-icon{width:16px;height:16px;object-fit:contain;flex:none}.killfeed-assist{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.killfeed-assist>i{font-style:normal;color:#f0f3f5}.killfeed-assist>span{color:var(--feed-team-color,#6f9ce6)}
 
 /* WEAPON POV: viewmodel tuning panel */
 .vm-tune{position:absolute;top:52px;left:10px;z-index:30;display:flex;flex-direction:column;gap:4px;background:rgba(10,15,22,.92);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
