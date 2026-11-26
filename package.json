@@ -5,8 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build:parser": "node scripts/build-parser-wasm.mjs",
-    "build": "pnpm build:parser && tsc -b && vite build",
+    "build": "tsc -b && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",

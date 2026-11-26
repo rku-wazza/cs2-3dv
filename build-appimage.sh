@@ -14,6 +14,7 @@ echo "==> [2/4] Compiling the app (frontend + Rust)"
 # embedded assets (the 25 Nov incident: a "successful" build shipped the
 # previous binary because cargo considered itself up to date).
 touch src-tauri/src/main.rs
+pnpm build  # tsc + vite: the frontend that Tauri embeds
 # Tauri's own bundling step fails on this machine, so we tolerate its failure:
 # it still compiles everything and prepares the AppDir that we bundle ourselves.
 pnpm exec tauri build --bundles appimage || true

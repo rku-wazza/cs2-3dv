@@ -232,7 +232,6 @@ function App() {
   const [vmPreload, setVmPreload] = useState<{done:number;total:number}|null>(null)
   const loadGeneration=useRef(0)
   const cancelPendingLoad=useRef<(()=>void)|null>(null)
-  const parserWorker=useRef<Worker|null>(null)
   const errorDiagnostic=useRef<ErrorDiagnostic>({fileName:'(not available)',fileSize:null,fileLastModified:'(not available)',stage:'',progressPercent:0,errorName:'',errorStack:'',message:'',occurredAt:''})
   const reportError=useCallback((message:string,details:Partial<ErrorDiagnostic>={})=>{
     errorDiagnostic.current={...errorDiagnostic.current,...details,message,occurredAt:new Date().toISOString()}
@@ -396,42 +395,17 @@ function App() {
     const generation=++loadGeneration.current
     cancelPendingLoad.current?.()
     cancelPendingLoad.current=null
-    parserWorker.current?.terminate()
-    parserWorker.current=null
     errorDiagnostic.current={fileName:file.name,fileSize:file.size,fileLastModified:file.lastModified?new Date(file.lastModified).toISOString():'(not available)',stage:'Reading demo file',progressPercent:0,errorName:'',errorStack:'',message:'',occurredAt:''}
     setBusy(true); setError(''); setReplay(null); setSelected(null); setRoundIndex(0); setFollowId(''); setCameraMode('pov'); setPlaying(false); lookOffset.current={yaw:0,pitch:0}; timeRef.current=0; setTime(0); setProgressPercent(0); setProgress('Reading demo file')
     try {
       const buffer = await file.arrayBuffer()
       if(generation!==loadGeneration.current)return
-      const parsed = await new Promise<Replay>((resolve, reject) => {
-        let settled=false
-        const finish=(callback:()=>void)=>{
-          if(settled)return
-          settled=true
-          if(parserWorker.current)parserWorker.current=null
-          if(cancelPendingLoad.current===cancel)cancelPendingLoad.current=null
-          worker.terminate()
-          callback()
-        }
-        const cancel=()=>finish(()=>reject(new Error('Demo loading cancelled')))
-        cancelPendingLoad.current=cancel
-        const setStage=(stage:number,tick:number,total:number)=>{
-          if(total){const pct=Math.round(tick/total*100);errorDiagnostic.current.stage='Parsing demo';errorDiagnostic.current.progressPercent=pct;setProgressPercent(pct);setProgress(`Parsing demo: ${pct}%`)}else if(stage>=1){errorDiagnostic.current.stage=stage>=2?'Serializing replay':'Building replay';errorDiagnostic.current.progressPercent=99;setProgressPercent(99);setProgress('Finishing demo...')}}
-        // Plain-browser fallback: WASM worker, no Tauri cache available.
-        const worker = new Worker(new URL('./parser.worker.ts', import.meta.url), { type: 'module' })
-        parserWorker.current=worker
-        worker.onmessage = (event: MessageEvent) => {
-          const message = event.data
-          if (message.type === 'progress') setStage(message.stage, message.tick, message.totalTicks)
-          if (message.type === 'result') finish(()=>resolve(message.replay))
-          if (message.type === 'error') finish(()=>reject(new Error(message.error)))
-        }
-        worker.onerror = event => finish(()=>reject(new Error(event.message || 'Parser worker crashed')))
-        worker.postMessage({ buffer }, [buffer])
-      })
-      applyParsed(parsed,generation)
+      // Full-native parsing: the demo parser lives in the desktop app's Rust
+      // backend (src-tauri parse_demo_path). A plain browser cannot parse
+      // .dem files anymore — the WebAssembly fallback was removed.
+      throw new Error('Demo parsing runs in the desktop app. Open this demo in the CS2 Demo Viewer desktop app (AppImage).')
     } catch (e) { if(generation===loadGeneration.current){const err=e instanceof Error?e:new Error(String(e));reportError(err.message,{stage:errorDiagnostic.current.stage||'Demo parsing',progressPercent:errorDiagnostic.current.progressPercent,errorName:err.name,errorStack:err.stack??''});setProgress('');setProgressPercent(0)} }
-    finally { if(generation===loadGeneration.current){setBusy(false);cancelPendingLoad.current=null;parserWorker.current=null} }
+    finally { if(generation===loadGeneration.current){setBusy(false);cancelPendingLoad.current=null} }
   }
 
   function applyParsed(parsed:Replay,generation:number){
@@ -447,8 +421,6 @@ function App() {
     const generation=++loadGeneration.current
     cancelPendingLoad.current?.()
     cancelPendingLoad.current=null
-    parserWorker.current?.terminate()
-    parserWorker.current=null
     errorDiagnostic.current={fileName:info.name,fileSize:info.size,fileLastModified:info.modifiedMs?new Date(info.modifiedMs).toISOString():'(not available)',stage:'Reading demo file',progressPercent:0,errorName:'',errorStack:'',message:'',occurredAt:''}
     setBusy(true); setError(''); setReplay(null); setSelected(null); setRoundIndex(0); setFollowId(''); setCameraMode('pov'); setPlaying(false); lookOffset.current={yaw:0,pitch:0}; timeRef.current=0; setTime(0); setProgressPercent(0); setProgress('Reading demo file')
     const invoke=nativeApi.current
@@ -504,7 +476,7 @@ function App() {
       }
       applyParsed(parsed,generation)
     } catch (e) { if(generation===loadGeneration.current){const err=e instanceof Error?e:new Error(String(e));reportError(err.message,{stage:errorDiagnostic.current.stage||'Demo parsing',progressPercent:errorDiagnostic.current.progressPercent,errorName:err.name,errorStack:err.stack??''});setProgress('');setProgressPercent(0)} }
-    finally { if(generation===loadGeneration.current){setBusy(false);cancelPendingLoad.current=null;parserWorker.current=null} }
+    finally { if(generation===loadGeneration.current){setBusy(false);cancelPendingLoad.current=null} }
   }
 
   async function nativePick(){
@@ -570,8 +542,6 @@ function App() {
     loadGeneration.current++
     cancelPendingLoad.current?.()
     cancelPendingLoad.current=null
-    parserWorker.current?.terminate()
-    parserWorker.current=null
     setBusy(false)
     setPlaying(false)
     audioEngine.current?.stopAll()

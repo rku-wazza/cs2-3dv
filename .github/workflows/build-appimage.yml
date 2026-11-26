@@ -24,8 +24,6 @@ jobs:
 
       - name: Install Rust (stable)
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
 
       # The big one: persists ~/.cargo and target/ between runs, so only the
       # crates that actually changed rebuild.
@@ -43,13 +41,6 @@ jobs:
             libwebkit2gtk-4.1-dev build-essential curl wget file \
             libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
             libgtk-3-dev patchelf
-
-      - name: Install wasm-bindgen-cli 0.2.125 (prebuilt, ~5 s)
-        run: |
-          V=0.2.125
-          curl -sL "https://github.com/rustwasm/wasm-bindgen/releases/download/${V}/wasm-bindgen-cli-${V}-x86_64-unknown-linux-musl.tar.gz" | tar xz
-          sudo mv wasm-bindgen-cli-${V}-x86_64-unknown-linux-musl/wasm-bindgen /usr/local/bin/
-          wasm-bindgen --version
 
       - name: Build the AppImage
         run: ./build-appimage.sh

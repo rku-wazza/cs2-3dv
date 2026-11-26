@@ -34,12 +34,13 @@ pnpm install
 ```
 
 First build compiles the whole Rust/Tauri stack from scratch: expect
-**~40–60 min on 8 cores**. Every build after that is ~5 min (warm cargo cache;
-the build script re-touches `main.rs` by design so embedded assets are always
-fresh, and `incremental = true` keeps that recompile small). The build
-regenerates the parser WASM automatically, so it needs Rust with the
-`wasm32-unknown-unknown` target and `wasm-bindgen-cli` matching the project's
-version.
+**~15–25 min on 8 cores** (the tauri asset-compression feature and the wasm
+parser build were removed — they were two ~50-minute single-threaded stalls).
+Every build after that is a few minutes (warm cargo cache; the build script
+re-touches `main.rs` by design so embedded assets are always fresh, and
+`incremental = true` keeps that recompile small). Demo parsing is fully
+native Rust in the desktop backend; the old WebAssembly in-browser fallback
+was removed.
 
 For development:
 
