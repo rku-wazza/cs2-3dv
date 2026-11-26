@@ -13,7 +13,12 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["image-png"] }
+# default-features = false drops tauri's 'compression' feature: at compile
+# time it Brotli-compresses every embedded asset (build/web is 767 MB of
+# already-compressed GLB/KTX2/MP3 data) inside a single-threaded macro — the
+# ~50-minute stall in every cold build, for ~2% size savings on incompressible
+# data. 'wry' must be listed explicitly once defaults are off.
+tauri = { version = "2", default-features = false, features = ["wry", "image-png"] }
 cs2-demo-parser = { package = "cs2-demo-parser-wasm", path = "../modules/demo-parser", default-features = false }
 rfd = "0.15"
 serde_json = "1"

@@ -23,5 +23,8 @@ js-sys = { version = "0.3", optional = true }
 
 [profile.release]
 opt-level = 3
-lto = true
-codegen-units = 1
+# ThinLTO: near fat-LTO performance on the demo parser, but parallel — fat
+# LTO (lto = true) + codegen-units = 1 made a cold wasm32 build of this crate
+# a single-threaded ~50-minute pass inside build-appimage.sh.
+lto = "thin"
+codegen-units = 16
