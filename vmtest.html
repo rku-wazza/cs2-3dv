@@ -34,8 +34,8 @@ window.addEventListener("unhandledrejection", e=>window.__warns.push("REJECTION 
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { VIEWMODEL_TRANSFORM as T } from '/modules/app/viewmodel.ts'
-import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK, initKTX2, makeGltfLoader } from '/modules/app/viewmodelArms.ts?b=8'
+import { VIEWMODEL_TRANSFORM as T } from '/modules/app/viewmodel.ts?b=9'
+import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK, initKTX2, makeGltfLoader } from '/modules/app/viewmodelArms.ts?b=9'
 import * as T3 from 'three'
 window.__T3 = T3
 
@@ -92,6 +92,22 @@ loadArmsModel().then(arms => {
   const TRANSITION_IN = { reload: 0.2, reload_silent: 0.2, idle: 0.2, shoot: 0.2, shoot1: 0.2, shoot2: 0.2, shoot3: 0.2, inspect: 0.3, draw: 0 }
   // Same state machine as the app: Idle is the held home layer; one-shots
   // blend in over it and fade back out on finish.
+  // Experiment: force wpnHand_L/R (children of the gun mount 'wpn') back to
+  // their bind local transform each frame, BEFORE the IK solve, so the grip
+  // marks ride with the gun instead of following the clip's own keys.
+  window.__bindForce = false
+  const _bindLocal = new Map()
+  for (const n of ['wpnHand_L', 'wpnHand_R']) {
+    const b = arms.root.getObjectByName(n)
+    if (b) _bindLocal.set(b, { t: b.position.clone(), q: b.quaternion.clone() })
+  }
+  window.__tick = (dt) => {
+    mixer.update(dt)
+    if (window.__bindForce) {
+      for (const [b, l] of _bindLocal) { b.position.copy(l.t); b.quaternion.copy(l.q) }
+    }
+    applyHandIK(arms.root, window.__leftIK !== false, mixer)
+  }
   window.__play = (name) => {
     const a = actions[name]; if (!a) return false
     const idle = actions['idle']
@@ -304,10 +320,13 @@ window.__unfreeze = () => { for (const a of Object.values(actions)) a.paused = f
 let last = performance.now()
 function loop() {
   const now = performance.now(), dt = (now - last) / 1000; last = now
-  mixer.update(dt)
   // Game layer: IK-solve the arms onto the weapon grips. Left IK follows
   // the game's WPN_DISABLE_LEFT_HAND_IK (off while reload plays).
-  if (window.__armsRoot) applyHandIK(window.__armsRoot, !(actions['reload']?.isRunning()), mixer)
+  if (window.__tick) window.__tick(dt)
+  else {
+    mixer.update(dt)
+    if (window.__armsRoot) applyHandIK(window.__armsRoot, !(actions['reload']?.isRunning()), mixer)
+  }
   const pov = document.getElementById('pov').checked
   if (pov) {
     camera.position.set(0, 0, 0)

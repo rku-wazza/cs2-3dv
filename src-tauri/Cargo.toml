@@ -26,3 +26,10 @@ libc = "0.2"
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+
+# build-appimage.sh touches main.rs every build (fresh embedded assets), so
+# the app crate recompiles every time. Without incremental that recompile is
+# a full single-threaded optimization pass (~45 min on 8 cores); with it,
+# the rebuild after a frontend-only change is a small incremental pass.
+[profile.release]
+incremental = true

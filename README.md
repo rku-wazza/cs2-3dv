@@ -22,12 +22,24 @@ A Linux desktop app for reviewing Counter-Strike 2 demos in 3D, built with Tauri
 
 ## Build (Linux)
 
+**Prefer the ready-made AppImage:** every `v*` tag (or a manual run of the
+"Build AppImage" action) builds and publishes it on GitHub — see
+[Actions](../../actions) / [Releases](../../releases). No compiling needed.
+
+Local build:
+
 ```bash
 pnpm install
 ./build-appimage.sh
 ```
 
-The finished `CS2-Demo-Viewer-x86_64.AppImage` lands in the project root (requires glibc ≥ 2.34; built on Arch). The build regenerates the parser WASM automatically, so it needs Rust with the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` matching the project's version. Re-import the AppImage in your AppImage manager after every rebuild so it isn't running a cached copy.
+First build compiles the whole Rust/Tauri stack from scratch: expect
+**~40–60 min on 8 cores**. Every build after that is ~5 min (warm cargo cache;
+the build script re-touches `main.rs` by design so embedded assets are always
+fresh, and `incremental = true` keeps that recompile small). The build
+regenerates the parser WASM automatically, so it needs Rust with the
+`wasm32-unknown-unknown` target and `wasm-bindgen-cli` matching the project's
+version.
 
 For development:
 

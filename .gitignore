@@ -14,3 +14,5 @@ assets/cache-test.bin
 dev-fixtures/
 *.kate-swp
 arms_test/
+# Large local test data (kept on disk, not part of the source)
+assets/*.dem

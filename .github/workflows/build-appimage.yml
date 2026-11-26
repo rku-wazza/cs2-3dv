@@ -1,0 +1,69 @@
+name: Build AppImage
+
+# Produces the CS2 Demo Viewer AppImage so nobody has to compile locally:
+# - on version tags: builds and attaches the AppImage to a GitHub Release
+# - manually (workflow_dispatch): builds and uploads it as a run artifact
+# A fresh machine's cold build takes ~40-60 min; the rust-cache makes every
+# later run a few minutes.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      # The big one: persists ~/.cargo and target/ between runs, so only the
+      # crates that actually changed rebuild.
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri
+            modules/demo-parser
+
+      - name: Install system dependencies (Tauri v2)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+            libgtk-3-dev patchelf
+
+      - name: Install wasm-bindgen-cli 0.2.125 (prebuilt, ~5 s)
+        run: |
+          V=0.2.125
+          curl -sL "https://github.com/rustwasm/wasm-bindgen/releases/download/${V}/wasm-bindgen-cli-${V}-x86_64-unknown-linux-musl.tar.gz" | tar xz
+          sudo mv wasm-bindgen-cli-${V}-x86_64-unknown-linux-musl/wasm-bindgen /usr/local/bin/
+          wasm-bindgen --version
+
+      - name: Build the AppImage
+        run: ./build-appimage.sh
+        env:
+          CI: true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CS2-Demo-Viewer-AppImage
+          path: CS2-Demo-Viewer-x86_64.AppImage
+
+      - name: Attach to release (tag builds only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: CS2-Demo-Viewer-x86_64.AppImage
