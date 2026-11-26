@@ -52,6 +52,32 @@ const CLIP_DIR = {
 
 fs.mkdirSync(TMP, { recursive: true })
 const only = process.argv[2] // optional single weapon to (re)pack
+
+// Shared arms file (once): both arm sets + the full skeleton, no weapon,
+// no clips. Every weapon GLB re-binds onto it at runtime — one copy of the
+// ~65% duplicated arms data instead of 35.
+{
+  const raw = path.join(TMP, 'arms_raw.glb')
+  const outGlb = path.join(OUT, 'arms.glb')
+  const want = !only || only === '__arms'
+  const fresh = !fs.existsSync(outGlb)
+  if (want && (fresh || only === '__arms')) {
+    const modelDir = path.join(MODELS, 'ak47') // skeleton template source; arms are weapon-independent
+    const clipsDir = path.join(ANIMS, CLIP_DIR.ak47)
+    try {
+      execFileSync(process.execPath, ['--max-old-space-size=8192', 'scripts/pack-viewmodel.mjs', modelDir, clipsDir, raw],
+        { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, VM_PACK_MODE: 'arms' } })
+      execFileSync(process.execPath, ['node_modules/.pnpm/@gltf-transform+cli@4.5.1_@types+node@26.6.6/node_modules/@gltf-transform/cli/bin/cli.js', 'webp', raw, outGlb], { stdio: ['ignore', 'pipe', 'inherit'] })
+      fs.rmSync(raw, { force: true })
+      console.log(`OK arms -> ${outGlb} (${(fs.statSync(outGlb).size / 1e6).toFixed(1)} MB)`)
+    } catch (e) {
+      console.log(`FAIL arms: ${e.message?.split('\n')[0]}`)
+    }
+  } else if (want) {
+    console.log('arms.glb already packed (pass __arms to force)')
+  }
+}
+
 for (const [weapon, clipDir] of Object.entries(CLIP_DIR)) {
   if (only && weapon !== only) continue
   const modelDir = path.join(MODELS, weapon)
@@ -63,7 +89,8 @@ for (const [weapon, clipDir] of Object.entries(CLIP_DIR)) {
   const raw = path.join(TMP, weapon + '_raw.glb')
   const outGlb = path.join(OUT, weapon + '.glb')
   try {
-    execFileSync(process.execPath, ['--max-old-space-size=8192', 'scripts/pack-viewmodel.mjs', modelDir, clipsDir, raw], { stdio: ['ignore', 'pipe', 'inherit'] })
+    execFileSync(process.execPath, ['--max-old-space-size=8192', 'scripts/pack-viewmodel.mjs', modelDir, clipsDir, raw],
+      { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, VM_PACK_MODE: 'weapon' } })
     execFileSync(process.execPath, ['node_modules/.pnpm/@gltf-transform+cli@4.5.1_@types+node@26.6.6/node_modules/@gltf-transform/cli/bin/cli.js', 'webp', raw, outGlb], { stdio: ['ignore', 'pipe', 'inherit'] })
     const mb = (fs.statSync(outGlb).size / 1e6).toFixed(1)
     fs.rmSync(raw, { force: true })

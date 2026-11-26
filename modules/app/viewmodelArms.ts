@@ -1,0 +1,241 @@
+/**
+ * Shared first-person ARMS.
+ *
+ * One GLB (assets/models/arms.glb) carries BOTH arm sets (T + CT) and the
+ * full animated skeleton; every weapon GLB carries only its own meshes and
+ * clips, and re-binds onto this skeleton at load. This cuts ~65% of the
+ * texture/geometry duplication — the old per-weapon GLBs each embedded
+ * their own copy of both arm sets and their textures (~10-20 MB per
+ * weapon, decoded to several times that in RAM).
+ */
+import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+
+export type ArmsModel = {
+  /** Attached to the POV camera once; never disposed for the app lifetime. */
+  root: THREE.Group
+  /** The animated rig (the arms SkinnedMeshes' skeleton). */
+  skeleton: THREE.Skeleton
+  /** Bone nodes by name — weapon GLBs re-bind onto these. */
+  bonesByName: Map<string, THREE.Bone>
+}
+
+let armsPromise: Promise<ArmsModel | null> | null = null
+
+/** Downloaded GLB bytes, keyed by file name. The startup preload only
+ *  FETCHES files into this cache — instantiating a viewmodel (decoding
+ *  textures, building skinned meshes) costs ~100x the file size in RAM,
+ *  and doing that for all 35 at once crashes the tab. Construction stays
+ *  lazy in ensure(); parsing from cached bytes is fast (no network). */
+export const glbBytes = new Map<string, ArrayBuffer>()
+
+/** Load (once) and return the shared arms model. */
+export function loadArmsModel(): Promise<ArmsModel | null> {
+  if (armsPromise) return armsPromise
+  const p: Promise<ArmsModel | null> = (async () => {
+    try {
+      const loader = new GLTFLoader()
+      // Compressed viewmodels (meshopt + webp) need the decoder registered.
+      loader.setMeshoptDecoder(MeshoptDecoder)
+      const gltf = await loader.loadAsync('/models/arms.glb')
+      const root = gltf.scene as THREE.Group
+      let sk: THREE.Skeleton | null = null
+      root.traverse(o => {
+        const m = o as THREE.SkinnedMesh
+        if ((m as unknown as { isSkinnedMesh?: boolean }).isSkinnedMesh && m.skeleton && !sk) sk = m.skeleton
+      })
+      // The callback assignment above is invisible to TS's control flow —
+      // re-read through a plainly-typed alias.
+      const found = sk as THREE.Skeleton | null
+      if (!found) {
+        console.warn('arms.glb: no skinned mesh / skeleton found')
+        return null
+      }
+      // Map EVERY named node: the arms doc carries the full template
+      // skeleton (arms bones AND weapon-chain bones like weapon/slide/
+      // magazine), while the arms skin references only its own 56. The
+      // weapon GLBs re-bind onto weapon-skin joints too, so they need the
+      // complete set.
+      const bonesByName = new Map<string, THREE.Bone>()
+      root.traverse(o => { if (o.name) bonesByName.set(o.name, o as THREE.Bone) })
+      // Capture the IK chain's authored pose BEFORE any mixer runs — the
+      // app re-mounts (dev) reuse this module-level model, so a later
+      // re-capture would freeze in a posed state.
+      captureIKChainRest(root)
+      return { root, skeleton: found, bonesByName }
+    } catch (e) {
+      console.warn('arms model failed to load', e)
+      return null
+    }
+  })()
+  armsPromise = p
+  return p
+}
+
+/** Show the arm set matching the followed player's side ('ct_' nodes vs
+ *  'weapon_arms' meshes). Called from WeaponViewmodel.setTeam. */
+export function setArmsTeam(side: 'CT' | 'T' | undefined) {
+  if (!armsPromise) return
+  void armsPromise.then(arms => {
+    if (!arms) return
+    const ct = side === 'CT'
+    arms.root.traverse(o => {
+      const name = o.name || ''
+      if (/^ct_/.test(name)) o.visible = ct
+      else if (/weapon_arms/.test(name) && (o as THREE.Mesh).isMesh) o.visible = !ct
+    })
+  })
+}
+
+/**
+ * Re-target a weapon GLB onto the shared arms skeleton:
+ *
+ * 1. Weapon-hierarchy nodes hanging under a BONE in the weapon doc (the
+ *    gun root under 'wpn') are re-parented to the matching arms bone —
+ *    local transforms are preserved, so the authored weapon-mount offset
+ *    stays put.
+ * 2. The weapon doc's own skeleton nodes (duplicates of the arms bones)
+ *    are removed — otherwise three.js's name-based mixer would bind clips
+ *    to whichever copy is found first and half the rig would never move.
+ * 3. Every SkinnedMesh re-binds onto the arms skeleton (same bone names,
+ *    identical inverse-bind matrices — both packs compute them from the
+ *    same skeleton rest pose).
+ *
+ * After this every clip track (arm bones AND weapon nodes) resolves under
+ * the arms root, so ONE mixer rooted at arms.root drives the whole rig.
+ */
+export function bindWeaponToArms(weaponScene: THREE.Object3D, arms: ArmsModel) {
+  const isBone = (name: string) => arms.bonesByName.has(name)
+  // 1. Re-bind every skinned mesh onto the shared skeleton FIRST — the
+  //    strip below re-parents mesh holders out of this subtree, and a
+  //    traverse after it would miss them.
+  weaponScene.traverse(o => {
+    const m = o as THREE.SkinnedMesh
+    if (!(m as unknown as { isSkinnedMesh?: boolean }).isSkinnedMesh || !m.skeleton) return
+    const old = m.skeleton
+    const bones = old.bones.map(b => arms.bonesByName.get(b.name) ?? b)
+    m.bind(new THREE.Skeleton(bones, old.boneInverses), m.bindMatrix)
+  })
+  // 2. Remove the weapon doc's skeleton nodes (duplicates of the arms
+  //    bones). Skinned meshes ignore node transforms (their world
+  //    position comes entirely from the bones), so placement is
+  //    unaffected. Surviving children (mesh holders) re-attach to the
+  //    nearest surviving ancestor.
+  const dead = new Set<THREE.Object3D>()
+  weaponScene.traverse(o => { if (isBone(o.name)) dead.add(o) })
+  for (const o of [...dead]) {
+    // Per-gun bones that exist in the weapon doc but not in the arms doc
+    // (e.g. the USP-S 'hammer') survive the strip — re-attach them under
+    // their mapped counterpart in the arms tree so the single mixer root
+    // still reaches them (and their local transform carries over 1:1,
+    // both docs mirror the same skeleton).
+    const mapped = arms.bonesByName.get(o.name)
+    for (const c of [...o.children]) {
+      if (dead.has(c)) continue
+      let a = o.parent
+      while (a && dead.has(a)) a = a.parent
+      ;(mapped ?? a ?? weaponScene).add(c)
+    }
+  }
+  for (const o of dead) o.parent?.remove(o)
+}
+
+// ---- the game's IK layer (shared by the arms root and legacy full GLBs) ----
+
+function setWorldQuat(obj: THREE.Object3D, qWorld: THREE.Quaternion) {
+  const pq = new THREE.Quaternion()
+  obj.parent!.getWorldQuaternion(pq)
+  obj.quaternion.copy(pq.invert().multiply(qWorld))
+}
+
+// The IK writes into chain bones; the mixer only RESETS bones its running
+// clips key. For bones no clip keys, our own IK output persists into the
+// next frame's FK input — the solve then feeds back into itself and lands
+// on two alternating solutions: the visible hand shiver. Restore the
+// authored pose on un-keyed chain bones before every solve.
+const IK_CHAIN_BONES = ['arm_upper_R', 'arm_lower_R', 'hand_R', 'arm_upper_L', 'arm_lower_L', 'hand_L']
+const ikChainRest = new Map<string, THREE.Quaternion>()
+export function captureIKChainRest(root: THREE.Object3D) {
+  for (const n of IK_CHAIN_BONES) {
+    const b = root.getObjectByName(n)
+    if (b) ikChainRest.set(n, b.quaternion.clone())
+  }
+}
+
+/** Two-bone IK: rotate `upper` and `lower` so `eff` (the wrist) reaches
+ *  `target` (world space). Elbow bend side follows the FK pose (pole = the
+ *  FK elbow direction, matching the graph's blendMode 'Effector'). */
+function solveTwoBoneIK(upper: THREE.Object3D, lower: THREE.Object3D, eff: THREE.Object3D, target: THREE.Vector3) {
+  const S = upper.getWorldPosition(new THREE.Vector3())
+  const E0 = lower.getWorldPosition(new THREE.Vector3())
+  const H0 = eff.getWorldPosition(new THREE.Vector3())
+  const upperLen = E0.distanceTo(S)
+  const lowerLen = H0.distanceTo(E0)
+  if (upperLen < 1e-6 || lowerLen < 1e-6) return
+  // Already at the grip: leave the FK pose alone. Forcing the last
+  // sub-centimetre step straightens the elbow to full extension (the idle
+  // grip target sits exactly at the arm's reach), where the elbow pole
+  // degenerates and the solve flickers between two solutions — the hand
+  // shiver. The IK only earns its keep when the gun has genuinely moved
+  // away from the arms (reload, draw).
+  if (H0.distanceTo(target) < 0.02 * (upperLen + lowerLen)) return
+  const dirST = target.clone().sub(S)
+  const D = THREE.MathUtils.clamp(dirST.length(), Math.abs(upperLen - lowerLen) + 1e-4, upperLen + lowerLen - 1e-4)
+  dirST.normalize()
+  // Pole: keep the elbow bending the same way as the FK pose.
+  const elbowDir = E0.clone().sub(S)
+  const pole = elbowDir.clone().addScaledVector(dirST, -elbowDir.dot(dirST))
+  if (pole.lengthSq() < 1e-8) pole.crossVectors(dirST, new THREE.Vector3(0, 1, 0))
+  if (pole.lengthSq() < 1e-8) pole.set(1, 0, 0)
+  pole.normalize()
+  const cosBeta = THREE.MathUtils.clamp(
+    (upperLen * upperLen + D * D - lowerLen * lowerLen) / (2 * upperLen * D), -1, 1)
+  const beta = Math.acos(cosBeta)
+  const E1 = S.clone()
+    .addScaledVector(dirST, upperLen * Math.cos(beta))
+    .addScaledVector(pole, upperLen * Math.sin(beta))
+  // Upper: world rotation that swings the elbow E0 -> E1.
+  const qUdelta = new THREE.Quaternion().setFromUnitVectors(
+    E0.clone().sub(S).normalize(), E1.clone().sub(S).normalize())
+  const qUworld = qUdelta.clone().multiply(upper.getWorldQuaternion(new THREE.Quaternion()))
+  // Where elbow/hand sit after the upper swing alone.
+  const E0r = E0.clone().sub(S).applyQuaternion(qUdelta).add(S)
+  const H0r = H0.clone().sub(E0).applyQuaternion(qUdelta).add(E0r)
+  // Lower: additional world rotation that lands the hand on the target.
+  const qLdelta = new THREE.Quaternion().setFromUnitVectors(
+    H0r.clone().sub(E0r).normalize(), target.clone().sub(E0r).normalize())
+  const oldLowerWorld = lower.getWorldQuaternion(new THREE.Quaternion())
+  const qLworld = qLdelta.multiply(qUdelta.clone().multiply(oldLowerWorld))
+  setWorldQuat(upper, qUworld)
+  setWorldQuat(lower, qLworld)
+}
+
+/** The game's RightHandIK/LeftHandIK layer, applied after the mixer pose.
+ *  `leftIK` mirrors the graph's WPN_DISABLE_LEFT_HAND_IK event (the game
+ *  frees the left hand from the grip while the clip handles the mag). */
+export function applyHandIK(root: THREE.Object3D, leftIK = true, mixer?: THREE.AnimationMixer) {
+  const animated = new Set<string>()
+  if (mixer) {
+    for (const a of (mixer as unknown as { _actions: { isRunning(): boolean; getClip(): { tracks: { name: string }[] } }[] })._actions) {
+      if (a?.isRunning()) for (const tr of a.getClip().tracks) animated.add(tr.name.split('.')[0])
+    }
+  }
+  for (const n of IK_CHAIN_BONES) {
+    const b = root.getObjectByName(n)
+    const q0 = ikChainRest.get(n)
+    if (b && q0 && mixer && !animated.has(n)) b.quaternion.copy(q0)
+  }
+  const upR = root.getObjectByName('arm_upper_R')
+  const loR = root.getObjectByName('arm_lower_R')
+  const haR = root.getObjectByName('hand_R')
+  const tgR = root.getObjectByName('wpnHand_R')
+  if (upR && loR && haR && tgR) solveTwoBoneIK(upR, loR, haR, tgR.getWorldPosition(new THREE.Vector3()))
+  if (leftIK) {
+    const upL = root.getObjectByName('arm_upper_L')
+    const loL = root.getObjectByName('arm_lower_L')
+    const haL = root.getObjectByName('hand_L')
+    const tgL = root.getObjectByName('wpnHand_L')
+    if (upL && loL && haL && tgL) solveTwoBoneIK(upL, loL, haL, tgL.getWorldPosition(new THREE.Vector3()))
+  }
+}

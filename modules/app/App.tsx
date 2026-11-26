@@ -6,7 +6,7 @@ import { crosshairToCanvas } from '@setposgg/cs2-crosshair/renderers'
 import type { Replay, Round, GrenadePath, PlayerState, PlayerConnectionEvent, KillEvent, MotionFrame, GameEvent } from './schema'
 import { radarCalibration, radarPoint } from './mapCalibration'
 import { decodeMsgpack, splitReplayBlob } from './msgpack'
-import { ViewmodelManager, viewmodelRuntime } from './viewmodel'
+import { ViewmodelManager, viewmodelRuntime, WEAPON_VIEWMODELS } from './viewmodel'
 
 // ---- parse cache (Tauri) ----------------------------------------------------
 // The parsed replay (MessagePack) + voice blob live on disk keyed by the demo
@@ -228,6 +228,7 @@ function App() {
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
   const [progressPercent,setProgressPercent]=useState(0)
+  const [vmPreload, setVmPreload] = useState<{done:number;total:number}|null>(null)
   const loadGeneration=useRef(0)
   const cancelPendingLoad=useRef<(()=>void)|null>(null)
   const parserWorker=useRef<Worker|null>(null)
@@ -918,7 +919,12 @@ function App() {
     api.viewmodel = viewmodels
     scene.add(camera)
     viewmodels.attach(camera)
-    // Viewmodels load lazily on first use (30+ models must not preload).
+    // Eagerly load every weapon model behind a startup loading screen so
+    // demo playback never stalls on a first-time load (each GLB now carries
+    // both arm sets, ~10-20 MB; ensure() reuses the same promises, so lazy
+    // loads during playback become cache hits).
+    setVmPreload({ done: 0, total: Object.keys(WEAPON_VIEWMODELS).length })
+    void viewmodels.preloadAll((d, t) => setVmPreload({ done: d, total: t })).finally(() => setVmPreload(null))
     let pointerId=-1,startX=0,startY=0
     const onDown=(e:PointerEvent)=>{if(runtimeRef.current.cameraMode!=='pov'||e.button!==0)return;pointerId=e.pointerId;startX=e.clientX;startY=e.clientY;renderer.domElement.setPointerCapture(e.pointerId);e.preventDefault()}
     const onUp=(e:PointerEvent)=>{if(pointerId===e.pointerId){const clicked=Math.hypot(e.clientX-startX,e.clientY-startY)<6;pointerId=-1;if(renderer.domElement.hasPointerCapture(e.pointerId))renderer.domElement.releasePointerCapture(e.pointerId);if(clicked){const rect=renderer.domElement.getBoundingClientRect(),pointer=new THREE.Vector2((e.clientX-rect.left)/rect.width*2-1,-((e.clientY-rect.top)/rect.height)*2+1),picker=new THREE.Raycaster();picker.setFromCamera(pointer,camera);const hit=picker.intersectObjects([...api.playerMeshes.values()],true).find(item=>item.object.visible);if(hit){for(const[id,root]of api.playerMeshes){if(hit.object===root||root.children.includes(hit.object as THREE.Object3D)){setFollowId(id);setCameraMode('pov');break}}}}}}
@@ -1143,6 +1149,7 @@ function App() {
 
   return <main className={`app-shell${replay ? ' has-replay' : ' empty-app'}`} onDragEnter={e=>{e.preventDefault();dropDepth.current++;setIsDropping(true)}} onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect='copy'}} onDragLeave={e=>{e.preventDefault();dropDepth.current=Math.max(0,dropDepth.current-1);if(!dropDepth.current)setIsDropping(false)}} onDrop={e=>{e.preventDefault();dropDepth.current=0;setIsDropping(false);const file=Array.from(e.dataTransfer.files).find(f=>f.name.toLowerCase().endsWith('.dem'));if(file)void loadFile(file);else{const dropped=e.dataTransfer.files[0];reportError('Drop a Counter-Strike 2 .dem file here.',{fileName:dropped?.name??'(unknown)',fileSize:dropped?.size??null,fileLastModified:dropped?.lastModified?new Date(dropped.lastModified).toISOString():'(not available)',stage:'Dropped file validation',progressPercent:0,errorName:'InvalidFileType',errorStack:''})}}}>
     {isDropping&&<div className="drop-overlay"><div><strong>Drop CS2 demo to open</strong><span>Files are read locally in your browser.</span></div></div>}
+    {vmPreload&&<div className="drop-overlay vm-preload" style={{pointerEvents:'auto'}}><div className="parsing-state"><h2>Preparing weapon models</h2><div className="parse-track"><div style={{width:`${Math.round(vmPreload.done/Math.max(1,vmPreload.total)*100)}%`}}/></div><span>{vmPreload.done} / {vmPreload.total} loaded</span></div></div>}
     <header className="topbar"><div className="brand"><span className="brand-wordmark">CS2</span><span className="brand-title">Demo Viewer</span></div><input ref={inputRef} type="file" accept=".dem" hidden onChange={e=>{void loadFile(e.currentTarget.files?.[0]);e.currentTarget.value=""}}/></header>
     <section className="body-grid">
       <aside className="sidebar"><div className="nav-item active">Demo Viewer</div></aside>

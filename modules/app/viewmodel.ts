@@ -8,6 +8,9 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK, captureIKChainRest, glbBytes, type ArmsModel } from './viewmodelArms'
+// vmtest.html imports these from here — keep the re-export.
+export { applyHandIK, captureIKChainRest }
 import type { Round, ShotEvent } from './schema'
 
 // Meters (the models' native space) to CS units. The player capsule stands
@@ -33,104 +36,6 @@ const { SCALE, POSITION, ROTATION } = { SCALE: VIEWMODEL_TRANSFORM.scale, POSITI
 // grip markers, which ride the weapon chain. The decompiled clips carry the
 // FK arm keys as a base only — without this IK the arms ignore the weapon's
 // motion during reloads/draws (gun swings up, arms stay planted).
-
-/** Overwrite obj's local quaternion so its WORLD rotation becomes qWorld. */
-function setWorldQuat(obj: THREE.Object3D, qWorld: THREE.Quaternion) {
-  const pq = new THREE.Quaternion()
-  obj.parent!.getWorldQuaternion(pq)
-  obj.quaternion.copy(pq.invert().multiply(qWorld))
-}
-
-// The IK writes into chain bones; the mixer only RESETS bones its running
-// clips key. For bones no clip keys, our own IK output persists into the
-// next frame's FK input — the solve then feeds back into itself and lands
-// on two alternating solutions: the visible hand shiver. Restore the
-// authored pose on un-keyed chain bones before every solve.
-const IK_CHAIN_BONES = ['arm_upper_R', 'arm_lower_R', 'hand_R', 'arm_upper_L', 'arm_lower_L', 'hand_L']
-const ikChainRest = new Map<string, THREE.Quaternion>()
-export function captureIKChainRest(root: THREE.Object3D) {
-  for (const n of IK_CHAIN_BONES) {
-    const b = root.getObjectByName(n)
-    if (b) ikChainRest.set(n, b.quaternion.clone())
-  }
-}
-
-/** Two-bone IK: rotate `upper` and `lower` so `eff` (the wrist) reaches
- *  `target` (world space). Elbow bend side follows the FK pose (pole = the
- *  FK elbow direction, matching the graph's blendMode 'Effector'). */
-function solveTwoBoneIK(upper: THREE.Object3D, lower: THREE.Object3D, eff: THREE.Object3D, target: THREE.Vector3) {
-  const S = upper.getWorldPosition(new THREE.Vector3())
-  const E0 = lower.getWorldPosition(new THREE.Vector3())
-  const H0 = eff.getWorldPosition(new THREE.Vector3())
-  const upperLen = E0.distanceTo(S)
-  const lowerLen = H0.distanceTo(E0)
-  if (upperLen < 1e-6 || lowerLen < 1e-6) return
-  // Already at the grip: leave the FK pose alone. Forcing the last
-  // sub-centimetre step straightens the elbow to full extension (the idle
-  // grip target sits exactly at the arm's reach), where the elbow pole
-  // degenerates and the solve flickers between two solutions — the hand
-  // shiver. The IK only earns its keep when the gun has genuinely moved
-  // away from the arms (reload, draw).
-  if (H0.distanceTo(target) < 0.02 * (upperLen + lowerLen)) return
-  const dirST = target.clone().sub(S)
-  const D = THREE.MathUtils.clamp(dirST.length(), Math.abs(upperLen - lowerLen) + 1e-4, upperLen + lowerLen - 1e-4)
-  dirST.normalize()
-  // Pole: keep the elbow bending the same way as the FK pose.
-  const elbowDir = E0.clone().sub(S)
-  const pole = elbowDir.clone().addScaledVector(dirST, -elbowDir.dot(dirST))
-  if (pole.lengthSq() < 1e-8) pole.crossVectors(dirST, new THREE.Vector3(0, 1, 0))
-  if (pole.lengthSq() < 1e-8) pole.set(1, 0, 0)
-  pole.normalize()
-  const cosBeta = THREE.MathUtils.clamp(
-    (upperLen * upperLen + D * D - lowerLen * lowerLen) / (2 * upperLen * D), -1, 1)
-  const beta = Math.acos(cosBeta)
-  const E1 = S.clone()
-    .addScaledVector(dirST, upperLen * Math.cos(beta))
-    .addScaledVector(pole, upperLen * Math.sin(beta))
-  // Upper: world rotation that swings the elbow E0 -> E1.
-  const qUdelta = new THREE.Quaternion().setFromUnitVectors(
-    E0.clone().sub(S).normalize(), E1.clone().sub(S).normalize())
-  const qUworld = qUdelta.clone().multiply(upper.getWorldQuaternion(new THREE.Quaternion()))
-  // Where elbow/hand sit after the upper swing alone.
-  const E0r = E0.clone().sub(S).applyQuaternion(qUdelta).add(S)
-  const H0r = H0.clone().sub(E0).applyQuaternion(qUdelta).add(E0r)
-  // Lower: additional world rotation that lands the hand on the target.
-  const qLdelta = new THREE.Quaternion().setFromUnitVectors(
-    H0r.clone().sub(E0r).normalize(), target.clone().sub(E0r).normalize())
-  const oldLowerWorld = lower.getWorldQuaternion(new THREE.Quaternion())
-  const qLworld = qLdelta.multiply(qUdelta.clone().multiply(oldLowerWorld))
-  setWorldQuat(upper, qUworld)
-  setWorldQuat(lower, qLworld)
-}
-
-/** The game's RightHandIK/LeftHandIK layer, applied after the mixer pose.
- *  `leftIK` mirrors the graph's WPN_DISABLE_LEFT_HAND_IK event (the game
- *  frees the left hand from the grip while the clip handles the mag). */
-export function applyHandIK(root: THREE.Object3D, leftIK = true, mixer?: THREE.AnimationMixer) {
-  const animated = new Set<string>()
-  if (mixer) {
-    for (const a of (mixer as unknown as { _actions: { isRunning(): boolean; getClip(): { tracks: { name: string }[] } }[] })._actions) {
-      if (a?.isRunning()) for (const tr of a.getClip().tracks) animated.add(tr.name.split('.')[0])
-    }
-  }
-  for (const n of IK_CHAIN_BONES) {
-    const b = root.getObjectByName(n)
-    const q0 = ikChainRest.get(n)
-    if (b && q0 && mixer && !animated.has(n)) b.quaternion.copy(q0)
-  }
-  const upR = root.getObjectByName('arm_upper_R')
-  const loR = root.getObjectByName('arm_lower_R')
-  const haR = root.getObjectByName('hand_R')
-  const tgR = root.getObjectByName('wpnHand_R')
-  if (upR && loR && haR && tgR) solveTwoBoneIK(upR, loR, haR, tgR.getWorldPosition(new THREE.Vector3()))
-  if (leftIK) {
-    const upL = root.getObjectByName('arm_upper_L')
-    const loL = root.getObjectByName('arm_lower_L')
-    const haL = root.getObjectByName('hand_L')
-    const tgL = root.getObjectByName('wpnHand_L')
-    if (upL && loL && haL && tgL) solveTwoBoneIK(upL, loL, haL, tgL.getWorldPosition(new THREE.Vector3()))
-  }
-}
 
 // Live transform: VIEWMODEL_TRANSFORM is the shipped default; the in-app
 // WEAPON POV sliders write into this holder so tuning survives model loads.
@@ -214,18 +119,39 @@ export class WeaponViewmodel {
   private actions: Record<string, THREE.AnimationAction> = {}
   private silencer: THREE.Object3D | null = null
   private root: THREE.Object3D
+  private ikRoot: THREE.Object3D
+  private arms: ArmsModel | null
   private queue: VmEvent[] = []
   private queueIdx = 0
   private lastT = -1
 
-  private constructor(private config: WeaponViewmodelConfig, gltfScene: THREE.Object3D, animations: THREE.AnimationClip[]) {
+  private constructor(private config: WeaponViewmodelConfig, gltfScene: THREE.Object3D, animations: THREE.AnimationClip[], arms: ArmsModel | null) {
     this.root = gltfScene
     this.group.add(gltfScene)
     this.group.scale.setScalar(viewmodelRuntime.scale)
     this.group.position.copy(viewmodelRuntime.position)
     this.group.rotation.copy(viewmodelRuntime.rotation)
     this.group.visible = false
-    this.mixer = new THREE.AnimationMixer(gltfScene)
+    if (arms) {
+      this.arms = arms
+      // Split-file scheme: this GLB carries only the weapon meshes + clips;
+      // re-bind them onto the shared arms skeleton. ONE mixer rooted at the
+      // arms root then drives arm bones AND weapon nodes (every clip track
+      // resolves under it after the weapon's duplicate bones are stripped).
+      bindWeaponToArms(gltfScene, arms)
+      this.mixer = new THREE.AnimationMixer(arms.root)
+      this.ikRoot = arms.root
+      // The arms root carries the runtime transform too (it is the rig the
+      // hands ride); keep it in sync with this group's.
+      arms.root.scale.copy(this.group.scale)
+      arms.root.position.copy(this.group.position)
+      arms.root.rotation.copy(this.group.rotation)
+    } else {
+      this.arms = null
+      // Legacy fallback (full GLBs with their own skeleton).
+      this.mixer = new THREE.AnimationMixer(gltfScene)
+      this.ikRoot = gltfScene
+    }
     for (const clip of animations) {
       // One-shot clips: three.js defaults to LoopRepeat, which made the
       // shoot animation cycle forever (slide moving with no shots) and
@@ -245,22 +171,27 @@ export class WeaponViewmodel {
       if (done && done !== 'idle') this.play('idle')
     })
     gltfScene.traverse(o => { if (o.name === (config.silencerBone ?? 'silencer')) this.silencer = o })
-    // Capture the IK chain's authored pose before any mixer.update (see
-    // applyHandIK).
-    captureIKChainRest(gltfScene)
+    if (!arms) {
+      // Legacy: capture the IK chain's authored pose before any mixer.update.
+      captureIKChainRest(gltfScene)
+    }
     // Full FP rigs ship an idle clip (hands breathe); play it so the
     // viewmodel isn't a frozen pose between shots.
     this.actions['idle']?.reset().play()
   }
 
-  static async load(config: WeaponViewmodelConfig): Promise<WeaponViewmodel | null> {
+  static async load(config: WeaponViewmodelConfig, arms: ArmsModel | null): Promise<WeaponViewmodel | null> {
     try {
       const loader = new GLTFLoader()
       // Compressed viewmodels (meshopt + webp via gltf-transform) need the
       // meshopt decoder registered on every load.
       loader.setMeshoptDecoder(MeshoptDecoder)
-      const gltf = await loader.loadAsync(`/models/${config.file}`)
-      return new WeaponViewmodel(config, gltf.scene, gltf.animations)
+      const cached = glbBytes.get(config.file)
+      const gltf = cached
+        ? await new Promise<{ scene: THREE.Object3D; animations: THREE.AnimationClip[] }>((res, rej) =>
+            loader.parse(cached, '', g => res(g as never), rej))
+        : await loader.loadAsync(`/models/${config.file}`)
+      return new WeaponViewmodel(config, gltf.scene, gltf.animations, arms)
     } catch (e) {
       console.warn(`viewmodel: ${config.label} model failed to load`, e)
       return null
@@ -318,7 +249,7 @@ export class WeaponViewmodel {
     // fires WPN_DISABLE_LEFT_HAND_IK when the mag ejects).
     const reloadName = this.config.anims?.reload ?? 'reload'
     const reloading = this.actions[reloadName]?.isRunning() ?? false
-    applyHandIK(this.root, !reloading, this.mixer)
+    applyHandIK(this.ikRoot, !reloading, this.mixer)
     this.lastT = t
   }
 
@@ -330,17 +261,19 @@ export class WeaponViewmodel {
     else this.play('idle') // no draw clip in this model: at least un-freeze
   }
 
-  /** Show the arm set matching the followed player's side: the pack ships
-   *  both the T arms (bare arm + fingerless gloves, 'weapon_arms') and the
-   *  CT arms (SAS bare arm + hardknuckle gloves + sleeve, prefixed 'ct_').
-   *  Weapon meshes stay visible either way. */
+  /** Show the arm set matching the followed player's side. With the split
+   *  files the arm meshes live in the shared arms model; legacy full GLBs
+   *  carry them inside this group. */
   setTeam(side: 'CT' | 'T' | undefined) {
-    const ct = side === 'CT'
-    this.group.traverse(o => {
-      const name = o.name || ''
-      if (/^ct_/.test(name)) o.visible = ct
-      else if (/weapon_arms/.test(name) && (o as THREE.Mesh).isMesh) o.visible = !ct
-    })
+    if (this.arms) setArmsTeam(side)
+    else {
+      const ct = side === 'CT'
+      this.group.traverse(o => {
+        const name = o.name || ''
+        if (/^ct_/.test(name)) o.visible = ct
+        else if (/weapon_arms/.test(name) && (o as THREE.Mesh).isMesh) o.visible = !ct
+      })
+    }
   }
 
   private play(name: string) {
@@ -358,8 +291,12 @@ export class WeaponViewmodel {
     }
     const dur = TRANSITION_IN[name] ?? 0.2
     for (const other of Object.values(this.actions)) if (other !== a && other.isRunning()) other.fadeOut(dur)
+    // Rapid fire re-triggers the attack state instantly (the graph has no
+    // attack→attack blend — blending a restarting clip against the running
+    // one left the hands at the rest pose while the gun recoiled).
+    const wasRunning = a.isRunning()
     a.reset()
-    if (dur > 0) a.fadeIn(dur)
+    if (dur > 0 && !wasRunning) a.fadeIn(dur)
     a.play()
   }
 
@@ -389,14 +326,31 @@ export class ViewmodelManager {
   private lastKey = ''
   private lastWeapon: string | null = null
   private preloading = false
+  private arms: ArmsModel | null = null
+  private armsAttached = false
 
-  /* ensure() runs from update() on first use of a weapon; preloadAll()
-   * below warms the SAME cache at startup so playback never stalls. */
+  /* ensure() warms the shared arms model first, then loads the weapon.
+   * preloadAll() runs the same path at startup behind the loading screen. */
+
+  private async ensureArms(): Promise<ArmsModel | null> {
+    const arms = await loadArmsModel()
+    if (arms && !this.armsAttached && this.camera) {
+      // The arms ride the camera exactly like the weapon groups; apply the
+      // same runtime transform (applyTransform keeps them in sync).
+      this.camera.add(arms.root)
+      arms.root.scale.setScalar(viewmodelRuntime.scale)
+      arms.root.position.copy(viewmodelRuntime.position)
+      arms.root.rotation.copy(viewmodelRuntime.rotation)
+      this.armsAttached = true
+    }
+    this.arms = arms
+    return arms
+  }
 
   private ensure(config: WeaponViewmodelConfig): Promise<WeaponViewmodel | null> {
     let p = this.loaded.get(config.label)
     if (!p) {
-      p = WeaponViewmodel.load(config).then(vm => {
+      p = this.ensureArms().then(arms => WeaponViewmodel.load(config, arms)).then(vm => {
         if (vm && this.camera) vm.attach(this.camera)
         return vm
       })
@@ -405,14 +359,17 @@ export class ViewmodelManager {
     return p
   }
 
-  /** Eagerly load every registered weapon behind the startup loading
-   * screen (each GLB now carries both arm sets, ~10-20 MB). Loads a few in
-   * parallel and reports (done, total). Runs once per app launch; the
-   * per-weapon cache is shared with ensure(), so demo playback hits only
-   * cache hits afterwards. */
+  /** Eagerly fetch every weapon GLB behind the startup loading screen.
+   *  Downloads bytes only (construction is lazy in ensure()): instantiating
+   *  all 35 skinned models at once decoded gigabytes of texture data and
+   *  crashed the tab. Fetching is fast, so the screen shows real progress
+   *  and the first weapon switch afterwards costs one in-memory parse,
+   *  not a network round trip. */
   async preloadAll(onProgress?: (done: number, total: number) => void): Promise<void> {
     if (this.preloading) return
     this.preloading = true
+    // Warm the shared arms model first (one decode, used by every weapon).
+    await this.ensureArms()
     const configs = Object.values(WEAPON_VIEWMODELS)
     const total = configs.length
     let done = 0
@@ -421,7 +378,15 @@ export class ViewmodelManager {
     const worker = async () => {
       while (next < configs.length) {
         const config = configs[next++]!
-        try { await this.ensure(config) } catch { /* load() logs its own errors */ }
+        try {
+          if (!glbBytes.has(config.file)) {
+            const buf = await fetch(`/models/${config.file}`).then(r => {
+              if (!r.ok) throw new Error(String(r.status))
+              return r.arrayBuffer()
+            })
+            glbBytes.set(config.file, buf)
+          }
+        } catch (e) { console.warn(`viewmodel: ${config.label} preload failed`, e) }
         done++
         onProgress?.(done, total)
       }
@@ -460,7 +425,13 @@ export class ViewmodelManager {
       const vm = await p
       vm?.update(t, dt, false, opts.side)
     }
-    if (!config) return
+    if (!config) {
+      // No viewmodel to show (third-person / dead / knife): hide the shared
+      // arms too.
+      if (this.arms) this.arms.root.visible = false
+      return
+    }
+    if (this.arms) this.arms.root.visible = true
     const vm = await this.ensure(config)
     if (!vm) return
     // Rebuild the queue when the round / followed player / weapon changes.
@@ -479,8 +450,14 @@ export class ViewmodelManager {
     this.camera = camera
   }
 
-  /** Push the live transform to every loaded viewmodel. */
+  /** Push the live transform to every loaded viewmodel (and the shared
+   *  arms root — the rig the hands ride must move with them). */
   applyTransform() {
+    if (this.arms) {
+      this.arms.root.scale.setScalar(viewmodelRuntime.scale)
+      this.arms.root.position.copy(viewmodelRuntime.position)
+      this.arms.root.rotation.copy(viewmodelRuntime.rotation)
+    }
     for (const p of this.loaded.values()) void p.then(vm => vm?.applyTransform())
   }
 

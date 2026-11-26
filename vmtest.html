@@ -19,6 +19,7 @@
   <button data-act="shoot_unsilenced">shoot_unsilenced</button>
   <button data-act="reload">reload</button>
   <button id="stopact">STOP → idle</button>
+  <button id="spray">SPRAY (hold LMB)</button>
   <span class="grp"><label><input type="checkbox" id="pov" checked> POV framing</label></span>
   <span class="grp" style="background:#1c3a5e;border-radius:4px;padding:2px 8px;color:#9cc8ff;font-weight:700">▼ ARMS + HANDS + CAMERA (moves the whole viewmodel)</span>
   <span class="grp" id="tuners"></span>
@@ -33,7 +34,8 @@ window.addEventListener("unhandledrejection", e=>window.__warns.push("REJECTION 
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { VIEWMODEL_TRANSFORM as T, applyHandIK, captureIKChainRest } from '/modules/app/viewmodel.ts'
+import { VIEWMODEL_TRANSFORM as T } from '/modules/app/viewmodel.ts'
+import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK } from '/modules/app/viewmodelArms.ts?b=5'
 import * as T3 from 'three'
 window.__T3 = T3
 
@@ -64,19 +66,27 @@ let gltfSceneRef = null
 // compressed GLBs (meshopt) need the decoder registered.
 const modelFile=new URLSearchParams(location.search).get('model')||'usp_silencer.glb'
 const loader=new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder)
-loader.load('/models/'+modelFile+'?v='+Date.now(), gltf => {
+// Split-file scheme: load the shared arms (both arm sets + skeleton), then
+// the weapon body, which re-binds onto the arms skeleton. ONE mixer rooted
+// at the arms root drives everything (every clip track resolves there).
+loadArmsModel().then(arms => {
+  if (!arms) { document.title='arms load error'; return }
+  camera.add(arms.root)
+  arms.root.scale.setScalar(T.scale); arms.root.position.copy(T.position); arms.root.rotation.copy(T.rotation)
+  window.__armsRoot = arms.root
+  loader.load('/models/'+modelFile+'?v='+Date.now(), gltf => {
   gltfSceneRef = gltf.scene
   vmRoot = new THREE.Group()
   vmRoot.add(gltf.scene)
   vmRoot.scale.setScalar(T.scale)
   vmRoot.position.copy(T.position)
   vmRoot.rotation.copy(T.rotation)
+  bindWeaponToArms(gltf.scene, arms)
   gltf.scene.traverse(o => { if (o.name === 'silencer') silencer = o })
-  mixer = new THREE.AnimationMixer(gltf.scene)
+  mixer = new THREE.AnimationMixer(arms.root)
   for (const clip of gltf.animations) actions[clip.name] = mixer.clipAction(clip)
-  // Capture the IK chain's authored pose before any mixer.update — the IK
-  // needs it to restore un-keyed chain bones (see applyHandIK).
-  captureIKChainRest(gltf.scene)
+  // (The IK chain's rest pose is captured inside loadArmsModel, before any
+  // animation runs.)
   // Transition durations from the game's animgraphs (m_flDurationSeconds):
   // Reload 0.2, Idle 0.2, Attack 0.2, Inspect 0.3, Deploy 0.0.
   const TRANSITION_IN = { reload: 0.2, reload_silent: 0.2, idle: 0.2, shoot: 0.2, shoot1: 0.2, shoot2: 0.2, shoot3: 0.2, inspect: 0.3, draw: 0 }
@@ -96,6 +106,7 @@ loader.load('/models/'+modelFile+'?v='+Date.now(), gltf => {
   // Full FP rigs: the grip pose lives in the idle clip (the rest pose is the
   // hanging reference pose), so start it like the app does.
   actions['idle']?.reset().play()
+  setArmsTeam('T')
   camera.add(vmRoot)
   window.__scene = gltf.scene
   window.__camera = camera
@@ -104,7 +115,8 @@ loader.load('/models/'+modelFile+'?v='+Date.now(), gltf => {
   window.__actions = actions
   buildGunTuners()
   document.title = 'loaded'
-}, undefined, e => { document.title = 'load error'; console.error(e) })
+  }, undefined, e => { document.title = 'load error'; console.error(e) })
+}, undefined)
 
 // Tuner sliders bound live to the shared transform.
 const state = { x: T.position.x, y: T.position.y, z: T.position.z, s: T.scale, ry: T.rotation.y, rx: T.rotation.x, rz: T.rotation.z }
@@ -219,17 +231,20 @@ document.getElementById('stopact').onclick = () => {
   for (const [k, act] of Object.entries(actions)) { if (k !== 'idle' && act.isRunning()) act.fadeOut(0.2) }
   window.__play('idle')
 }
+// SPRAY: simulates holding left mouse — fires the shoot chain at the AK's
+// 600 RPM cadence (100 ms), alternating the shoot1/2/3 attack clips the
+// same way the app's shot events do.
+document.getElementById('spray').onclick = () => {
+  const cyc = ['shoot1', 'shoot2', 'shoot3']
+  for (let k = 0; k < 10; k++) setTimeout(() => window.__play(cyc[k % 3]), k * 100)
+}
 // T/CT arm set toggle: the pack ships both arm sets ('weapon_arms' = T,
 // 'ct_'-prefixed = CT); the app switches automatically by player side.
 let curTeam = 'T'
 document.getElementById('sidesw').onclick = () => {
   curTeam = curTeam === 'T' ? 'CT' : 'T'
   document.getElementById('sidesw').textContent = 'arms: ' + curTeam
-  gltfSceneRef?.traverse(o => {
-    const n = o.name || ''
-    if (/^ct_/.test(n)) o.visible = curTeam === 'CT'
-    else if (/weapon_arms/.test(n) && o.isMesh) o.visible = curTeam === 'T'
-  })
+  setArmsTeam(curTeam === 'CT' ? 'CT' : 'T')
 }
 document.getElementById('pov').onchange = e => { applyMode() }
 function applyMode() {
@@ -282,7 +297,7 @@ function loop() {
   mixer.update(dt)
   // Game layer: IK-solve the arms onto the weapon grips. Left IK follows
   // the game's WPN_DISABLE_LEFT_HAND_IK (off while reload plays).
-  if (window.__scene) applyHandIK(window.__scene, !(actions['reload']?.isRunning()), mixer)
+  if (window.__armsRoot) applyHandIK(window.__armsRoot, !(actions['reload']?.isRunning()), mixer)
   const pov = document.getElementById('pov').checked
   if (pov) {
     camera.position.set(0, 0, 0)

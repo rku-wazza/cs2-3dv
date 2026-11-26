@@ -26,6 +26,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const [modelDir, clipsDir, outPath] = process.argv.slice(2)
+// VM_PACK_MODE: 'full' (one self-contained GLB — legacy), 'arms' (shared
+// arms.glb: both arm sets + the full skeleton, no weapon, no clips),
+// 'weapon' (weapon meshes + clips only; re-binds onto arms.glb at runtime).
+const PACK_MODE = process.env.VM_PACK_MODE ?? 'full'
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS)
 
 // ---- the template: a full-rig clip document (idle preferred) --------------
@@ -65,7 +69,10 @@ let bodyMagVerts = 0
 // under wpn = inv(wpn world) * weapon-root world. Skipping the composition
 // drops the arms root_motion's built-in orientation (Source 2 convention)
 // and the gun renders twisted ~120° inside the rig (barrel up).
-{
+// (All pack modes need this: the arms doc's weapon-chain nodes must sit
+// under the 'wpn' mount bone so weapon GLBs re-bound onto this skeleton
+// follow the mount.)
+if (true) {
   const wpn = doc.getRoot().listNodes().find(n => n.getName() === 'wpn')
   const weaponRoot = scene.listChildren().find(n => n.getName() !== 'viewmodel' && !/empty/.test(n.getName()))
   if (wpn && weaponRoot) {
@@ -101,7 +108,8 @@ let bodyMagVerts = 0
   }
 }
 // Skins we create during grafting must survive the merged-in cleanup below.
-const keepSkins = new Set([templateArmsSkin, templateWeaponSkin])
+// In arms mode the weapon skin is orphaned (no weapon meshes to bind).
+const keepSkins = new Set(PACK_MODE === 'arms' ? [templateArmsSkin] : [templateArmsSkin, templateWeaponSkin])
 
 /** Re-skin every primitive of a mesh onto the template joints.
  *  remap[k] = template joint index for vertex joint value k (source NODE
@@ -511,7 +519,7 @@ const bodyGltf = gltfs.filter(f => !/_mag\.gltf$/.test(f))
 const magGltfs = gltfs.filter(f => /_mag\.gltf$/.test(f))
 const armsRef = templateArmsSkin.listJoints().map(j => j.getName())
 const weaponRef = templateWeaponSkin.listJoints().map(j => j.getName())
-await graftMesh(armsPath, templateArmsSkin, armsRef, 'arms')
+if (PACK_MODE !== 'weapon') await graftMesh(armsPath, templateArmsSkin, armsRef, 'arms')
 // CT arm set: the SAS first-person arms (bare arm + hardknuckle gloves +
 // sleeve), taken from the WORKING variant export — the base ctm_sas.gltf
 // is broken (its buffer byteLength overruns the .bin, the FP meshes'
@@ -522,7 +530,7 @@ await graftMesh(armsPath, templateArmsSkin, armsRef, 'arms')
 // 'ct_' so the runtime shows T or CT arms by team.
 const ctArmsPath = process.env.CT_ARMS_GLTF
   ?? path.join(modelDir, '..', '..', '..', 'agents', 'models', 'ctm_sas', 'ctm_sas_variantf.gltf')
-if (fs.existsSync(ctArmsPath)) {
+if (PACK_MODE !== 'weapon' && fs.existsSync(ctArmsPath)) {
   await graftMesh(ctArmsPath, templateArmsSkin, armsRef, 'ctarms', {
     dropAnims: true,
     meshFilter: /firstperson/,
@@ -565,6 +573,7 @@ if (fs.existsSync(ctArmsPath)) {
   console.log('no CT arms export found - packing T arms only')
 }
 let weaponWorld = null
+if (PACK_MODE !== 'arms') {
 await graftMesh(path.join(modelDir, bodyGltf), templateWeaponSkin, weaponRef, 'weapon',
   { saveWorldMap: (m) => { weaponWorld = m } })
 if (magBone && bodyMagVerts >= 500) {
@@ -578,15 +587,25 @@ if (magBone && bodyMagVerts >= 500) {
 } else {
   for (const f of magGltfs) await graftMesh(path.join(modelDir, f), templateWeaponSkin, weaponRef, 'weapon')
 }
+}
 
 // ---- bring in every other clip's animations, re-targeted -------------------
+// (arms mode ships no animations — the per-weapon GLBs carry the clips.)
+if (PACK_MODE === 'arms') {
+  for (const a of doc.getRoot().listAnimations()) a.dispose()
+  // Orphaned skins beyond the kept set (the weapon skin has no meshes to
+  // bind in arms mode).
+  for (const skin of doc.getRoot().listSkins().slice()) {
+    if (!keepSkins.has(skin)) skin.dispose()
+  }
+}
 // The weapon model doc embedded weapon-only clips (shoot/reload/…) —
 // prefix them so the full-rig FP clips own the normalized names.
 for (const a of doc.getRoot().listAnimations()) {
   const base = a.getName().split('/').pop() || a.getName()
   if (MODEL_DOC_CLIP.test(base) && !base.startsWith('model_') && !templateClips.has(base)) a.setName('model_' + base)
 }
-for (const f of clipFiles) {
+for (const f of (PACK_MODE === 'arms' ? [] : clipFiles)) {
   if (f === idleFile) continue
   const clip = await io.read(path.join(clipsDir, f))
   const clipNodes = clip.getRoot().listNodes()
