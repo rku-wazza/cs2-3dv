@@ -438,6 +438,26 @@ export class ViewmodelManager {
    *  crashed the tab. Fetching is fast, so the screen shows real progress
    *  and the first weapon switch afterwards costs one in-memory parse,
    *  not a network round trip. */
+  /** After the byte-only preload, construct the actual viewmodels (GLB parse,
+   *  skeleton, mixer, KTX2 texture upload) one at a time in the background,
+   *  yielding between each so playback frames keep rendering. By the time a
+   *  player switches to a weapon it is already built — no first-use hitch.
+   *  (Eager construction used to OOM the tab in the pre-KTX2 era when every
+   *  weapon carried full arm sets and RGBA textures; with per-weapon GLBs and
+   *  GPU-compressed textures the footprint is modest.) */
+  async warmupAll(onProgress?: (done: number, total: number) => void): Promise<void> {
+    const configs = Object.values(WEAPON_VIEWMODELS)
+    const total = configs.length
+    let done = 0
+    for (const config of configs) {
+      await this.ensure(config)
+      done++
+      onProgress?.(done, total)
+      // Yield to the event loop: keep the render loop responsive.
+      await new Promise(r => setTimeout(r, 50))
+    }
+  }
+
   async preloadAll(onProgress?: (done: number, total: number) => void): Promise<void> {
     if (this.preloading) return
     this.preloading = true
