@@ -9,6 +9,15 @@ echo "==> [1/4] Checking dependencies"
 pnpm install
 
 echo "==> [2/4] Compiling the app (frontend + Rust)"
+# mold (the fast linker, if present in ~/.local/opt) — run the whole compile
+# through `mold -run`, which transparently redirects every `ld` invocation to
+# mold. The default GNU ld can take minutes on this app's link; mold seconds.
+MOLD_BIN="$HOME/.local/opt/mold/bin/mold"
+if [ -x "$MOLD_BIN" ]; then
+    CARGO_RUN=("$MOLD_BIN" -run)
+else
+    CARGO_RUN=()
+fi
 # Tauri embeds the whole frontend (assets included) INTO the Rust binary at
 # compile time. Force cargo to recompile so a build can never wrap stale
 # embedded assets (the 25 Nov incident: a "successful" build shipped the
@@ -17,7 +26,7 @@ touch src-tauri/src/main.rs
 pnpm build  # tsc + vite: the frontend that Tauri embeds
 # Tauri's own bundling step fails on this machine, so we tolerate its failure:
 # it still compiles everything and prepares the AppDir that we bundle ourselves.
-pnpm exec tauri build --bundles appimage || true
+"${CARGO_RUN[@]}" pnpm exec tauri build --bundles appimage || true
 
 BUNDLE_DIR="src-tauri/target/release/bundle/appimage"
 APPDIR="$PWD/$BUNDLE_DIR/CS2 Demo Viewer.AppDir"
