@@ -38,3 +38,11 @@ custom-protocol = ["tauri/custom-protocol"]
 # the rebuild after a frontend-only change is a small incremental pass.
 [profile.release]
 incremental = true
+
+# The app crate is glue code (IPC, windows, cache): compiling it at opt-level 3
+# peaked rustc at ~3.7 GB and got OOM-killed on the 7.8 GB machine. opt-level 2
+# + 16 codegen units keep it well under that with no noticeable runtime cost.
+# The demo parser crate keeps its own thin-LTO/opt-3 settings.
+[profile.release.package."cs2-demo-viewer"]
+opt-level = 2
+codegen-units = 16
