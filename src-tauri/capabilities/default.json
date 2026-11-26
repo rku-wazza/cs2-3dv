@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default permissions for the main window and the boot splash window: without core:event the webviews' emit() calls are silently denied and the splash never receives the preload progress.",
+  "windows": ["main", "splash"],
+  "permissions": ["core:default"]
+}
