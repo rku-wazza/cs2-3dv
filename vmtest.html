@@ -35,7 +35,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { VIEWMODEL_TRANSFORM as T } from '/modules/app/viewmodel.ts'
-import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK } from '/modules/app/viewmodelArms.ts?b=5'
+import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK, initKTX2, makeGltfLoader } from '/modules/app/viewmodelArms.ts?b=8'
 import * as T3 from 'three'
 window.__T3 = T3
 
@@ -65,7 +65,7 @@ let gltfSceneRef = null
 // ?model=<file> picks any viewmodel GLB (defaults to the shipped USP-S);
 // compressed GLBs (meshopt) need the decoder registered.
 const modelFile=new URLSearchParams(location.search).get('model')||'usp_silencer.glb'
-const loader=new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder)
+initKTX2(renderer); const loader = makeGltfLoader()
 // Split-file scheme: load the shared arms (both arm sets + skeleton), then
 // the weapon body, which re-binds onto the arms skeleton. ONE mixer rooted
 // at the arms root drives everything (every clip track resolves there).

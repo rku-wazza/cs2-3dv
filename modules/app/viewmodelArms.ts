@@ -11,6 +11,28 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
+
+/** KTX2 (basis universal) textures keep the GPU-side compression, cutting
+ *  texture RAM ~4x vs decoded webp. One loader per app, created lazily —
+ *  detectSupport needs the renderer. */
+let ktx2Loader: KTX2Loader | null = null
+export function initKTX2(renderer: THREE.WebGLRenderer) {
+  if (!ktx2Loader) {
+    ktx2Loader = new KTX2Loader()
+      .setTranscoderPath('/') // the loader appends basis_transcoder.{js,wasm}
+      .detectSupport(renderer)
+  }
+}
+
+/** One configured GLTFLoader: meshopt + KTX2 (if initialized). */
+export function makeGltfLoader(): GLTFLoader {
+  const loader = new GLTFLoader()
+  // Compressed viewmodels (meshopt + ktx2/webp) need the decoders.
+  loader.setMeshoptDecoder(MeshoptDecoder)
+  if (ktx2Loader) loader.setKTX2Loader(ktx2Loader)
+  return loader
+}
 
 export type ArmsModel = {
   /** Attached to the POV camera once; never disposed for the app lifetime. */
@@ -35,9 +57,7 @@ export function loadArmsModel(): Promise<ArmsModel | null> {
   if (armsPromise) return armsPromise
   const p: Promise<ArmsModel | null> = (async () => {
     try {
-      const loader = new GLTFLoader()
-      // Compressed viewmodels (meshopt + webp) need the decoder registered.
-      loader.setMeshoptDecoder(MeshoptDecoder)
+      const loader = makeGltfLoader()
       const gltf = await loader.loadAsync('/models/arms.glb')
       const root = gltf.scene as THREE.Group
       let sk: THREE.Skeleton | null = null

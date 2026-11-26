@@ -8,7 +8,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK, captureIKChainRest, glbBytes, type ArmsModel } from './viewmodelArms'
+import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK, captureIKChainRest, glbBytes, makeGltfLoader, type ArmsModel } from './viewmodelArms'
 // vmtest.html imports these from here — keep the re-export.
 export { applyHandIK, captureIKChainRest }
 import type { Round, ShotEvent } from './schema'
@@ -182,10 +182,7 @@ export class WeaponViewmodel {
 
   static async load(config: WeaponViewmodelConfig, arms: ArmsModel | null): Promise<WeaponViewmodel | null> {
     try {
-      const loader = new GLTFLoader()
-      // Compressed viewmodels (meshopt + webp via gltf-transform) need the
-      // meshopt decoder registered on every load.
-      loader.setMeshoptDecoder(MeshoptDecoder)
+      const loader = makeGltfLoader()
       const cached = glbBytes.get(config.file)
       const gltf = cached
         ? await new Promise<{ scene: THREE.Object3D; animations: THREE.AnimationClip[] }>((res, rej) =>

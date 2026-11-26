@@ -7,6 +7,7 @@ import type { Replay, Round, GrenadePath, PlayerState, PlayerConnectionEvent, Ki
 import { radarCalibration, radarPoint } from './mapCalibration'
 import { decodeMsgpack, splitReplayBlob } from './msgpack'
 import { ViewmodelManager, viewmodelRuntime, WEAPON_VIEWMODELS } from './viewmodel'
+import { initKTX2 } from './viewmodelArms'
 
 // ---- parse cache (Tauri) ----------------------------------------------------
 // The parsed replay (MessagePack) + voice blob live on disk keyed by the demo
@@ -916,6 +917,8 @@ function App() {
     // Weapon viewmodels: the manager attaches loaded models to the camera
     // itself (camera must be in the scene graph for children to render).
     const viewmodels = new ViewmodelManager()
+    // KTX2 decode support must be probed before any viewmodel loads.
+    initKTX2(renderer)
     api.viewmodel = viewmodels
     scene.add(camera)
     viewmodels.attach(camera)
