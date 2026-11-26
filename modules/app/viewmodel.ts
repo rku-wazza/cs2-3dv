@@ -232,6 +232,10 @@ export class WeaponViewmodel {
     }
   }
 
+  /** Weapon meshes tracked in the shared arms skeleton (ghost-guard input). */
+  get holderMeshes(): THREE.Mesh[] { return this.sharedHolders }
+  get label(): string { return this.config.label }
+
   /** Attach to the POV camera (camera must be part of the scene graph). */
   attach(camera: THREE.Camera) {
     if (this.group.parent !== camera) camera.add(this.group)
@@ -598,10 +602,45 @@ export class ViewmodelManager {
       vmLog('draw', `${config.label}: deploy triggered on spawn/switch`)
     }
     vm.update(t, dt, true, opts.side)
+    this.sweepArmsGhost(vm)
   }
 
   attach(camera: THREE.Camera) {
     this.camera = camera
+  }
+
+  /** Meshes that belong to the shared arms model itself (gloves, sleeves,
+   *  both arm sets) — the ghost guard must never touch these; setArmsTeam
+   *  toggles them by team. */
+  private armsOwnMeshes: Set<THREE.Mesh> | null = null
+  private ghostLogged = new Set<string>()
+  private sweepFrame = 0
+
+  /** Self-healing visibility guard for the shared arms skeleton. Despite
+   *  every tracked path being balanced in the logs, a visible weapon mesh
+   *  has kept haunting non-AK viewmodels (the un-killable AK-47 stock over
+   *  the M4A4/USP). Whatever creates it, the guard force-hides any mesh
+   *  under the arms root that is visible while NOT belonging to the active
+   *  viewmodel's holders — and logs each unique offender once with its
+   *  parent, so the real cause shows up in the run log. Runs AFTER the
+   *  active viewmodel's update(true) so its holders are whitelisted. */
+  private sweepArmsGhost(active: WeaponViewmodel | null) {
+    if (!this.arms || !this.armsOwnMeshes) return
+    this.sweepFrame++
+    if (this.sweepFrame % 10 !== 0) return
+    const allowed = new Set(active?.holderMeshes ?? [])
+    this.arms.root.traverse(o => {
+      const m = o as THREE.Mesh
+      if (!m.isMesh || !m.visible) return
+      if (this.armsOwnMeshes!.has(m)) return
+      if (allowed.has(m)) return
+      const id = m.uuid
+      if (!this.ghostLogged.has(id)) {
+        this.ghostLogged.add(id)
+        vmLog('ghost', `hid unmanaged visible mesh "${m.name || '(unnamed)'}" (parent "${m.parent?.name ?? '?'}") — active: ${active ? active.label : 'none'}`)
+      }
+      m.visible = false
+    })
   }
 
   /** Push the live transform to every loaded viewmodel (and the shared
