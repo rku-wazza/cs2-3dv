@@ -289,7 +289,7 @@ export class WeaponViewmodel {
       vmLog('ik', `${this.config.label}: left-hand IK ${reloading ? 'DISABLED (reload clip running)' : 're-enabled'}`)
       this.lastReloadFlag = reloading
     }
-    applyHandIK(this.ikRoot, !reloading, this.mixer)
+    applyHandIK(this.ikRoot, !reloading, this.mixer, dt)
     this.lastT = t
   }
 

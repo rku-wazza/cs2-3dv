@@ -248,7 +248,14 @@ function solveTwoBoneIK(upper: THREE.Object3D, lower: THREE.Object3D, eff: THREE
 /** The game's RightHandIK/LeftHandIK layer, applied after the mixer pose.
  *  `leftIK` mirrors the graph's WPN_DISABLE_LEFT_HAND_IK event (the game
  *  frees the left hand from the grip while the clip handles the mag). */
-export function applyHandIK(root: THREE.Object3D, leftIK = true, mixer?: THREE.AnimationMixer) {
+/** The game's LeftHandIK re-enable BLENDS the hand onto the grip over 0.2 s
+ *  (viewmodel.vnmgraph: LeftHandIK m_flBlendTimeSeconds = 0.2; RightHandIK
+ *  snaps, blendTime 0.0). This ramps the solved pose in from the FK pose. */
+const IK_BLEND_SECONDS = 0.2
+const ikBlend = { L: 1 }
+let ikLeftPrev: boolean | null = null
+
+export function applyHandIK(root: THREE.Object3D, leftIK = true, mixer?: THREE.AnimationMixer, dt = 1 / 60) {
   const animated = new Set<string>()
   if (mixer) {
     for (const a of (mixer as unknown as { _actions: { isRunning(): boolean; getClip(): { tracks: { name: string }[] } }[] })._actions) {
@@ -270,12 +277,35 @@ export function applyHandIK(root: THREE.Object3D, leftIK = true, mixer?: THREE.A
   else logIkBranch('IK-R', 'SKIP', 'missing chain bones')
   const leftState = leftIK ? 'ENABLED' : 'DISABLED'
   logIkBranch('IK-L', leftState, leftIK ? '' : '(reload frees the left hand)')
+  if (leftIK !== ikLeftPrev) {
+    if (ikLeftPrev === false && leftIK) {
+      ikBlend.L = 0
+      logIkBranch('IK-L', 'BLEND-IN', 'left IK re-enabled: blending hand onto grip over 0.2s (game LeftHandIK blendTime)')
+    }
+    ikLeftPrev = leftIK
+  }
   if (leftIK) {
     const upL = root.getObjectByName('arm_upper_L')
     const loL = root.getObjectByName('arm_lower_L')
     const haL = root.getObjectByName('hand_L')
     const tgL = root.getObjectByName('wpnHand_L')
-    if (upL && loL && haL && tgL) solveTwoBoneIK(upL, loL, haL, tgL.getWorldPosition(new THREE.Vector3()))
-    else logIkBranch('IK-L', 'SKIP', 'missing chain bones')
+    if (upL && loL && haL && tgL) {
+      // Capture the FK pose before the solve so the blend can slerp between
+      // the animated arm and the fully-solved arm while ramping in.
+      const fkQ = ikBlend.L < 1
+        ? [upL.quaternion.clone(), loL.quaternion.clone(), haL.quaternion.clone()]
+        : null
+      solveTwoBoneIK(upL, loL, haL, tgL.getWorldPosition(new THREE.Vector3()))
+      if (fkQ) {
+        const w = ikBlend.L
+        upL.quaternion.slerpQuaternions(fkQ[0], upL.quaternion, w)
+        loL.quaternion.slerpQuaternions(fkQ[1], loL.quaternion, w)
+        haL.quaternion.slerpQuaternions(fkQ[2], haL.quaternion, w)
+      }
+      if (ikBlend.L < 1) {
+        ikBlend.L = Math.min(1, ikBlend.L + dt / IK_BLEND_SECONDS)
+        if (ikBlend.L >= 1) logIkBranch('IK-L', 'BLEND-DONE', 'left hand fully on grip')
+      }
+    } else logIkBranch('IK-L', 'SKIP', 'missing chain bones')
   }
 }
