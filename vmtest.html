@@ -90,10 +90,17 @@ loadArmsModel().then(arms => {
   // Transition durations from the game's animgraphs (m_flDurationSeconds):
   // Reload 0.2, Idle 0.2, Attack 0.2, Inspect 0.3, Deploy 0.0.
   const TRANSITION_IN = { reload: 0.2, reload_silent: 0.2, idle: 0.2, shoot: 0.2, shoot1: 0.2, shoot2: 0.2, shoot3: 0.2, inspect: 0.3, draw: 0 }
+  // Same state machine as the app: Idle is the held home layer; one-shots
+  // blend in over it and fade back out on finish.
   window.__play = (name) => {
     const a = actions[name]; if (!a) return false
+    const idle = actions['idle']
     const dur = TRANSITION_IN[name] ?? 0.2
-    for (const [k, o] of Object.entries(actions)) if (k !== name && o.isRunning()) o.fadeOut(dur)
+    for (const [k, o] of Object.entries(actions)) {
+      if (k === name || k === 'idle') continue
+      if (o.isRunning()) o.fadeOut(dur)
+    }
+    if (idle && !idle.isRunning()) idle.reset().play()
     a.reset()
     if (dur > 0) a.fadeIn(dur)
     a.play()
@@ -101,7 +108,10 @@ loadArmsModel().then(arms => {
   }
   mixer.addEventListener('finished', (e) => {
     const done = e.action?.getClip().name
-    if (done && done !== 'idle') window.__play('idle')
+    if (done && done !== 'idle') {
+      const back = done.startsWith('reload') ? 0.2 : done.startsWith('shoot') ? 0.2 : done === 'inspect' ? 0.3 : 0.1
+      e.action.fadeOut(back)
+    }
   })
   // Full FP rigs: the grip pose lives in the idle clip (the rest pose is the
   // hanging reference pose), so start it like the app does.

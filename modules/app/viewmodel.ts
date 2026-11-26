@@ -28,6 +28,7 @@ export const VIEWMODEL_TRANSFORM = {
   rotation: new THREE.Euler(0, Math.PI, 0),
 }
 const { SCALE, POSITION, ROTATION } = { SCALE: VIEWMODEL_TRANSFORM.scale, POSITION: VIEWMODEL_TRANSFORM.position, ROTATION: VIEWMODEL_TRANSFORM.rotation }
+const swayVec = new THREE.Vector3()
 
 // ---- hand IK (the game's own layer) ---------------------------------------
 // CS2's viewmodel animgraph (animation/graphs/viewmodel/viewmodel.vnmgraph,
@@ -168,7 +169,15 @@ export class WeaponViewmodel {
     // over 0.2 s instead of freezing on the held final pose.
     this.mixer.addEventListener('finished', (e: { action?: THREE.AnimationAction }) => {
       const done = e.action?.getClip().name
-      if (done && done !== 'idle') this.play('idle')
+      if (done && done !== 'idle') {
+        // Transition back into the held Idle with the graph's blend time
+        // (Reload→Idle 0.2, Attack→Idle 0.2, Actions→Idle 0.1,
+        // Inspect→Idle 0.3, Deploy→Idle ~0.1).
+        const back = done.startsWith('reload') ? 0.2
+          : done.startsWith('shoot') ? 0.2
+          : done === 'inspect' ? 0.3 : 0.1
+        e.action!.fadeOut(back)
+      }
     })
     gltfScene.traverse(o => { if (o.name === (config.silencerBone ?? 'silencer')) this.silencer = o })
     if (!arms) {
@@ -225,18 +234,38 @@ export class WeaponViewmodel {
     }
     this.group.visible = true
     this.setTeam(side)
+    // The held Idle is the base layer. Hiding the viewmodel (weapon switch,
+    // round change) stops every action — bring the idle back before
+    // anything else plays, or the hands are left without a home pose.
+    const idleA = this.actions['idle']
+    if (idleA && !idleA.isRunning()) idleA.reset().play()
+    // FP steadiness layer: the graph's Idle is a held pose; the game layers
+    // a subtle procedural breathing/sway on top of it. Tiny additive offset
+    // (~millimetres at viewmodel scale), demo-time driven so it freezes
+    // with the demo.
+    const amp = viewmodelRuntime.scale * 0.0035
+    const ph = t * 1.05
+    swayVec.set(Math.sin(ph) * amp, Math.sin(ph * 0.53 + 1.7) * amp * 0.6, Math.sin(ph * 0.23 + 0.4) * amp * 0.3)
+    this.group.position.copy(viewmodelRuntime.position).add(swayVec)
+    this.group.scale.setScalar(viewmodelRuntime.scale)
+    this.group.rotation.copy(viewmodelRuntime.rotation)
+    if (this.arms) {
+      this.arms.root.position.copy(viewmodelRuntime.position).add(swayVec)
+      this.arms.root.scale.setScalar(viewmodelRuntime.scale)
+      this.arms.root.rotation.copy(viewmodelRuntime.rotation)
+    }
     if (t < this.lastT) this.queueIdx = 0 // seeked backwards / round change
     while (this.queueIdx < this.queue.length && this.queue[this.queueIdx].t <= t) {
       const ev = this.queue[this.queueIdx++]
       if (ev.kind === 'shot') {
         const anims = this.config.anims ?? {}
         const name = ev.silenced ? (anims.shootSilenced ?? 'shoot') : (anims.shootUnsilenced ?? 'shoot_unsilenced')
-        this.play(name)
+        this.playState(name)
 
         if (this.silencer) this.silencer.visible = !!ev.silenced
       } else if (ev.kind === 'reload') {
         const a = this.actions[this.config.anims?.reload ?? 'reload']
-        this.play(this.config.anims?.reload ?? 'reload')
+        this.playState(this.config.anims?.reload ?? 'reload')
       }
     }
     this.mixer.update(dt)
@@ -254,8 +283,9 @@ export class WeaponViewmodel {
    *  player equips the weapon (spawn, quickswitch). The animgraph's Deploy
    *  state transitions in with 0 s — instant. */
   drawOnce() {
-    if (this.actions['draw']) this.play('draw')
-    else this.play('idle') // no draw clip in this model: at least un-freeze
+    if (this.actions['draw']) this.playState('draw')
+    // no draw clip in this model: the held idle is already running, so the
+    // pose simply stays (the graph's Deploy leads straight into Idle).
   }
 
   /** Show the arm set matching the followed player's side. With the split
@@ -273,21 +303,31 @@ export class WeaponViewmodel {
     }
   }
 
-  private play(name: string) {
+  /** The animgraph's Idle is the HOME state: the idle action is played once
+   *  at spawn (a held pose — the exported idle sequences are a single
+   *  keyframe, which is exactly what the graph holds) and NEVER stops.
+   *  Fire/Reload/Inspect/Equip are one-shot states that blend IN over it
+   *  with the graph's transition times and fade back OUT on finish — so the
+   *  hands are always on the gun whenever nothing else is playing.
+   *  Transition durations straight from the game's animgraphs
+   *  (viewmodel_gun.vnmgraph+*.vnmgraph, CNmGraphDocGlobalTransitionNode
+   *  m_flDurationSeconds + m_blendWeightEasing "Linear"): into Reload
+   *  0.2 s, into Attack 0.2 s, into Actions (silencer/inspect) 0.1 s,
+   *  Inspect 0.3 s, Deploy 0.0 (instant). */
+  private static readonly TRANSITION_IN: Record<string, number> = {
+    reload: 0.2, reload_silent: 0.2,
+    idle: 0.2, shoot: 0.2, shoot1: 0.2, shoot2: 0.2, shoot3: 0.2,
+    inspect: 0.3, draw: 0,
+  }
+  private playState(name: string) {
     const a = this.actions[name]
     if (!a) return
-    // Transition durations straight from the game's animgraphs
-    // (viewmodel_gun.vnmgraph+*.vnmgraph, CNmGraphDocGlobalTransitionNode
-    // m_flDurationSeconds + m_blendWeightEasing "Linear"): into Reload
-    // 0.2 s, back into Idle 0.2 s, into Attack 0.2 s, into Actions
-    // (silencer/inspect) 0.1 s, Inspect 0.3 s, Deploy 0.0 (instant).
-    const TRANSITION_IN: Record<string, number> = {
-      reload: 0.2, reload_silent: 0.2,
-      idle: 0.2, shoot: 0.2, shoot1: 0.2, shoot2: 0.2, shoot3: 0.2,
-      inspect: 0.3, draw: 0,
+    const idle = this.actions['idle']
+    const dur = WeaponViewmodel.TRANSITION_IN[name] ?? 0.2
+    for (const other of Object.values(this.actions)) {
+      if (other === a || other === idle) continue
+      if (other.isRunning()) other.fadeOut(dur)
     }
-    const dur = TRANSITION_IN[name] ?? 0.2
-    for (const other of Object.values(this.actions)) if (other !== a && other.isRunning()) other.fadeOut(dur)
     // Rapid fire re-triggers the attack state instantly (the graph has no
     // attack→attack blend — blending a restarting clip against the running
     // one left the hands at the rest pose while the gun recoiled).
