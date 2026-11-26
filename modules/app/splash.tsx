@@ -1,0 +1,52 @@
+// Boot splash: the small always-on-top window shown while the main app
+// prepares its weapon models. Rendered in its own webview window loading
+// the same SPA with ?splash=1 — this branch must stay CHEAP: no three.js,
+// no demo graph, just the progress bar driven by Tauri events.
+import React from 'react'
+import { createRoot } from 'react-dom/client'
+import './splash.css'
+
+function Splash() {
+  const ref = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    let disposed = false
+    void (async () => {
+      // The Tauri event API only exists in the desktop runtime; in a plain
+      // browser the splash just sits on its starting state (dev-only case).
+      try {
+        const { listen } = await import('@tauri-apps/api/event')
+        const un1 = await listen<{ done: number; total: number }>('vm-preload-progress', ev => {
+          if (disposed) return
+          const { done, total } = ev.payload
+          if (ref.current) {
+            ref.current.style.width = `${Math.round(done / Math.max(1, total) * 100)}%`
+            ref.current.dataset.label = `${done} / ${total} loaded`
+          }
+        })
+        const un2 = await listen('vm-preload-done', () => {
+          // The Rust side closes this window; nothing to do here.
+        })
+        void [un1, un2]
+      } catch { /* not in Tauri */ }
+    })()
+    return () => { disposed = true }
+  }, [])
+  return (
+    <div className="splash">
+      <div className="splash-card">
+        <div className="splash-brand"><span className="cs">CS2</span><span>DEMO VIEWER</span></div>
+        <div className="splash-label">Preparing weapon models</div>
+        <div className="splash-track"><div className="splash-fill" ref={ref} data-label="0 / 35 loaded" /></div>
+        <div className="splash-hint">models and their animation clips</div>
+      </div>
+    </div>
+  )
+}
+
+if (location.hash.includes('splash')) {
+  createRoot(document.getElementById('root')!).render(<Splash />)
+} else {
+  void import('./App').then(({ default: App }) => {
+    createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>)
+  })
+}

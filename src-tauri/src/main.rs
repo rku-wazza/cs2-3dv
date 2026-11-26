@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use tauri::Manager;
+use tauri::{Listener, Manager, WebviewUrl, WebviewWindowBuilder};
 
 // ------------------------------------------------------------- parse jobs ---
 // Native parsing replaces the in-webview WASM worker: the demo file is read
@@ -546,6 +546,46 @@ fn main() {
         .invoke_handler(tauri::generate_handler![audio_log, cache_read, cache_write, demo_cache_key, pick_demo_file, demo_file_info, parse_demo_path, parse_progress, parse_cancel, parse_wait])
         .setup(|app| {
             let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
+            // Boot splash: a small frameless always-on-top window (the same
+            // SPA in #splash mode, which stays three.js-free) shown while the
+            // main window prepares its weapon models. The main webview emits
+            // `vm-preload-progress` / `vm-preload-done`; on done we show the
+            // main window and drop the splash.
+            let splash = WebviewWindowBuilder::new(app, "splash", WebviewUrl::App("index.html#splash".into()))
+                .title("CS2 Demo Viewer")
+                .decorations(false)
+                .always_on_top(true)
+                .resizable(false)
+                .skip_taskbar(true)
+                .inner_size(430.0, 250.0)
+                .center()
+                .build();
+            let app_handle = app.handle().clone();
+            let splash_for_done = app.get_webview_window("splash").or(splash.ok());
+            app.listen("vm-preload-done", move |_| {
+                if let Some(w) = app_handle.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+                if let Some(s) = &splash_for_done {
+                    let _ = s.close();
+                }
+            });
+            // Fallback: never leave the user with no window if the preload
+            // stalls (failed model fetch etc.).
+            let app_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(90));
+                if let Some(w) = app_handle.get_webview_window("main") {
+                    if !w.is_visible().unwrap_or(true) {
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                    }
+                }
+                if let Some(s) = app_handle.get_webview_window("splash") {
+                    let _ = s.close();
+                }
+            });
             if let Some(window) = app.get_webview_window("main") {
                 window.set_icon(icon)?;
                 #[cfg(target_os = "linux")]
