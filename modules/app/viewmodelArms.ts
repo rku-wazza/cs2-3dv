@@ -9,6 +9,7 @@
  * weapon, decoded to several times that in RAM).
  */
 import * as THREE from 'three'
+import { vmLog } from './vmLog'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
@@ -186,20 +187,33 @@ export function captureIKChainRest(root: THREE.Object3D) {
 /** Two-bone IK: rotate `upper` and `lower` so `eff` (the wrist) reaches
  *  `target` (world space). Elbow bend side follows the FK pose (pole = the
  *  FK elbow direction, matching the graph's blendMode 'Effector'). */
+/** Track the IK branch state per arm so the log only records CHANGES
+ *  (solved / at-grip / target-unreachable), not per-frame spam. */
+const ikBranchState: Record<string, string> = {}
+function logIkBranch(arm: string, state: string, detail: string) {
+  if (ikBranchState[arm] === state) return
+  ikBranchState[arm] = state
+  vmLog('ik', `${arm} ${state} ${detail}`)
+}
+
 function solveTwoBoneIK(upper: THREE.Object3D, lower: THREE.Object3D, eff: THREE.Object3D, target: THREE.Vector3) {
   const S = upper.getWorldPosition(new THREE.Vector3())
   const E0 = lower.getWorldPosition(new THREE.Vector3())
   const H0 = eff.getWorldPosition(new THREE.Vector3())
   const upperLen = E0.distanceTo(S)
   const lowerLen = H0.distanceTo(E0)
-  if (upperLen < 1e-6 || lowerLen < 1e-6) return
+  if (upperLen < 1e-6 || lowerLen < 1e-6) { logIkBranch(upper.name.endsWith('_L') ? 'IK-L' : 'IK-R', 'DEGENERATE', 'zero-length chain') ; return }
   // Already at the grip: leave the FK pose alone. Forcing the last
   // sub-centimetre step straightens the elbow to full extension (the idle
   // grip target sits exactly at the arm's reach), where the elbow pole
   // degenerates and the solve flickers between two solutions — the hand
   // shiver. The IK only earns its keep when the gun has genuinely moved
   // away from the arms (reload, draw).
-  if (H0.distanceTo(target) < 0.02 * (upperLen + lowerLen)) return
+  if (H0.distanceTo(target) < 0.02 * (upperLen + lowerLen)) {
+    logIkBranch(upper.name.endsWith('_L') ? 'IK-L' : 'IK-R', 'AT-GRIP', `(gap ${(H0.distanceTo(target)).toFixed(3)} < dead-zone ${(0.02 * (upperLen + lowerLen)).toFixed(3)})`)
+    return
+  }
+  logIkBranch(upper.name.endsWith('_L') ? 'IK-L' : 'IK-R', 'SOLVE', `gap ${H0.distanceTo(target).toFixed(3)} -> pulling hand onto grip @ ${target.toArray().map(v => +v.toFixed(2)).join(',')}`)
   const dirST = target.clone().sub(S)
   const D = THREE.MathUtils.clamp(dirST.length(), Math.abs(upperLen - lowerLen) + 1e-4, upperLen + lowerLen - 1e-4)
   dirST.normalize()
@@ -250,12 +264,18 @@ export function applyHandIK(root: THREE.Object3D, leftIK = true, mixer?: THREE.A
   const loR = root.getObjectByName('arm_lower_R')
   const haR = root.getObjectByName('hand_R')
   const tgR = root.getObjectByName('wpnHand_R')
+  const pR = root.getObjectByName('arm_upper_R')
+  if (pR) logIkBranch('IK-R', pR ? 'ENABLED' : 'MISSING', '')
   if (upR && loR && haR && tgR) solveTwoBoneIK(upR, loR, haR, tgR.getWorldPosition(new THREE.Vector3()))
+  else logIkBranch('IK-R', 'SKIP', 'missing chain bones')
+  const leftState = leftIK ? 'ENABLED' : 'DISABLED'
+  logIkBranch('IK-L', leftState, leftIK ? '' : '(reload frees the left hand)')
   if (leftIK) {
     const upL = root.getObjectByName('arm_upper_L')
     const loL = root.getObjectByName('arm_lower_L')
     const haL = root.getObjectByName('hand_L')
     const tgL = root.getObjectByName('wpnHand_L')
     if (upL && loL && haL && tgL) solveTwoBoneIK(upL, loL, haL, tgL.getWorldPosition(new THREE.Vector3()))
+    else logIkBranch('IK-L', 'SKIP', 'missing chain bones')
   }
 }

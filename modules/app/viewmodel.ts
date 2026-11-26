@@ -12,6 +12,9 @@ import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK, captureIKCha
 // vmtest.html imports these from here — keep the re-export.
 export { applyHandIK, captureIKChainRest }
 import type { Round, ShotEvent } from './schema'
+import { vmLog, vmLogStart, installVmLogGlobals } from './vmLog'
+
+installVmLogGlobals()
 
 // Meters (the models' native space) to CS units. The player capsule stands
 // ~58 units for a ~1.83 m person, so 1 m ≈ 31.6 units. Placement is tuned
@@ -125,6 +128,7 @@ export class WeaponViewmodel {
   private queue: VmEvent[] = []
   private queueIdx = 0
   private lastT = -1
+  private lastReloadFlag = false
 
   private constructor(private config: WeaponViewmodelConfig, gltfScene: THREE.Object3D, animations: THREE.AnimationClip[], arms: ArmsModel | null) {
     this.root = gltfScene
@@ -170,6 +174,7 @@ export class WeaponViewmodel {
     this.mixer.addEventListener('finished', (e: { action?: THREE.AnimationAction }) => {
       const done = e.action?.getClip().name
       if (done && done !== 'idle') {
+        vmLog('finish', `${this.config.label}: ${done} -> fade back to held idle`)
         // Transition back into the held Idle with the graph's blend time
         // (Reload→Idle 0.2, Attack→Idle 0.2, Actions→Idle 0.1,
         // Inspect→Idle 0.3, Deploy→Idle ~0.1).
@@ -199,6 +204,7 @@ export class WeaponViewmodel {
         : await loader.loadAsync(`/models/${config.file}`)
       return new WeaponViewmodel(config, gltf.scene, gltf.animations, arms)
     } catch (e) {
+      vmLog('load-fail', `${config.label}: ${(e as Error)?.message ?? e}`)
       console.warn(`viewmodel: ${config.label} model failed to load`, e)
       return null
     }
@@ -229,16 +235,18 @@ export class WeaponViewmodel {
       if (this.group.visible) {
         this.group.visible = false
         for (const a of Object.values(this.actions)) a.stop()
+        vmLog('hide', `${this.config.label}: hidden, all actions stopped`)
       }
       return
     }
+    if (!this.group.visible) vmLog('show', `${this.config.label}: shown again`)
     this.group.visible = true
     this.setTeam(side)
     // The held Idle is the base layer. Hiding the viewmodel (weapon switch,
     // round change) stops every action — bring the idle back before
     // anything else plays, or the hands are left without a home pose.
     const idleA = this.actions['idle']
-    if (idleA && !idleA.isRunning()) idleA.reset().play()
+    if (idleA && !idleA.isRunning()) { idleA.reset().play(); vmLog('idle', `${this.config.label}: held idle was NOT running — restored`) }
     // FP steadiness layer: the graph's Idle is a held pose; the game layers
     // a subtle procedural breathing/sway on top of it. Tiny additive offset
     // (~millimetres at viewmodel scale), demo-time driven so it freezes
@@ -260,11 +268,13 @@ export class WeaponViewmodel {
       if (ev.kind === 'shot') {
         const anims = this.config.anims ?? {}
         const name = ev.silenced ? (anims.shootSilenced ?? 'shoot') : (anims.shootUnsilenced ?? 'shoot_unsilenced')
+        vmLog('event', `${this.config.label}: shot @t=${ev.t.toFixed(2)} (${ev.silenced ? 'silenced' : 'loud'})`)
         this.playState(name)
 
         if (this.silencer) this.silencer.visible = !!ev.silenced
       } else if (ev.kind === 'reload') {
         const a = this.actions[this.config.anims?.reload ?? 'reload']
+        vmLog('event', `${this.config.label}: reload @t=${ev.t.toFixed(2)}`)
         this.playState(this.config.anims?.reload ?? 'reload')
       }
     }
@@ -275,6 +285,10 @@ export class WeaponViewmodel {
     // fires WPN_DISABLE_LEFT_HAND_IK when the mag ejects).
     const reloadName = this.config.anims?.reload ?? 'reload'
     const reloading = this.actions[reloadName]?.isRunning() ?? false
+    if (reloading !== this.lastReloadFlag) {
+      vmLog('ik', `${this.config.label}: left-hand IK ${reloading ? 'DISABLED (reload clip running)' : 're-enabled'}`)
+      this.lastReloadFlag = reloading
+    }
     applyHandIK(this.ikRoot, !reloading, this.mixer)
     this.lastT = t
   }
@@ -321,13 +335,15 @@ export class WeaponViewmodel {
   }
   private playState(name: string) {
     const a = this.actions[name]
-    if (!a) return
+    if (!a) { vmLog('state', `${this.config.label}: clip "${name}" MISSING`); return }
     const idle = this.actions['idle']
     const dur = WeaponViewmodel.TRANSITION_IN[name] ?? 0.2
+    const interrupted: string[] = []
     for (const other of Object.values(this.actions)) {
       if (other === a || other === idle) continue
-      if (other.isRunning()) other.fadeOut(dur)
+      if (other.isRunning()) { other.fadeOut(dur); interrupted.push(other.getClip().name) }
     }
+    vmLog('state', `${this.config.label}: -> ${name} (in ${dur}s, over ${interrupted.join('+') || 'held idle'})`)
     // Rapid fire re-triggers the attack state instantly (the graph has no
     // attack→attack blend — blending a restarting clip against the running
     // one left the hands at the rest pose while the gun recoiled).
@@ -357,6 +373,8 @@ export class WeaponViewmodel {
  * round/followed player/weapon changes. App.tsx calls update() once per
  * frame — everything else is internal.
  */
+vmLogStart()
+
 export class ViewmodelManager {
   private loaded = new Map<string, Promise<WeaponViewmodel | null>>()
   private camera: THREE.Camera | null = null
@@ -475,10 +493,12 @@ export class ViewmodelManager {
     const key = `${opts.round?.number ?? -1}|${opts.followId}|${config.label}`
     if (key !== this.lastKey) {
       this.lastKey = key
+      vmLog('queue', `rebuild: round ${opts.round?.number ?? -1}, follow ${opts.followId}, weapon ${config.label}`)
       vm.setEvents(ViewmodelManager.events(opts.round, opts.followId, config))
       // The game re-deploys (draw animation) on spawn and every weapon
       // switch — the viewmodel currently just pops in at the idle pose.
       vm.drawOnce()
+      vmLog('draw', `${config.label}: deploy triggered on spawn/switch`)
     }
     vm.update(t, dt, true, opts.side)
   }
