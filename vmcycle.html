@@ -1,0 +1,127 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>vmcycle</title><style>
+body{margin:0;background:#101820;color:#cfe}
+canvas{width:100vw;height:80vh;display:block}
+#ui{font:13px monospace;padding:6px}
+</style></head><body>
+<div id="ui">real ViewmodelManager timeline — spawn → freeze(dt0 1s) → 2 shots → quiet → switch away/back → quiet</div>
+<script type="module">
+import * as THREE from '/node_modules/.vite/deps/three.js?v=30c71058'
+import { initKTX2 } from '/modules/app/viewmodelArms'
+import { ViewmodelManager, WEAPON_VIEWMODELS } from '/modules/app/viewmodel.ts?b=9'
+
+// Weapon under test: ?w=<label>, dropdown to switch (page reload re-runs the
+// whole timeline with that weapon).
+const W = new URLSearchParams(location.search).get('w') || 'USP-S'
+if (!WEAPON_VIEWMODELS[W]) { document.title = 'unknown weapon ' + W; throw new Error('unknown weapon: ' + W) }
+{
+  const sel = document.createElement('select')
+  sel.style.cssText = 'margin:0 8px;background:#22303c;color:#cfe;border:1px solid #35414b;border-radius:4px;padding:2px 6px'
+  for (const label of Object.keys(WEAPON_VIEWMODELS)) {
+    const o = document.createElement('option')
+    o.value = o.textContent = label
+    if (label === W) o.selected = true
+    sel.appendChild(o)
+  }
+  sel.onchange = () => { location.href = '/vmcycle.html?w=' + encodeURIComponent(sel.value) }
+  document.getElementById('ui').append('weapon: ', sel)
+}
+
+const canvas = document.createElement('canvas')
+document.body.appendChild(canvas)
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
+renderer.setSize(1280, 640)
+initKTX2(renderer)
+const scene = new THREE.Scene()
+const camera = new THREE.PerspectiveCamera(90, 2, 0.01, 1000)
+scene.add(camera)
+
+const hemi = new THREE.HemisphereLight(0xffffff, 0x445566, 2.2)
+scene.add(hemi)
+const dir = new THREE.DirectionalLight(0xffffff, 2.0)
+dir.position.set(0.5, 1, 0.5); scene.add(dir)
+const dir2 = new THREE.DirectionalLight(0xffffff, 1.0)
+dir2.position.set(-0.5, -0.5, 0.5); scene.add(dir2)
+
+const vm = new ViewmodelManager()
+vm.attach(camera)
+window.__vm = vm
+
+// Synthetic round events: shots at t=2.0 and 2.15 (like a real two-shot burst),
+// one reload at t=6.0 to 8.2, then quiet.
+const shots = [ { t: 2.0, weapon: W }, { t: 2.15, weapon: W } ]
+
+let simT = 0, last = performance.now(), lastKey = W, wallT = 0
+const marks = [
+  [1.0, 'C1_drawmid'],
+  [2.4, 'C2_after_shots'],
+  [4.0, 'C3_quiet'],
+  [5.8, 'C4_quiet_4s'],
+  [9.0, 'C5_after_reload'],
+  [12.0, 'C6_quiet_reload_4s'],
+  [13.5, 'C7_after_switch_quiet'],
+]
+let mk = 0
+let dt0 = 0
+
+async function step() {
+  const now = performance.now(), wall = (now - last) / 1000; last = now
+  wallT += wall
+  // freeze time: the first 1 s of wall time has dt=0 (paused), like the demo's freeze period
+  const dt = wallT < 1.0 ? 0 : wall
+  simT += dt
+  const evs = shots.filter(s => s.t > simT - dt && s.t <= simT)
+  vm.update(simT, dt, { mode: 'pov', weapon: W, alive: true, followId: 'r3try', side: 'T',
+    round: { events: evs } })
+  if (simT >= 10.0 && lastKey === 'USP-S') {
+    // simulate switching away and back (the manager's own update handles hide/show)
+    lastKey = 'KNIFE'
+    vm.update(10.001, dt, { mode: 'pov', weapon: 'KNIFE', alive: true, followId: 'r3try', side: 'T', round: { events: [] } })
+  } else if (lastKey === 'KNIFE' && simT >= 10.5) {
+    lastKey = W
+  }
+  while (mk < marks.length && simT >= marks[mk][0]) {
+    renderer.render(scene, camera)
+    window.__shots = window.__shots || {}
+    window.__shots[marks[mk][1]] = renderer.domElement.toDataURL('image/png')
+    fetch('/__save-shot?name=' + marks[mk][1] + '.png', { method: 'POST', body: window.__shots[marks[mk][1]] })
+    if (marks[mk][1] === 'C6_quiet_reload_4s') {
+      // deep probe at C6
+      const vmx = vm.loaded.get(W) && await vm.loaded.get(W)
+      window.__probeC6 = vmx ? {
+        groupVis: vmx.group.visible, camParent: vmx.group.parent === camera,
+        actions: Object.entries(vmx.actions).map(([k, a]) => k + ':' + (a.isRunning() ? 'run' : 'stop')),
+        groupPos: vmx.group.position.toArray().map(v => +v.toFixed(3)),
+      } : 'no vm'
+    }
+    document.title = marks[mk][1] + '@' + simT.toFixed(2)
+    mk++
+  }
+  if (lastKey === W && simT > 10.5) {
+    // probe the viewmodel's visible state each frame after the switch back
+    window.__probe = { lastKey, simT: +simT.toFixed(2) }
+  }
+  if (simT > 14) { /* capture */
+    // composite contact sheet for one-shot readout
+    const names = Object.keys(window.__shots)
+    const cw = 400, ch = 200
+    const c2 = document.createElement('canvas'); c2.width = cw; c2.height = ch * names.length / 2 + 20
+    const g = c2.getContext('2d')
+    g.font = '16px monospace'
+    Promise.all(names.map(n => new Promise(res => { const img = new Image(); img.onload = res; img.src = window.__shots[n] })))
+      .then(imgs => {
+        imgs.forEach((img, i) => {
+          g.drawImage(img, (i % 2) * cw, Math.floor(i / 2) * ch, cw, ch)
+          g.fillStyle = '#fff'; g.fillText(names[i], (i % 2) * cw + 8, Math.floor(i / 2) * ch + 18)
+        })
+        window.__sheet = c2.toDataURL('image/jpeg', 0.7)
+        document.title = 'done'
+      })
+    return
+  }
+  renderer.render(scene, camera)
+  setTimeout(step, 16)
+}
+document.title = 'loaded'
+setTimeout(step, 500)
+</script></body></html>

@@ -36,8 +36,23 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { VIEWMODEL_TRANSFORM as T } from '/modules/app/viewmodel.ts?b=9'
 import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK, initKTX2, makeGltfLoader } from '/modules/app/viewmodelArms.ts?b=9'
+import { WEAPON_VIEWMODELS } from '/modules/app/viewmodel.ts?b=9'
 import * as T3 from 'three'
 window.__T3 = T3
+
+// Weapon picker: every shipped viewmodel, one click away (reload with ?model=).
+{
+  const sel = document.createElement('select')
+  sel.style.cssText = 'background:#2a3542;color:#fff;border:0;border-radius:4px;padding:3px 6px'
+  for (const c of Object.values(WEAPON_VIEWMODELS)) {
+    const o = document.createElement('option')
+    o.value = c.file; o.textContent = c.label
+    if (c.file === modelFile) o.selected = true
+    sel.appendChild(o)
+  }
+  sel.onchange = () => { location.href = '/vmtest.html?model=' + encodeURIComponent(sel.value) }
+  document.getElementById('bar').prepend(sel)
+}
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
 renderer.setSize(innerWidth, innerHeight)
