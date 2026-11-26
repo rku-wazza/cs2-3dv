@@ -9,7 +9,6 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK, captureIKChainRest, glbBytes, makeGltfLoader, type ArmsModel } from './viewmodelArms'
-// vmtest.html imports these from here — keep the re-export.
 export { applyHandIK, captureIKChainRest }
 import type { Round, ShotEvent } from './schema'
 import { vmLog, vmLogStart, installVmLogGlobals } from './vmLog'
@@ -19,7 +18,7 @@ installVmLogGlobals()
 // Meters (the models' native space) to CS units. The player capsule stands
 // ~58 units for a ~1.83 m person, so 1 m ≈ 31.6 units. Placement is tuned
 // by eye against the recorded-aim framing (gun low-right, barrel forward).
-// Exported so the dev test page (/vmtest.html) tunes the same numbers that
+// Exported so the dev harnesses (/vmcycle.html) tune the same numbers that
 // ship in the app.
 // The packed FP viewmodels carry the WHOLE rig (arms + weapon) authored
 // relative to the player's eye: rig origin = eye, rig forward = +z (which
