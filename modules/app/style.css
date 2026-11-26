@@ -175,7 +175,7 @@ select:focus-visible{outline:1px solid #49d9b9;outline-offset:1px}
 .fps-menu-panel>button:disabled{opacity:.45;cursor:not-allowed}
 
 /* Keep the killfeed in the upper right while giving both rosters a clear row below it. */
-.killfeed{position:absolute;z-index:8;top:clamp(10px,1cqh,14px);right:14px;display:flex;flex-direction:column;align-items:flex-end;gap:4px;padding:4px 6px;border-radius:4px;background:rgba(7,12,18,.65);pointer-events:none}
+.killfeed{position:absolute;z-index:8;top:clamp(10px,1cqh,14px);right:14px;display:flex;flex-direction:column;align-items:flex-end;gap:4px;pointer-events:none}
 .killfeed:empty{display:none}
 .mini-radar{top:clamp(10px,1cqh,14px);bottom:auto;width:clamp(160px,16cqw,210px)}
 .broadcast-rosters{top:clamp(260px,40cqh,320px);bottom:auto;align-items:flex-start;gap:clamp(4px,.5cqh,6px)}
@@ -586,7 +586,7 @@ select:focus-visible{outline:1px solid #49d9b9;outline-offset:1px}
 .bomb-status.defused .bomb-defused-label{transform:translate(-50%,0);opacity:1}
 
 /* Killfeed rows keep their identity so newly inserted kills can push older rows down. */
-.killfeed>div{display:flex;align-items:center;white-space:nowrap;will-change:transform,opacity}
+.killfeed>div{display:flex;align-items:center;white-space:nowrap;will-change:transform,opacity;background:rgba(7,12,18,.65);border-radius:4px;padding:5px 8px;width:max-content}
 
 /* Flatten all in-game HUD artwork while retaining only the bomb's red/green glow. */
 .viewer-frame,.viewer-frame *,.viewer-frame *::before,.viewer-frame *::after{box-shadow:none!important;text-shadow:none!important}
