@@ -322,6 +322,14 @@ export class WeaponViewmodel {
     this.lastT = t
   }
 
+  /** Play the draw/deploy clip: the game replays Deploy whenever the
+   *  player equips the weapon (spawn, quickswitch). The animgraph's Deploy
+   *  state transitions in with 0 s — instant. */
+  drawOnce() {
+    if (this.actions['draw']) this.play('draw')
+    else this.play('idle') // no draw clip in this model: at least un-freeze
+  }
+
   /** Show the arm set matching the followed player's side: the pack ships
    *  both the T arms (bare arm + fingerless gloves, 'weapon_arms') and the
    *  CT arms (SAS bare arm + hardknuckle gloves + sleeve, prefixed 'ct_').
@@ -379,10 +387,11 @@ export class ViewmodelManager {
   private loaded = new Map<string, Promise<WeaponViewmodel | null>>()
   private camera: THREE.Camera | null = null
   private lastKey = ''
+  private lastWeapon: string | null = null
+  private preloading = false
 
-  /* Loading is LAZY: ensure() runs from update() the first time a followed
-   player actually holds a weapon. With 30+ registered models, eager
-   preloading at startup would fetch hundreds of MB before the first frame. */
+  /* ensure() runs from update() on first use of a weapon; preloadAll()
+   * below warms the SAME cache at startup so playback never stalls. */
 
   private ensure(config: WeaponViewmodelConfig): Promise<WeaponViewmodel | null> {
     let p = this.loaded.get(config.label)
@@ -394,6 +403,30 @@ export class ViewmodelManager {
       this.loaded.set(config.label, p)
     }
     return p
+  }
+
+  /** Eagerly load every registered weapon behind the startup loading
+   * screen (each GLB now carries both arm sets, ~10-20 MB). Loads a few in
+   * parallel and reports (done, total). Runs once per app launch; the
+   * per-weapon cache is shared with ensure(), so demo playback hits only
+   * cache hits afterwards. */
+  async preloadAll(onProgress?: (done: number, total: number) => void): Promise<void> {
+    if (this.preloading) return
+    this.preloading = true
+    const configs = Object.values(WEAPON_VIEWMODELS)
+    const total = configs.length
+    let done = 0
+    let next = 0
+    const CONCURRENCY = 4
+    const worker = async () => {
+      while (next < configs.length) {
+        const config = configs[next++]!
+        try { await this.ensure(config) } catch { /* load() logs its own errors */ }
+        done++
+        onProgress?.(done, total)
+      }
+    }
+    await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()))
   }
 
   /** Collect the followed player's events for this weapon from the round. */
@@ -435,6 +468,9 @@ export class ViewmodelManager {
     if (key !== this.lastKey) {
       this.lastKey = key
       vm.setEvents(ViewmodelManager.events(opts.round, opts.followId, config))
+      // The game re-deploys (draw animation) on spawn and every weapon
+      // switch — the viewmodel currently just pops in at the idle pose.
+      vm.drawOnce()
     }
     vm.update(t, dt, true, opts.side)
   }
