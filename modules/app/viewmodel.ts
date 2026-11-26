@@ -323,6 +323,14 @@ export class WeaponViewmodel {
   /** Play the draw/deploy clip: the game replays Deploy whenever the
    *  player equips the weapon (spawn, quickswitch). The animgraph's Deploy
    *  state transitions in with 0 s — instant. */
+  /** Instantly invisible (before the first managed update can show us). A
+   *  weapon that loads while another is active must not flash in the arms
+   *  skeleton for the frames its hide is pending. */
+  setHidden() {
+    this.group.visible = false
+    for (const h of this.sharedHolders) h.visible = false
+  }
+
   drawOnce() {
     if (this.actions['draw']) this.playState('draw')
     // no draw clip in this model: the held idle is already running, so the
@@ -437,7 +445,10 @@ export class ViewmodelManager {
     let p = this.loaded.get(config.label)
     if (!p) {
       p = this.ensureArms().then(arms => WeaponViewmodel.load(config, arms)).then(vm => {
-        if (vm && this.camera) vm.attach(this.camera)
+        if (vm && this.camera) {
+          vm.attach(this.camera)
+          vm.setHidden()
+        }
         return vm
       }).catch(e => {
         // A rejected load promise used to poison everything that awaited it:
@@ -546,11 +557,16 @@ export class ViewmodelManager {
 
   async update(t: number, dt: number, opts: { mode: string; weapon: string | undefined; alive: boolean; round: Round | undefined; followId: string; side?: 'CT' | 'T' }) {
     const config = opts.mode === 'pov' && opts.alive && opts.weapon ? WEAPON_VIEWMODELS[opts.weapon] : undefined
-    // Hide every other viewmodel first.
+    // Hide every other viewmodel first. NEVER await the load promises here:
+    // an in-flight load (KTX2 decode, seconds) blocked the whole per-frame
+    // update behind it — the freshly-switched-away weapon stayed visible for
+    // as long as the SLOWEST pending load took (the AK-47 ghost window in
+    // run.log: shown 23:20:33, hidden only 23:20:47 after the user had
+    // already switched back). Fire-and-forget: each weapon hides itself the
+    // moment its load resolves.
     for (const [label, p] of this.loaded) {
       if (label === config?.label) continue
-      const vm = await p.catch(() => null)
-      vm?.update(t, dt, false, opts.side)
+      void p.then(vm => vm?.update(t, dt, false, opts.side))
     }
     if (!config) {
       // No viewmodel to show (third-person / dead / knife): hide the shared
