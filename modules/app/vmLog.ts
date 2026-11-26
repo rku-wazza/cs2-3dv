@@ -37,6 +37,14 @@ export function vmLog(kind: string, msg: string): void {
     // eslint-disable-next-line no-console
     console.debug(`[vm ${entry.t}s] ${kind}: ${msg}`)
   }
+  // The desktop app ships without devtools: mirror the story into the run
+  // log so a reproduce can be diagnosed from ~/.local/state/cs2-demo-viewer/
+  // run.log. Fire-and-forget; failures are silently ignored.
+  if ((window as Window&{__TAURI_INTERNALS__?:unknown}).__TAURI_INTERNALS__) {
+    void import('@tauri-apps/api/core')
+      .then(core => core.invoke('audio_log', { line: `vm ${kind}: ${msg}` }))
+      .catch(() => {})
+  }
 }
 
 /** The last `n` entries (default all). Also exposed on window as __vmDump. */

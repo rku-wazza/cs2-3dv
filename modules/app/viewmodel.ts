@@ -529,8 +529,12 @@ export class ViewmodelManager {
     }
     if (!config) {
       // No viewmodel to show (third-person / dead / knife): hide the shared
-      // arms too.
+      // arms too. Record the weapon-less state in lastKey so switching BACK
+      // to a weapon (knife -> AK) counts as a change and triggers the draw
+      // animation — without this the switch after a knife looked like no
+      // change at all and the weapon just popped in.
       if (this.arms) this.arms.root.visible = false
+      this.lastKey = `${opts.round?.number ?? -1}|${opts.followId}|`
       return
     }
     if (this.arms) this.arms.root.visible = true
