@@ -165,10 +165,23 @@ export class WeaponViewmodel {
       // shoot animation cycle forever (slide moving with no shots) and
       // drowned out the reload.
       const action = this.mixer.clipAction(clip)
-      action.setLoop(THREE.LoopOnce, 1)
-      // Hold the final pose when the clip ends so the next action can
-      // crossfade FROM it instead of snapping back to the rest pose.
-      action.clampWhenFinished = true
+      if (clip.name === 'idle') {
+        // Idle is a HELD pose, not a one-shot: it must stay "running" forever.
+        // As LoopOnce it finished immediately, paused itself (clampWhenFinished)
+        // and reported isRunning()=false every frame — the IK layer then saw no
+        // running clip, reset the arm chain to the rest pose EVERY frame and the
+        // hands never stayed on the grips (run.log: AT-GRIP at boot, then gaps
+        // growing 0.2 -> 4.0 with "idle was NOT running" every frame).
+        action.setLoop(THREE.LoopRepeat, Infinity)
+      } else {
+        // One-shot clips: three.js defaults to LoopRepeat, which made the
+        // shoot animation cycle forever (slide moving with no shots) and
+        // drowned out the reload.
+        action.setLoop(THREE.LoopOnce, 1)
+        // Hold the final pose when the clip ends so the next action can
+        // crossfade FROM it instead of snapping back to the rest pose.
+        action.clampWhenFinished = true
+      }
       this.actions[clip.name] = action
     }
     // The graph's Idle transition (m_flDurationSeconds = 0.2): when a
@@ -426,6 +439,16 @@ export class ViewmodelManager {
       p = this.ensureArms().then(arms => WeaponViewmodel.load(config, arms)).then(vm => {
         if (vm && this.camera) vm.attach(this.camera)
         return vm
+      }).catch(e => {
+        // A rejected load promise used to poison everything that awaited it:
+        // the per-frame hide loop aborted (later weapons never hidden), the
+        // warmup chain died (remaining weapons never built) and the failed
+        // load's side effects (meshes already re-parented into the shared
+        // arms skeleton) stayed visible with no viewmodel tracking them —
+        // the ghost AK-47. Log it, drop the promise so a retry is possible.
+        vmLog('load', `${config.label}: load FAILED: ${e instanceof Error ? e.message : String(e)}`)
+        this.loaded.delete(config.label)
+        return null
       })
       this.loaded.set(config.label, p)
     }
@@ -459,7 +482,9 @@ export class ViewmodelManager {
     const total = selected.length
     let done = 0
     for (const config of selected) {
-      await this.ensure(config)
+      try {
+        await this.ensure(config)
+      } catch { /* logged in ensure(); keep warming the rest */ }
       done++
       onProgress?.(done, total)
       // Yield to the event loop: keep the render loop responsive.
@@ -524,7 +549,7 @@ export class ViewmodelManager {
     // Hide every other viewmodel first.
     for (const [label, p] of this.loaded) {
       if (label === config?.label) continue
-      const vm = await p
+      const vm = await p.catch(() => null)
       vm?.update(t, dt, false, opts.side)
     }
     if (!config) {
