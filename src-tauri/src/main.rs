@@ -528,6 +528,85 @@ fn set_wayland_application_id(window: &gtk::ApplicationWindow, app_id: &str) {
     }
 }
 
+
+// ------------------------------------------------- disk-served frontend ---
+// The frontend (weapon models etc., ~767 MB uncompressed) is no longer
+// embedded INTO the binary by tauri's generate_context — that forced rustc to
+// hold the whole asset blob in RAM and OOM-killed the build on this 8 GB
+// machine. The AppImage now carries the files under
+// usr/share/cs2-demo-viewer/web and the `web://` protocol handler below
+// serves them to the webviews. Builds shrink from ~4 GB rustc peak to normal.
+fn web_root_candidates() -> Vec<std::path::PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            // AppImage layout: <mount>/usr/bin/exe + <mount>/usr/share/...
+            roots.push(dir.join("../share/cs2-demo-viewer/web"));
+            // Raw binary next to its web dir (target/release/web).
+            roots.push(dir.join("web"));
+        }
+    }
+    roots
+}
+
+fn mime_for(p: &std::path::Path) -> &'static str {
+    match p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" | "map" => "application/json",
+        "wasm" => "application/wasm",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "ico" => "image/x-icon",
+        "ktx2" => "image/ktx2",
+        "glb" | "gltf" => "model/gltf-binary",
+        "mp3" => "audio/mpeg",
+        "ogg" => "audio/ogg",
+        "wav" => "audio/wav",
+        "txt" | "md" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+fn serve_web_file(path: &str) -> tauri::http::Response<Vec<u8>> {
+    let rel = path.split(['?', '#']).next().unwrap_or("").trim_start_matches('/');
+    // Only plain path components are allowed; anything else (traversal,
+    // absolute, prefix roots) is rejected.
+    let mut clean = std::path::PathBuf::new();
+    let mut ok = true;
+    for comp in std::path::Path::new(rel).components() {
+        match comp {
+            std::path::Component::Normal(c) => clean.push(c),
+            std::path::Component::CurDir => {}
+            _ => ok = false,
+        }
+    }
+    if rel.is_empty() || clean.as_os_str().is_empty() {
+        clean = std::path::PathBuf::from("index.html");
+        ok = true;
+    }
+    let mime = mime_for(&clean);
+    if ok {
+        for root in web_root_candidates() {
+            if let Ok(bytes) = std::fs::read(root.join(&clean)) {
+                return tauri::http::Response::builder()
+                    .header("Content-Type", mime)
+                    .body(bytes)
+                    .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()));
+            }
+        }
+    }
+    tauri::http::Response::builder()
+        .status(404)
+        .header("Content-Type", "text/plain; charset=utf-8")
+        .body(b"not found\n".to_vec())
+        .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()))
+}
+
 fn main() {
     log_line("--- APP START ---");
     if let Ok(v) = std::env::var("GST_PLUGIN_PATH_1_0") {
@@ -544,14 +623,37 @@ fn main() {
 
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![audio_log, cache_read, cache_write, demo_cache_key, pick_demo_file, demo_file_info, parse_demo_path, parse_progress, parse_cancel, parse_wait])
+        .register_uri_scheme_protocol("web", |_ctx, request| {
+            serve_web_file(request.uri().path())
+        })
         .setup(|app| {
             let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
-            // Boot splash: a small frameless always-on-top window (the same
-            // SPA in #splash mode, which stays three.js-free) shown while the
-            // main window prepares its weapon models. The main webview emits
+            // The frontend is served from disk (web:// protocol above), not
+            // embedded; in dev builds tauri serves it from the dev server.
+            let (main_url, splash_url) = if cfg!(dev) {
+                (WebviewUrl::App("index.html".into()), WebviewUrl::App("index.html#splash".into()))
+            } else {
+                (
+                    WebviewUrl::CustomProtocol(tauri::Url::parse("web://localhost/index.html")?),
+                    WebviewUrl::CustomProtocol(tauri::Url::parse("web://localhost/index.html#splash")?),
+                )
+            };
+            // The main window is created hidden; the boot splash below is a
+            // small frameless always-on-top window (the same SPA in #splash
+            // mode, which stays three.js-free) shown while the main window
+            // prepares its weapon models. The main webview emits
             // `vm-preload-progress` / `vm-preload-done`; on done we show the
             // main window and drop the splash.
-            let splash = WebviewWindowBuilder::new(app, "splash", WebviewUrl::App("index.html#splash".into()))
+            WebviewWindowBuilder::new(app, "main", main_url)
+                .title("CS2 Demo Viewer")
+                .inner_size(1500.0, 950.0)
+                .min_inner_size(900.0, 650.0)
+                .resizable(true)
+                .center()
+                .maximized(true)
+                .visible(false)
+                .build()?;
+            let splash = WebviewWindowBuilder::new(app, "splash", splash_url)
                 .title("CS2 Demo Viewer")
                 .decorations(false)
                 .always_on_top(true)

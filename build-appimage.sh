@@ -18,12 +18,7 @@ if [ -x "$MOLD_BIN" ]; then
 else
     CARGO_RUN=()
 fi
-# Tauri embeds the whole frontend (assets included) INTO the Rust binary at
-# compile time. Force cargo to recompile so a build can never wrap stale
-# embedded assets (the 25 Nov incident: a "successful" build shipped the
-# previous binary because cargo considered itself up to date).
-touch src-tauri/src/main.rs
-pnpm build  # tsc + vite: the frontend that Tauri embeds
+pnpm build  # tsc + vite: produces build/web, copied into the AppDir below
 # Tauri's own bundling step fails on this machine, so we tolerate its failure:
 # it still compiles everything and prepares the AppDir that we bundle ourselves.
 "${CARGO_RUN[@]}" pnpm exec tauri build --bundles appimage || true
@@ -42,15 +37,21 @@ fi
 # tolerated tauri-bundle failure left the AppDir current.
 mkdir -p "$APPDIR/usr/bin"
 cp -f "$RELEASE_BIN" "$BINARY"
-# Freshness gate: the binary must embed the CURRENT frontend. If the binary
-# is older than the last frontend build, abort loudly instead of shipping a
-# stale app.
-FRONTEND="$PWD/build/web/index.html"
-if [ -f "$FRONTEND" ] && [ "$RELEASE_BIN" -ot "$FRONTEND" ]; then
-    echo "ERROR: the compiled binary is OLDER than the frontend in build/web." >&2
-    echo "       It would embed stale weapon models/assets. Re-run this script." >&2
+# The frontend is NO LONGER embedded in the binary (that made rustc hold
+# 767 MB in RAM and OOM on this 8 GB machine). It ships as files next to the
+# executable; linuxdeploy packs the whole AppDir into the squashfs, so placing
+# the fresh build/web here IS the freshness gate.
+FRONTEND="$PWD/build/web"
+if [ ! -f "$FRONTEND/index.html" ]; then
+    echo "ERROR: build/web/index.html missing — frontend build failed." >&2
     exit 1
 fi
+rm -rf "$APPDIR/usr/share/cs2-demo-viewer/web"
+mkdir -p "$APPDIR/usr/share/cs2-demo-viewer/web"
+cp -a "$FRONTEND/." "$APPDIR/usr/share/cs2-demo-viewer/web/"
+# Also drop a copy next to the raw binary so it can run un-bundled.
+rm -rf "$PWD/src-tauri/target/release/web"
+cp -a "$FRONTEND" "$PWD/src-tauri/target/release/web"
 if [ -z "$LINUXDEPLOY" ]; then
     echo "ERROR: linuxdeploy not found in ~/.cache/tauri. Run 'pnpm exec tauri build --bundles appimage' once so Tauri downloads it." >&2
     exit 1

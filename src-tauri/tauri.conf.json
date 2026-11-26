@@ -7,25 +7,10 @@
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://127.0.0.1:5173",
-    "beforeBuildCommand": "pnpm build",
-    "frontendDist": "../build/web"
+    "frontendDist": "./web-stub"
   },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "CS2 Demo Viewer",
-        "visible": false,
-        "width": 1500,
-        "height": 950,
-        "minWidth": 900,
-        "minHeight": 650,
-        "resizable": true,
-        "center": true,
-        "maximized": true,
-        "dragDropEnabled": true
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": null
     },
