@@ -15,13 +15,15 @@ function Splash() {
       // browser the splash just sits on its starting state (dev-only case).
       try {
         const { listen } = await import('@tauri-apps/api/event')
-        const un1 = await listen<{ done: number; total: number }>('vm-preload-progress', ev => {
+        const un1 = await listen<{ done: number; total: number; phase?: string }>('vm-preload-progress', ev => {
           if (disposed) return
-          const { done, total } = ev.payload
+          const { done, total, phase } = ev.payload
           if (ref.current) {
             ref.current.style.width = `${Math.round(done / Math.max(1, total) * 100)}%`
-            ref.current.dataset.label = `${done} / ${total} loaded`
+            ref.current.dataset.label = `${done} / ${total} ${phase === 'build' ? 'built' : 'loaded'}`
           }
+          const label = document.querySelector<HTMLElement>('.splash-label')
+          if (label) label.textContent = phase === 'build' ? 'Building weapon viewmodels' : 'Preparing weapon models'
         })
         const un2 = await listen('vm-preload-done', () => {
           // The Rust side closes this window; nothing to do here.

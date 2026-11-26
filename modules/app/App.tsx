@@ -898,17 +898,33 @@ function App() {
     // loads during playback become cache hits).
     setVmPreload({ done: 0, total: Object.keys(WEAPON_VIEWMODELS).length })
     // The boot splash window (Rust side) listens on the event bus: it shows
-    // this progress and closes itself + shows the main window on done.
+    // this progress and closes itself + shows the main window on done. ALL
+    // model work happens here behind the splash — bytes first, then actual
+    // construction — so the demo-select screen starts with zero background
+    // work and never hitches on a first weapon use.
     const emitEvent=(event:string,payload?:unknown)=>{if((window as Window&{__TAURI_INTERNALS__?:unknown}).__TAURI_INTERNALS__){void import('@tauri-apps/api/event').then(m=>m.emit(event,payload)).catch(()=>{})}}
-    emitEvent('vm-preload-progress',{done:0,total:Object.keys(WEAPON_VIEWMODELS).length})
-    void viewmodels.preloadAll((d, t) => {setVmPreload({ done: d, total: t});emitEvent('vm-preload-progress',{done:d,total:t})}).finally(() => {
-      setVmPreload(null);emitEvent('vm-preload-done')
-      // Bytes are in RAM; now actually parse/build each viewmodel in the
-      // background (throttled in warmupAll) so first use never hitches.
-      // 8 GB machines cannot hold every built viewmodel + a loaded demo:
-      // warm only the priority set there, everything on fast machines.
-      const lowRam=((navigator as Navigator&{deviceMemory?:number}).deviceMemory??8)<=8
-      void viewmodels.warmupAll(undefined,lowRam).catch(()=>{})
+    // 8 GB machines cannot hold every built viewmodel + a loaded demo:
+    // warm only the priority set there, everything on fast machines.
+    const lowRam=((navigator as Navigator&{deviceMemory?:number}).deviceMemory??8)<=8
+    const loadTotal=Object.keys(WEAPON_VIEWMODELS).length
+    const warmTotal=lowRam?5:loadTotal
+    const grandTotal=loadTotal+warmTotal
+    emitEvent('vm-preload-progress',{done:0,total:grandTotal,phase:'load'})
+    void viewmodels.preloadAll((d) => {
+      setVmPreload({ done: d, total: grandTotal })
+      emitEvent('vm-preload-progress',{done:d,total:grandTotal,phase:'load'})
+    }).then(() => {
+      // Bytes are in RAM; now actually parse/build each viewmodel, still
+      // behind the splash. Throttled in warmupAll so the UI stays live.
+      return viewmodels.warmupAll((d) => {
+        const done=loadTotal+d
+        setVmPreload({ done, total: grandTotal })
+        emitEvent('vm-preload-progress',{done,total:grandTotal,phase:'build'})
+      },lowRam)
+    }).finally(() => {
+      setVmPreload(null)
+      emitEvent('vm-preload-progress',{done:grandTotal,total:grandTotal,phase:'build'})
+      emitEvent('vm-preload-done')
     })
     let pointerId=-1,startX=0,startY=0
     const onDown=(e:PointerEvent)=>{if(runtimeRef.current.cameraMode!=='pov'||e.button!==0)return;pointerId=e.pointerId;startX=e.clientX;startY=e.clientY;renderer.domElement.setPointerCapture(e.pointerId);e.preventDefault()}
