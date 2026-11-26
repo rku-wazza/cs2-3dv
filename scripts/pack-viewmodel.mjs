@@ -527,6 +527,40 @@ if (fs.existsSync(ctArmsPath)) {
     dropAnims: true,
     meshFilter: /firstperson/,
   })
+  // The variantf sleeve material paints the UKMTP camo pattern; the game's
+  // DEFAULT SAS look is the base sleeve_ctm_sas material (blue/grey UK
+  // shirt sleeves). All sleeve variants share the same mesh UVs — swap the
+  // grafted sleeve prims onto a material with the default color texture,
+  // keeping variantf's normal/occlusion maps (identical files).
+  {
+    const defaultSleevePng = process.env.SLEEVE_SAS_COLOR
+      ?? path.join(modelDir, '..', '..', '..', 'characters', 'models', 'ctm_sas', 'sleeve', 'materials', 'sleeve_sas_color.png')
+    if (fs.existsSync(defaultSleevePng)) {
+      const sleeves = []
+      for (const mesh of doc.getRoot().listMeshes()) {
+        if (!/firstperson_sleeves/i.test(mesh.getName())) continue
+        for (const prim of mesh.listPrimitives()) sleeves.push(prim)
+      }
+      const variantMat = sleeves[0]?.getMaterial()
+      if (variantMat && /^sleeve_ctm_sas_variant/.test(variantMat.getName() ?? '')) {
+        const tex = doc.createTexture('sleeve_sas_color')
+          .setImage(fs.readFileSync(defaultSleevePng), 'image/png')
+          .setMimeType('image/png')
+        const mat = doc.createMaterial('sleeve_ctm_sas')
+        mat.setBaseColorFactor(variantMat.getBaseColorFactor())
+        mat.setBaseColorTexture(tex)
+        mat.setNormalTexture(variantMat.getNormalTexture())
+        mat.setMetallicRoughnessTexture(variantMat.getMetallicRoughnessTexture())
+        mat.setOcclusionTexture(variantMat.getOcclusionTexture())
+        mat.setMetallicFactor(variantMat.getMetallicFactor())
+        mat.setRoughnessFactor(variantMat.getRoughnessFactor())
+        for (const prim of sleeves) prim.setMaterial(mat)
+        console.log('sleeve material: variantf UKMTP -> default sleeve_sas_color')
+      }
+    } else {
+      console.log('default sleeve texture not found - keeping variantf camo sleeves')
+    }
+  }
 } else {
   console.log('no CT arms export found - packing T arms only')
 }
