@@ -7,7 +7,7 @@ await installMock()
 if (location.hash.includes('splash')) {
   await import('./splash')
 } else {
-  const [{ default: App }, React] = await Promise.all([import('./App'), import('react')])
+  const [{ default: App }, React] = await Promise.all([import('./App'), import('react'), import('./style.css')])
   const { createRoot } = await import('react-dom/client')
   createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>)
 }

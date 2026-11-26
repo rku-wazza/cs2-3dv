@@ -572,6 +572,36 @@ fn mime_for(p: &std::path::Path) -> &'static str {
     }
 }
 
+/// Reads every file under the web roots once, chunked, purely to pull the
+/// ~750 MB frontend into the OS page cache. Without this the webview's
+/// protocol reads (synchronous, on the UI thread under WebKitGTK) hit cold
+/// squashfs disk and freeze both windows mid-load ("nothing happens").
+/// Background-warmed, each fetch becomes a fast copy from RAM.
+fn warm_web_page_cache() {
+    fn warm_dir(dir: &std::path::Path) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                warm_dir(&p);
+            } else if p.is_file() {
+                if let Ok(mut f) = std::fs::File::open(&p) {
+                    use std::io::Read;
+                    let mut buf = vec![0u8; 256 * 1024];
+                    while let Ok(n) = f.read(&mut buf) {
+                        if n == 0 { break }
+                    }
+                }
+            }
+        }
+    }
+    for root in web_root_candidates() {
+        if root.is_dir() {
+            warm_dir(&root);
+        }
+    }
+}
+
 fn serve_web_file(path: &str) -> tauri::http::Response<Vec<u8>> {
     let rel = path.split(['?', '#']).next().unwrap_or("").trim_start_matches('/');
     // Only plain path components are allowed; anything else (traversal,
@@ -600,6 +630,7 @@ fn serve_web_file(path: &str) -> tauri::http::Response<Vec<u8>> {
             }
         }
     }
+    log_line(&format!("web:// 404: {}", path));
     tauri::http::Response::builder()
         .status(404)
         .header("Content-Type", "text/plain; charset=utf-8")
@@ -662,9 +693,19 @@ fn main() {
                 .inner_size(430.0, 250.0)
                 .center()
                 .build();
+            std::thread::spawn(warm_web_page_cache);
             let app_handle = app.handle().clone();
             let splash_for_done = app.get_webview_window("splash").or(splash.ok());
+            app.listen("vm-preload-progress", {
+                let seen = std::sync::atomic::AtomicBool::new(false);
+                move |ev| {
+                    if !seen.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                        log_line(&format!("vm-preload-progress first event: {}", ev.payload()));
+                    }
+                }
+            });
             app.listen("vm-preload-done", move |_| {
+                log_line("vm-preload-done received; showing main window");
                 if let Some(w) = app_handle.get_webview_window("main") {
                     let _ = w.show();
                     let _ = w.set_focus();
