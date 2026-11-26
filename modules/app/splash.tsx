@@ -1,7 +1,7 @@
 // Boot splash: the small always-on-top window shown while the main app
 // prepares its weapon models. Rendered in its own webview window loading
-// the same SPA with ?splash=1 — this branch must stay CHEAP: no three.js,
-// no demo graph, just the progress bar driven by Tauri events.
+// the same SPA with ?splash=1 (as #splash) — this branch must stay CHEAP:
+// no three.js, no demo graph, just the status text driven by Tauri events.
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import './splash.css'
@@ -17,13 +17,8 @@ function Splash() {
         const { listen } = await import('@tauri-apps/api/event')
         const un1 = await listen<{ done: number; total: number; phase?: string }>('vm-preload-progress', ev => {
           if (disposed) return
-          const { done, total, phase } = ev.payload
-          if (ref.current) {
-            ref.current.style.width = `${Math.round(done / Math.max(1, total) * 100)}%`
-            ref.current.dataset.label = `${done} / ${total} ${phase === 'build' ? 'built' : 'loaded'}`
-          }
-          const label = document.querySelector<HTMLElement>('.splash-label')
-          if (label) label.textContent = phase === 'build' ? 'Building weapon viewmodels' : 'Preparing weapon models'
+          const label = ref.current
+          if (label) label.textContent = ev.payload.phase === 'build' ? 'Building weapon viewmodels' : 'Preparing weapon models'
         })
         const un2 = await listen('vm-preload-done', () => {
           // The Rust side closes this window; nothing to do here.
@@ -35,12 +30,7 @@ function Splash() {
   }, [])
   return (
     <div className="splash">
-      <div className="splash-card">
-        <div className="splash-brand"><span className="cs">CS2</span><span>DEMO VIEWER</span></div>
-        <div className="splash-label">Preparing weapon models</div>
-        <div className="splash-track"><div className="splash-fill" ref={ref} data-label="0 / 35 loaded" /></div>
-        <div className="splash-hint">models and their animation clips</div>
-      </div>
+      <div ref={ref} className="splash-status">Preparing weapon models</div>
     </div>
   )
 }

@@ -1,13 +1,9 @@
 /* Boot splash window (index.html#splash in its own frameless Tauri window).
-   The content sits directly on the window background — no inner card. */
+   Text only — the load finishes in a few seconds, a progress bar would
+   barely be seen and read as frozen. */
 html,body{margin:0;height:100%;background:#0b1016;font-family:Segoe UI,Arial,sans-serif;overflow:hidden}
 .splash{position:fixed;inset:0;display:grid;place-items:center}
-.splash-card{display:grid;gap:12px;justify-items:center;padding:24px}
-.splash-brand{display:flex;align-items:baseline;gap:8px;color:#eef2f4;font-size:19px;letter-spacing:-.02em}
-.splash-brand .cs{font-weight:800;color:#52ddbc}
-.splash-brand span:last-child{font-size:11px;letter-spacing:.22em;color:#aab5be}
-.splash-label{font-size:13px;color:#dfe6ea}
-.splash-track{width:220px;height:6px;border-radius:3px;background:#1c262e;overflow:hidden}
-.splash-fill{width:4%;height:100%;border-radius:3px;background:#52ddbc;transition:width .25s ease}
-.splash-fill::after{content:attr(data-label);display:block;margin-top:9px;text-align:center;font-size:11px;color:#52ddbc}
-.splash-hint{font-size:10px;color:#5d6b76}
+.splash-status{color:#52ddbc;font-size:15px;letter-spacing:.06em;animation:splashPulse 1.6s ease-in-out infinite}
+.splash-status::after{content:'';animation:splashDots 1.2s steps(4,end) infinite}
+@keyframes splashPulse{0%,100%{opacity:.55}50%{opacity:1}}
+@keyframes splashDots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
