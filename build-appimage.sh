@@ -124,8 +124,13 @@ HOOK
 else
     echo "WARNING: $GST_STAGE not found; the build will have NO bundled audio plugins." >&2
 fi
-rm -f "$BUNDLE_DIR/CS2 Demo Viewer_0.1.0_amd64.AppImage"
-OUTPUT="$PWD/$BUNDLE_DIR/CS2 Demo Viewer_0.1.0_amd64.AppImage" \
+rm -f "$BUNDLE_DIR/CS2-Demo-Viewer-x86_64.AppImage"
+# LDAI_OUTPUT is the current linuxdeploy output variable ($OUTPUT is
+# deprecated; newer builds ignore it and drop a derived-name file in the CWD,
+# which is where duplicate AppImages came from). Exported, not prefixed to
+# the command: the earlier prefixed form broke when the ARCH comment was
+# inserted between the continuation lines.
+export LDAI_OUTPUT="$PWD/$BUNDLE_DIR/CS2-Demo-Viewer-x86_64.AppImage"
 # ARCH must be pinned: the AppDir contains both usr/lib and usr/lib64 (the
 # lib64 one is WebKit's helper processes and is required at runtime), and
 # appimagetool refuses to guess between them.
