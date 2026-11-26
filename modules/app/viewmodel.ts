@@ -245,9 +245,14 @@ export class WeaponViewmodel {
   }
 
   /** Feed the followed player's shots/reloads (sorted by t). */
-  setEvents(events: VmEvent[]) {
+  setEvents(events: VmEvent[], nowT = -Infinity) {
     this.queue = events
-    this.queueIdx = 0
+    // Start AFTER the current time: rebuilding the queue used to restart from
+    // round start and replay historical events — switching knife->USP fired
+    // the stale reload the player had done BEFORE the switch over the fresh
+    // deploy ("why is it reloading again, he already has 12/1").
+    this.queueIdx = events.findIndex(e => e.t > nowT)
+    if (this.queueIdx < 0) this.queueIdx = events.length
     this.lastT = -1
   }
 
@@ -272,7 +277,8 @@ export class WeaponViewmodel {
     // round change) stops every action — bring the idle back before
     // anything else plays, or the hands are left without a home pose.
     const idleA = this.actions['idle']
-    if (idleA && !idleA.isRunning()) { idleA.reset().play(); vmLog('idle', `${this.config.label}: held idle was NOT running — restored`) }
+    const oneShotRunning = Object.entries(this.actions).some(([k, a]) => k !== 'idle' && a.isRunning())
+    if (idleA && !idleA.isRunning() && !oneShotRunning) { idleA.reset().play(); vmLog('idle', `${this.config.label}: held idle was NOT running — restored`) }
     // FP steadiness layer: the graph's Idle is a held pose; the game layers
     // a subtle procedural breathing/sway on top of it. Tiny additive offset
     // (~millimetres at viewmodel scale), demo-time driven so it freezes
@@ -288,7 +294,7 @@ export class WeaponViewmodel {
       this.arms.root.scale.setScalar(viewmodelRuntime.scale)
       this.arms.root.rotation.copy(viewmodelRuntime.rotation)
     }
-    if (t < this.lastT) this.queueIdx = 0 // seeked backwards / round change
+    if (t < this.lastT) this.queueIdx = this.queue.findIndex(e => e.t > t) // seeked backwards: play events from here forward
     while (this.queueIdx < this.queue.length && this.queue[this.queueIdx].t <= t) {
       const ev = this.queue[this.queueIdx++]
       if (ev.kind === 'shot') {
@@ -585,7 +591,7 @@ export class ViewmodelManager {
     if (key !== this.lastKey) {
       this.lastKey = key
       vmLog('queue', `rebuild: round ${opts.round?.number ?? -1}, follow ${opts.followId}, weapon ${config.label}`)
-      vm.setEvents(ViewmodelManager.events(opts.round, opts.followId, config))
+      vm.setEvents(ViewmodelManager.events(opts.round, opts.followId, config), t)
       // The game re-deploys (draw animation) on spawn and every weapon
       // switch — the viewmodel currently just pops in at the idle pose.
       vm.drawOnce()

@@ -958,7 +958,12 @@ function App() {
         else if(transform&&stats.lastFollowTransform&&transform!==stats.lastFollowTransform)stats.followedTransformChanges++
         stats.lastFollowTransform=transform
       }
-      if(runtime.playing||runtime.cameraMode==='free'||runtime.fpsEnabled)api.raf=requestAnimationFrame(render)
+      // Keep rendering while a demo is loaded even when PAUSED: the render
+      // loop drives api.viewmodel.update, and pausing used to freeze the
+      // viewmodel on whatever was last active (the "ghost AK-47" screenshots:
+      // HUD moved to round 1/miracle/USP while the 3D view still showed the
+      // round-2 AK frame). With dt=0 while paused this costs little.
+      if(runtime.playing||runtime.round||runtime.cameraMode==='free'||runtime.fpsEnabled)api.raf=requestAnimationFrame(render)
     }
     api.invalidate=()=>{if(!api.raf)api.raf=requestAnimationFrame(render)}
     api.invalidate()
