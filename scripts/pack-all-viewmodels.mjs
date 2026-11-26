@@ -63,7 +63,7 @@ for (const [weapon, clipDir] of Object.entries(CLIP_DIR)) {
   const raw = path.join(TMP, weapon + '_raw.glb')
   const outGlb = path.join(OUT, weapon + '.glb')
   try {
-    execFileSync('node', ['scripts/pack-viewmodel.mjs', modelDir, clipsDir, raw], { stdio: ['ignore', 'pipe', 'inherit'] })
+    execFileSync(process.execPath, ['--max-old-space-size=8192', 'scripts/pack-viewmodel.mjs', modelDir, clipsDir, raw], { stdio: ['ignore', 'pipe', 'inherit'] })
     execFileSync(process.execPath, ['node_modules/.pnpm/@gltf-transform+cli@4.5.1_@types+node@26.6.6/node_modules/@gltf-transform/cli/bin/cli.js', 'webp', raw, outGlb], { stdio: ['ignore', 'pipe', 'inherit'] })
     const mb = (fs.statSync(outGlb).size / 1e6).toFixed(1)
     fs.rmSync(raw, { force: true })

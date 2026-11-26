@@ -287,7 +287,7 @@ export class WeaponViewmodel {
   }
 
   /** Per-frame drive: fires events crossing t, then advances animations. */
-  update(t: number, dt: number, visible: boolean) {
+  update(t: number, dt: number, visible: boolean, side: 'CT' | 'T' | undefined) {
     if (!visible) {
       if (this.group.visible) {
         this.group.visible = false
@@ -296,6 +296,7 @@ export class WeaponViewmodel {
       return
     }
     this.group.visible = true
+    this.setTeam(side)
     if (t < this.lastT) this.queueIdx = 0 // seeked backwards / round change
     while (this.queueIdx < this.queue.length && this.queue[this.queueIdx].t <= t) {
       const ev = this.queue[this.queueIdx++]
@@ -319,6 +320,19 @@ export class WeaponViewmodel {
     const reloading = this.actions[reloadName]?.isRunning() ?? false
     applyHandIK(this.root, !reloading, this.mixer)
     this.lastT = t
+  }
+
+  /** Show the arm set matching the followed player's side: the pack ships
+   *  both the T arms (bare arm + fingerless gloves, 'weapon_arms') and the
+   *  CT arms (SAS bare arm + hardknuckle gloves + sleeve, prefixed 'ct_').
+   *  Weapon meshes stay visible either way. */
+  setTeam(side: 'CT' | 'T' | undefined) {
+    const ct = side === 'CT'
+    this.group.traverse(o => {
+      const name = o.name || ''
+      if (/^ct_/.test(name)) o.visible = ct
+      else if (/weapon_arms/.test(name) && (o as THREE.Mesh).isMesh) o.visible = !ct
+    })
   }
 
   private play(name: string) {
@@ -405,13 +419,13 @@ export class ViewmodelManager {
     return out
   }
 
-  async update(t: number, dt: number, opts: { mode: string; weapon: string | undefined; alive: boolean; round: Round | undefined; followId: string }) {
+  async update(t: number, dt: number, opts: { mode: string; weapon: string | undefined; alive: boolean; round: Round | undefined; followId: string; side?: 'CT' | 'T' }) {
     const config = opts.mode === 'pov' && opts.alive && opts.weapon ? WEAPON_VIEWMODELS[opts.weapon] : undefined
     // Hide every other viewmodel first.
     for (const [label, p] of this.loaded) {
       if (label === config?.label) continue
       const vm = await p
-      vm?.update(t, dt, false)
+      vm?.update(t, dt, false, opts.side)
     }
     if (!config) return
     const vm = await this.ensure(config)
@@ -422,7 +436,7 @@ export class ViewmodelManager {
       this.lastKey = key
       vm.setEvents(ViewmodelManager.events(opts.round, opts.followId, config))
     }
-    vm.update(t, dt, true)
+    vm.update(t, dt, true, opts.side)
   }
 
   attach(camera: THREE.Camera) {

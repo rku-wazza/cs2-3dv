@@ -14,6 +14,7 @@
 </head>
 <body>
 <div id="bar">
+  <button id="sidesw">arms: T</button>
   <button data-act="shoot">shoot</button>
   <button data-act="shoot_unsilenced">shoot_unsilenced</button>
   <button data-act="reload">reload</button>
@@ -217,6 +218,18 @@ document.querySelectorAll('#bar button[data-act]').forEach(b => b.onclick = () =
 document.getElementById('stopact').onclick = () => {
   for (const [k, act] of Object.entries(actions)) { if (k !== 'idle' && act.isRunning()) act.fadeOut(0.2) }
   window.__play('idle')
+}
+// T/CT arm set toggle: the pack ships both arm sets ('weapon_arms' = T,
+// 'ct_'-prefixed = CT); the app switches automatically by player side.
+let curTeam = 'T'
+document.getElementById('sidesw').onclick = () => {
+  curTeam = curTeam === 'T' ? 'CT' : 'T'
+  document.getElementById('sidesw').textContent = 'arms: ' + curTeam
+  gltfSceneRef?.traverse(o => {
+    const n = o.name || ''
+    if (/^ct_/.test(n)) o.visible = curTeam === 'CT'
+    else if (/weapon_arms/.test(n) && o.isMesh) o.visible = curTeam === 'T'
+  })
 }
 document.getElementById('pov').onchange = e => { applyMode() }
 function applyMode() {

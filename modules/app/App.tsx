@@ -210,7 +210,7 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number) {
   if(mode==='free'){const forward=api.camera.getWorldDirection(new THREE.Vector3()).normalize();const right=forward.clone().cross(new THREE.Vector3(0,1,0)).normalize(),move=new THREE.Vector3();const keys=runtime.movementKeys.current;if(keys.has('w'))move.add(forward);if(keys.has('s'))move.sub(forward);if(keys.has('d'))move.add(right);if(keys.has('a'))move.sub(right);if(move.lengthSq()){move.normalize().multiplyScalar((keys.has('shift')?900:360)*dt);api.camera.position.add(move);api.controls.target.add(move)}}
   // First-person weapon viewmodels. The manager decides which registered
   // weapon (if any) the followed player is holding and drives its clips.
-  api.viewmodel?.update(t,dt,{mode,weapon:followed?.weapon,alive:!!followed?.alive,round:runtime.round,followId:runtime.followId||runtime.row?.path.throwerSteamId||''})
+  api.viewmodel?.update(t,dt,{mode,weapon:followed?.weapon,alive:!!followed?.alive,round:runtime.round,followId:runtime.followId||runtime.row?.path.throwerSteamId||'',side:followed?.side})
   for(const mesh of api.playerMeshes.values()){if(!mesh.visible)continue;const tag=mesh.children.find(child=>child.userData.isNameTag) as THREE.Sprite|undefined;if(!tag)continue;mesh.getWorldPosition(tagWorldPosition);const distance=api.camera.position.distanceTo(tagWorldPosition),factor=THREE.MathUtils.clamp(.72+(distance-180)/1900*.55,.72,1.27);tag.scale.set((Number(tag.userData.baseWidth)||.2)*factor,.044*factor,1)}
   api.lastMode=mode
 }

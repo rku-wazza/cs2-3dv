@@ -316,7 +316,36 @@ async function graftMesh(meshDocPath, templateSkin, refNames, skinKind, opts = {
     return mapped ?? -1
   })
   const before = doc.getRoot().listNodes().length
+  const animsBefore = new Set(doc.getRoot().listAnimations())
   await mergeDocuments(doc, src)
+  // Character model docs (CT arms) carry their whole animation library —
+  // thousands of AG2 graph clips that would bloat every weapon GLB with
+  // ~880k orphaned keyframe accessors unless their channels, samplers AND
+  // accessors are disposed (disposing the animation alone keeps them).
+  if (opts.dropAnims) {
+    const keepAcc = new Set()
+    for (const a of doc.getRoot().listAnimations()) {
+      if (!animsBefore.has(a)) continue
+      for (const s of a.listSamplers()) {
+        const i = s.getInput(), o = s.getOutput()
+        if (i) keepAcc.add(i)
+        if (o) keepAcc.add(o)
+      }
+    }
+    const dead = new Set()
+    for (const a of doc.getRoot().listAnimations()) {
+      if (animsBefore.has(a)) continue
+      for (const ch of a.listChannels()) dead.add(ch)
+      for (const s of a.listSamplers()) {
+        dead.add(s)
+        const i = s.getInput(), o = s.getOutput()
+        if (i && !keepAcc.has(i)) dead.add(i)
+        if (o && !keepAcc.has(o)) dead.add(o)
+      }
+      dead.add(a)
+    }
+    for (const x of dead) x.dispose()
+  }
   const mergedIn = doc.getRoot().listNodes().slice(before)
   // Compute inverse-bind matrices from the SOURCE doc's own rest pose —
   // unambiguous regardless of the exporter's joint/node ordering.
@@ -344,12 +373,18 @@ async function graftMesh(meshDocPath, templateSkin, refNames, skinKind, opts = {
     const mesh = n.getMesh()
     if (!mesh || !n.getSkin()) continue
     if (/empty_mesh_reference/.test(mesh.getName()) || /empty_mesh_reference/.test(n.getName())) {
-      n.setMesh(null); n.setSkin(null); n.dispose(); continue
+      n.setMesh(null); n.setSkin(null); mesh.dispose(); n.dispose(); continue
     }
     // The export carries HD + legacy body variants; the game renders only
     // one. Drop the _legacy variant so the variants don't z-fight.
     if (/legacy/i.test(n.getName()) || /legacy/i.test(mesh.getName())) {
-      n.setMesh(null); n.setSkin(null); n.dispose(); continue
+      n.setMesh(null); n.setSkin(null); mesh.dispose(); n.dispose(); continue
+    }
+    // Optional graft filter (e.g. the SAS character doc carries the whole
+    // body plus dozens of weapon placeholder cubes — only graft its
+    // first-person arm meshes).
+    if (opts.meshFilter && !opts.meshFilter.test(mesh.getName()) && !opts.meshFilter.test(n.getName())) {
+      n.setMesh(null); n.setSkin(null); mesh.dispose(); n.dispose(); continue
     }
     // Per-graft skin: template joints (the animated skeleton) + IBM rows
     // computed from the source rest pose (the pose the vertices were
@@ -361,11 +396,9 @@ async function graftMesh(meshDocPath, templateSkin, refNames, skinKind, opts = {
     for (let i = 0; i < templateNodes.length; i++) {
       const w = world.get(templateNodes[i].getName())
       const W = w ?? ident
-      const inv = W.clone().invert()
-      const e = inv.elements
+      const e = W.clone().invert().elements
       for (let k = 0; k < 16; k++) ibmData[i * 16 + k] = e[k]
     }
-
     const ibm = doc.createAccessor('ibm_' + skinKind)
       .setType('MAT4')
       .setArray(ibmData)
@@ -378,6 +411,8 @@ async function graftMesh(meshDocPath, templateSkin, refNames, skinKind, opts = {
       dropOrphanedTriangles(prim, orphaned)
     }
     scene.addChild(n)
+    // Tag CT arm grafts so the runtime can switch arm sets by team.
+    if (skinKind === 'ctarms') n.setName('ct_' + n.getName())
     grafted++
   }
   // Does the body doc already carry the magazine (clip/magazine-weighted
@@ -408,9 +443,18 @@ async function graftMesh(meshDocPath, templateSkin, refNames, skinKind, opts = {
   if (!grafted) throw new Error('no skinned mesh node grafted from ' + meshDocPath)
   // Drop the merged-in skin and its joint-node clones (not referenced any
   // more). KEEP the grafted mesh nodes (they carry the real geometry).
+  // Disposing a skin keeps its IBM accessor — dispose that too (the CT
+  // doc merges 65 skins' matrices, ~36 MB of orphaned data otherwise).
+  const keptIbms = new Set()
+  for (const skin of keepSkins) {
+    const ibm = skin.getInverseBindMatrices()
+    if (ibm) keptIbms.add(ibm)
+  }
   for (const skin of doc.getRoot().listSkins().slice()) {
     if (keepSkins.has(skin)) continue
+    const ibm = skin.getInverseBindMatrices()
     skin.dispose()
+    if (ibm && !keptIbms.has(ibm)) ibm.dispose()
   }
   for (const n of mergedIn) {
     if (n.getMesh()) continue
@@ -468,6 +512,24 @@ const magGltfs = gltfs.filter(f => /_mag\.gltf$/.test(f))
 const armsRef = templateArmsSkin.listJoints().map(j => j.getName())
 const weaponRef = templateWeaponSkin.listJoints().map(j => j.getName())
 await graftMesh(armsPath, templateArmsSkin, armsRef, 'arms')
+// CT arm set: the SAS first-person arms (bare arm + hardknuckle gloves +
+// sleeve), taken from the WORKING variant export — the base ctm_sas.gltf
+// is broken (its buffer byteLength overruns the .bin, the FP meshes'
+// JOINTS/WEIGHTS index a joint table the export never writes, and the
+// real vertex data sits unrecoverable in a compressed tail region),
+// while ctm_sas_variantf.gltf exports clean: byteLengths match, weights
+// sum to 1, joint indices ≤ 73 within the 94-joint arm skin. Tagged
+// 'ct_' so the runtime shows T or CT arms by team.
+const ctArmsPath = process.env.CT_ARMS_GLTF
+  ?? path.join(modelDir, '..', '..', '..', 'agents', 'models', 'ctm_sas', 'ctm_sas_variantf.gltf')
+if (fs.existsSync(ctArmsPath)) {
+  await graftMesh(ctArmsPath, templateArmsSkin, armsRef, 'ctarms', {
+    dropAnims: true,
+    meshFilter: /firstperson/,
+  })
+} else {
+  console.log('no CT arms export found - packing T arms only')
+}
 let weaponWorld = null
 await graftMesh(path.join(modelDir, bodyGltf), templateWeaponSkin, weaponRef, 'weapon',
   { saveWorldMap: (m) => { weaponWorld = m } })
@@ -589,6 +651,45 @@ for (const f of clipFiles) {
   }
 }
 
+// Drop materials, textures and images that no surviving real mesh needs.
+// Character-doc grafts (CT arms) merge the whole model's material library —
+// body/head/legs textures would bloat every weapon GLB by ~100 MB without
+// this. Clip-placeholder meshes keep their own 'skeleton_material' and the
+// character's body materials alive, so the keep list is built from the
+// REAL meshes only: skinned meshes (our grafts) and the weapon body.
+{
+  const isPlaceholder = (mesh) => {
+    for (const prim of mesh.listPrimitives()) if (prim.getMaterial()) {
+      const m = prim.getMaterial().getName() ?? ''
+      if (!/^skeleton_material$/.test(m)) return false
+    }
+    return true
+  }
+  const usedMats = new Set()
+  for (const mesh of doc.getRoot().listMeshes()) {
+    if (isPlaceholder(mesh)) continue
+    for (const prim of mesh.listPrimitives()) {
+      const m = prim.getMaterial()
+      if (m) usedMats.add(m)
+    }
+  }
+  for (const mat of doc.getRoot().listMaterials()) {
+    if (!usedMats.has(mat)) mat.dispose()
+  }
+  // Textures referenced by any surviving material stay; the rest go
+  // (their image bytes die with them — in this gltf-transform version the
+  // texture itself holds the image, there are no separate Image nodes).
+  const usedTex = new Set()
+  for (const mat of doc.getRoot().listMaterials()) {
+    for (const tex of [mat.getBaseColorTexture(), mat.getNormalTexture(), mat.getMetallicRoughnessTexture(), mat.getOcclusionTexture(), mat.getEmissiveTexture()]) {
+      if (tex) usedTex.add(tex)
+    }
+  }
+  for (const tex of doc.getRoot().listTextures()) {
+    if (!usedTex.has(tex)) tex.dispose()
+  }
+}
+
 // Single buffer for GLB, then drop unused properties.
 // Also drop the extra scenes brought in by mergeDocuments — three.js parses
 // every scene, and the merged clip scenes only carry stripped placeholders.
@@ -611,5 +712,14 @@ for (const n of doc.getRoot().listNodes()) {
   }
 }
 await dedup(doc); await prune(doc)
+// Repack into a fresh buffer: disposed accessors' bytes still sit in the
+// merged array (the GLB writer serializes the whole array). Moving every
+// surviving accessor into a new buffer keeps only referenced data.
+{
+  const oldBufs = doc.getRoot().listBuffers()
+  const fresh = doc.createBuffer()
+  for (const acc of doc.getRoot().listAccessors()) acc.setBuffer(fresh)
+  for (const b of oldBufs) b.dispose()
+}
 await io.write(outPath, doc)
 console.log(`packed ${outPath}: ${fs.statSync(outPath).size} bytes, ${doc.getRoot().listAnimations().length} animations`)
