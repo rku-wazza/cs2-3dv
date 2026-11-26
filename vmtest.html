@@ -108,15 +108,15 @@ loadArmsModel().then(arms => {
     }
     applyHandIK(arms.root, window.__leftIK !== false, mixer)
   }
+  // Exclusive states, same as the app: crossfade the idle OUT when a
+  // one-shot takes over; the finished listener brings it back.
   window.__play = (name) => {
     const a = actions[name]; if (!a) return false
-    const idle = actions['idle']
     const dur = TRANSITION_IN[name] ?? 0.2
     for (const [k, o] of Object.entries(actions)) {
-      if (k === name || k === 'idle') continue
+      if (k === name) continue
       if (o.isRunning()) o.fadeOut(dur)
     }
-    if (idle && !idle.isRunning()) idle.reset().play()
     a.reset()
     if (dur > 0) a.fadeIn(dur)
     a.play()
@@ -125,8 +125,10 @@ loadArmsModel().then(arms => {
   mixer.addEventListener('finished', (e) => {
     const done = e.action?.getClip().name
     if (done && done !== 'idle') {
-      const back = done.startsWith('reload') ? 0.2 : done.startsWith('shoot') ? 0.2 : done === 'inspect' ? 0.3 : 0.1
+      const back = done.startsWith('reload') ? 0.2 : done.startsWith('shoot') ? 0.2 : done === 'inspect' ? 0.3 : 0.2
       e.action.fadeOut(back)
+      const idle = actions['idle']
+      if (idle) { idle.reset(); if (back > 0) idle.fadeIn(back); idle.play() }
     }
   })
   // Full FP rigs: the grip pose lives in the idle clip (the rest pose is the

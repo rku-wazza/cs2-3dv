@@ -174,14 +174,21 @@ export class WeaponViewmodel {
     this.mixer.addEventListener('finished', (e: { action?: THREE.AnimationAction }) => {
       const done = e.action?.getClip().name
       if (done && done !== 'idle') {
-        vmLog('finish', `${this.config.label}: ${done} -> fade back to held idle`)
+        vmLog('finish', `${this.config.label}: ${done} -> crossfade back to Idle`)
         // Transition back into the held Idle with the graph's blend time
-        // (Reload→Idle 0.2, Attack→Idle 0.2, Actions→Idle 0.1,
-        // Inspect→Idle 0.3, Deploy→Idle ~0.1).
+        // (Reload→Idle 0.2, Attack→Idle 0.2, Inspect→Idle 0.3, others 0.2).
+        // With exclusive states the idle faded OUT when this clip took over,
+        // so it re-enters here.
         const back = done.startsWith('reload') ? 0.2
           : done.startsWith('shoot') ? 0.2
-          : done === 'inspect' ? 0.3 : 0.1
+          : done === 'inspect' ? 0.3 : 0.2
         e.action!.fadeOut(back)
+        const idleA = this.actions['idle']
+        if (idleA) {
+          idleA.reset()
+          if (back > 0) idleA.fadeIn(back)
+          idleA.play()
+        }
       }
     })
     gltfScene.traverse(o => { if (o.name === (config.silencerBone ?? 'silencer')) this.silencer = o })
@@ -336,14 +343,18 @@ export class WeaponViewmodel {
   private playState(name: string) {
     const a = this.actions[name]
     if (!a) { vmLog('state', `${this.config.label}: clip "${name}" MISSING`); return }
-    const idle = this.actions['idle']
     const dur = WeaponViewmodel.TRANSITION_IN[name] ?? 0.2
+    // Graph states are EXCLUSIVE (as the original play() had it): taking a
+    // one-shot state crossfades the held Idle — and any other one-shot — OUT
+    // with the same duration. Keeping Idle running underneath made the mixer
+    // average two different gun/hand placements (floating gun, half-way
+    // hands — the screenshots).
     const interrupted: string[] = []
     for (const other of Object.values(this.actions)) {
-      if (other === a || other === idle) continue
+      if (other === a) continue
       if (other.isRunning()) { other.fadeOut(dur); interrupted.push(other.getClip().name) }
     }
-    vmLog('state', `${this.config.label}: -> ${name} (in ${dur}s, over ${interrupted.join('+') || 'held idle'})`)
+    vmLog('state', `${this.config.label}: -> ${name} (in ${dur}s, crossfade out ${interrupted.join('+') || '-'})`)
     // Rapid fire re-triggers the attack state instantly (the graph has no
     // attack→attack blend — blending a restarting clip against the running
     // one left the hands at the rest pose while the gun recoiled).
