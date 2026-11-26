@@ -905,7 +905,10 @@ function App() {
       setVmPreload(null);emitEvent('vm-preload-done')
       // Bytes are in RAM; now actually parse/build each viewmodel in the
       // background (throttled in warmupAll) so first use never hitches.
-      void viewmodels.warmupAll().catch(()=>{})
+      // 8 GB machines cannot hold every built viewmodel + a loaded demo:
+      // warm only the priority set there, everything on fast machines.
+      const lowRam=((navigator as Navigator&{deviceMemory?:number}).deviceMemory??8)<=8
+      void viewmodels.warmupAll(undefined,lowRam).catch(()=>{})
     })
     let pointerId=-1,startX=0,startY=0
     const onDown=(e:PointerEvent)=>{if(runtimeRef.current.cameraMode!=='pov'||e.button!==0)return;pointerId=e.pointerId;startX=e.clientX;startY=e.clientY;renderer.domElement.setPointerCapture(e.pointerId);e.preventDefault()}

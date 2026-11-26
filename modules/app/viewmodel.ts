@@ -445,11 +445,20 @@ export class ViewmodelManager {
    *  (Eager construction used to OOM the tab in the pre-KTX2 era when every
    *  weapon carried full arm sets and RGBA textures; with per-weapon GLBs and
    *  GPU-compressed textures the footprint is modest.) */
-  async warmupAll(onProgress?: (done: number, total: number) => void): Promise<void> {
+  /**
+   * Construct actual viewmodels ahead of first use so playback never hitches.
+   * On low-RAM machines (8 GB, where the demo graph + GLB byte cache already
+   * occupy most of the budget) building ALL 35 OOM-killed the webview, so the
+   * default is the priority set only (pistols + the rifles that carry most
+   * rounds); the rest are built on first use (~100-300 ms, once).
+   */
+  async warmupAll(onProgress?: (done: number, total: number) => void, priorityOnly = true): Promise<void> {
     const configs = Object.values(WEAPON_VIEWMODELS)
-    const total = configs.length
+    const priority = new Set(['USP-S', 'Glock-18', 'AK-47', 'M4A4', 'AWP'])
+    const selected = priorityOnly ? configs.filter(c => priority.has(c.label)) : configs
+    const total = selected.length
     let done = 0
-    for (const config of configs) {
+    for (const config of selected) {
       await this.ensure(config)
       done++
       onProgress?.(done, total)
