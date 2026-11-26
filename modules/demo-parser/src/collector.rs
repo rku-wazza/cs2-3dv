@@ -9,6 +9,11 @@ use source2_demo::proto::CMsgSosStartSoundEvent;
 use source2_demo::proto::{CSvcMsgServerInfo, CSvcMsgVoiceData, CSvcMsgVoiceInit};
 use std::collections::HashMap;
 
+/// Consecutive samples a new active-weapon label must hold before it is
+/// committed (see `weapon_debounce`). At ~32 fps this is ~94 ms, well below
+/// any real switch and above every observed flicker blip.
+const WEAPON_DEBOUNCE_SAMPLES: u32 = 3;
+
 pub(crate) struct RawFrame {
     pub(crate) tick: u32,
     pub(crate) players: Vec<PlayerState>,
@@ -112,6 +117,14 @@ pub(crate) struct Collector {
     pub(crate) map_name: String,
     pub(crate) meta_order: Vec<String>,
     pub(crate) meta: HashMap<String, PlayerMeta>,
+    /// Active-weapon debounce. CS2 demo deltas flicker m_pWeaponServices.
+    /// m_hActiveWeapon between the real weapon and the knife for 1-2 samples
+    /// at a time (same artifact family as the m_iClip1 sign-flicker; the
+    /// mirage fixture blips USP-S<->Faca 111 times in one round, nearly all
+    /// single-frame). A new label commits only after WEAPON_DEBOUNCE_SAMPLES
+    /// consecutive samples agree; until then the last committed label is
+    /// emitted, so the viewmodel never restarts its deploy on a blip.
+    pub(crate) weapon_debounce: HashMap<String, (String, u32)>,
     /// Freeze-time start of each round (`round_start`, outside warmup). The buy
     /// period runs from here to the matching `freeze_ends` tick.
     pub(crate) round_starts: Vec<u32>,
@@ -576,7 +589,19 @@ impl Collector {
                 }
             }
 
-            let weapon = active_weapon_label(ctx, pawn);
+            let raw_weapon = active_weapon_label(ctx, pawn);
+            let weapon = {
+                let entry = self.weapon_debounce.entry(steam_id.clone()).or_insert((raw_weapon.clone(), 0));
+                if entry.0 == raw_weapon {
+                    entry.1 = 0;
+                } else {
+                    entry.1 += 1;
+                    if entry.1 >= WEAPON_DEBOUNCE_SAMPLES {
+                        *entry = (raw_weapon.clone(), 0);
+                    }
+                }
+                entry.0.clone()
+            };
             let reserve = active_weapon_reserve(ctx, pawn);
             let weapon_handle = active_weapon_handle(ctx, pawn).unwrap_or(0);
             let ammo = active_weapon_ammo(ctx, pawn);
