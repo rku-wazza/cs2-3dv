@@ -34,6 +34,10 @@ export const VIEWMODEL_TRANSFORM = {
 }
 const { SCALE, POSITION, ROTATION } = { SCALE: VIEWMODEL_TRANSFORM.scale, POSITION: VIEWMODEL_TRANSFORM.position, ROTATION: VIEWMODEL_TRANSFORM.rotation }
 const swayVec = new THREE.Vector3()
+// Per-weapon whole-rig offset (the active weapon's config.posShiftZ) — set
+// on every update() and consumed wherever viewmodelRuntime.position is
+// copied onto a rig root.
+const rigShift = new THREE.Vector3()
 
 // ---- hand IK (the game's own layer) ---------------------------------------
 // CS2's viewmodel animgraph (animation/graphs/viewmodel/viewmodel.vnmgraph,
@@ -75,6 +79,11 @@ export interface WeaponViewmodelConfig {
    *  "Faca" (item defs 42/59); the T model is the file above and the CT
    *  model swaps in when the followed player is CT. */
   sideFiles?: { CT?: string }
+  /** Whole-rig forward shift in CS units (negative = away from the eye).
+   *  Some weapon rigs (Zeus taser) are authored with their model at the rig
+   *  origin, straddling the camera; this pushes arms + weapon away together
+   *  so the hands stay on the model. */
+  posShiftZ?: number
 }
 
 export const WEAPON_VIEWMODELS: Record<string, WeaponViewmodelConfig> = {
@@ -115,7 +124,21 @@ export const WEAPON_VIEWMODELS: Record<string, WeaponViewmodelConfig> = {
   'Tec-9': { label: 'Tec-9', file: 'tec9.glb' },
   'UMP-45': { label: 'UMP-45', file: 'ump45.glb' },
   'XM1014': { label: 'XM1014', file: 'xm1014.glb' },
-  'Zeus x27': { label: 'Zeus x27', file: 'taser.glb' },
+  // The taser's own clip rig holds its model at the origin (straddling the
+  // eye) — push the whole rig back so the box sits in front of the hands.
+  'Zeus x27': { label: 'Zeus x27', file: 'taser.glb', posShiftZ: -4 },
+
+  // Grenades / equipment (the parser's labels: 'HE', 'Smoke', 'Flash',
+  // 'Molotov', 'Decoy', 'C4'). Clips: per-grenade draw / held idle /
+  // lookat01-02 inspects (+ C4's plant clip baked under its own name).
+  // The CT incendiary is a different model — swapped by side like the
+  // knives' default_t/default_ct pair.
+  'HE': { label: 'HE', file: 'hegrenade.glb' },
+  'Smoke': { label: 'Smoke', file: 'smokegrenade.glb' },
+  'Flash': { label: 'Flash', file: 'flashbang.glb' },
+  'Molotov': { label: 'Molotov', file: 'molotov.glb', sideFiles: { CT: 'incendiary.glb' } },
+  'Decoy': { label: 'Decoy', file: 'decoy.glb' },
+  'C4': { label: 'C4', file: 'c4.glb' },
 
   // Knives (assets/models/knife_*.glb — the CS2 export's per-knife FP rigs,
   // same shared-arms rebind as the guns). Every knife packs draw / held
@@ -151,7 +174,7 @@ export const KNIFE_LABELS = Object.values(WEAPON_VIEWMODELS)
   .map(c => c.label)
 
 
-type VmEvent = { t: number; kind: 'shot' | 'reload' | 'inspect'; silenced?: boolean; raw?: string }
+type VmEvent = { t: number; kind: 'shot' | 'reload' | 'inspect' | 'plant' | 'planted'; silenced?: boolean; raw?: string }
 
 export class WeaponViewmodel {
   group = new THREE.Group()
@@ -173,7 +196,7 @@ export class WeaponViewmodel {
     this.root = gltfScene
     this.group.add(gltfScene)
     this.group.scale.setScalar(viewmodelRuntime.scale)
-    this.group.position.copy(viewmodelRuntime.position)
+    this.group.position.copy(viewmodelRuntime.position).add(rigShift.set(0, 0, this.config.posShiftZ ?? 0))
     this.group.rotation.copy(viewmodelRuntime.rotation)
     this.group.visible = false
     if (arms) {
@@ -281,7 +304,7 @@ export class WeaponViewmodel {
   /** Re-apply the live transform (in-app WEAPON POV sliders). */
   applyTransform() {
     this.group.scale.setScalar(viewmodelRuntime.scale)
-    this.group.position.copy(viewmodelRuntime.position)
+    this.group.position.copy(viewmodelRuntime.position).add(rigShift.set(0, 0, this.config.posShiftZ ?? 0))
     this.group.rotation.copy(viewmodelRuntime.rotation)
   }
 
@@ -327,11 +350,12 @@ export class WeaponViewmodel {
     const amp = viewmodelRuntime.scale * 0.0035
     const ph = t * 1.05
     swayVec.set(Math.sin(ph) * amp, Math.sin(ph * 0.53 + 1.7) * amp * 0.6, Math.sin(ph * 0.23 + 0.4) * amp * 0.3)
-    this.group.position.copy(viewmodelRuntime.position).add(swayVec)
+    rigShift.set(0, 0, this.config.posShiftZ ?? 0)
+    this.group.position.copy(viewmodelRuntime.position).add(rigShift).add(swayVec)
     this.group.scale.setScalar(viewmodelRuntime.scale)
     this.group.rotation.copy(viewmodelRuntime.rotation)
     if (this.arms) {
-      this.arms.root.position.copy(viewmodelRuntime.position).add(swayVec)
+      this.arms.root.position.copy(viewmodelRuntime.position).add(rigShift).add(swayVec)
       this.arms.root.scale.setScalar(viewmodelRuntime.scale)
       this.arms.root.rotation.copy(viewmodelRuntime.rotation)
     }
@@ -352,6 +376,12 @@ export class WeaponViewmodel {
       } else if (ev.kind === 'inspect') {
         vmLog('event', `${this.config.label}: inspect @t=${ev.t.toFixed(2)}`)
         this.playState('inventory_inspect')
+      } else if (ev.kind === 'plant') {
+        vmLog('event', `${this.config.label}: plant @t=${ev.t.toFixed(2)}`)
+        this.playState('plant_c4')
+      } else if (ev.kind === 'planted') {
+        vmLog('event', `${this.config.label}: bomb planted @t=${ev.t.toFixed(2)}`)
+        this.playState('planted')
       }
     }
     this.mixer.update(dt)
@@ -495,7 +525,7 @@ export class ViewmodelManager {
       // same runtime transform (applyTransform keeps them in sync).
       this.camera.add(arms.root)
       arms.root.scale.setScalar(viewmodelRuntime.scale)
-      arms.root.position.copy(viewmodelRuntime.position)
+      arms.root.position.copy(viewmodelRuntime.position).add(rigShift.set(0, 0, this.lastWeapon ? WEAPON_VIEWMODELS[this.lastWeapon]?.posShiftZ ?? 0 : 0))
       arms.root.rotation.copy(viewmodelRuntime.rotation)
       this.armsAttached = true
     }
@@ -560,7 +590,9 @@ export class ViewmodelManager {
    */
   async warmupAll(onProgress?: (done: number, total: number) => void, priorityOnly = true): Promise<void> {
     const configs = Object.values(WEAPON_VIEWMODELS)
-    const priority = new Set(['USP-S', 'Glock-18', 'Faca', 'AK-47', 'M4A4', 'AWP'])
+    // + the two most common grenades/equipment (HE is thrown constantly, C4
+    // is carried every round by one team).
+    const priority = new Set(['USP-S', 'Glock-18', 'Faca', 'AK-47', 'M4A4', 'AWP', 'HE', 'C4'])
     const selected = priorityOnly ? configs.filter(c => priority.has(c.label)) : configs
     const total = selected.length
     let done = 0
@@ -625,6 +657,11 @@ export class ViewmodelManager {
         // The parser recovers real inspect presses from the replicated
         // m_bInspectPending animgraph input on the weapon entity.
         out.push({ t: e.t, kind: 'inspect' })
+      } else if (e.type === 'plant_start' && config.label === 'C4' && steamId === followId) {
+        // The carrier begins planting: play the full 3-s planting clip.
+        out.push({ t: e.t, kind: 'plant' })
+      } else if (e.type === 'bomb_planted' && config.label === 'C4') {
+        out.push({ t: e.t, kind: 'planted' })
       }
     }
     out.sort((a, b) => a.t - b.t)
@@ -719,7 +756,7 @@ export class ViewmodelManager {
   applyTransform() {
     if (this.arms) {
       this.arms.root.scale.setScalar(viewmodelRuntime.scale)
-      this.arms.root.position.copy(viewmodelRuntime.position)
+      this.arms.root.position.copy(viewmodelRuntime.position).add(rigShift.set(0, 0, this.lastWeapon ? WEAPON_VIEWMODELS[this.lastWeapon]?.posShiftZ ?? 0 : 0))
       this.arms.root.rotation.copy(viewmodelRuntime.rotation)
     }
     for (const p of this.loaded.values()) void p.then(vm => vm?.applyTransform())

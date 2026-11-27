@@ -67,7 +67,7 @@ pnpm desktop:dev  # desktop window with hot reload
 - `modules/demo-parser/` — Rust parser crate (positions, weapons, kills, grenades, footsteps, bomb state; diagnostic scan binaries included)
 - `src-tauri/` — desktop wrapper: native demo file picking, background parsing, the 4 GB replay cache, run-log diagnostics
 - `scripts/` — build tooling and the viewmodel packers (`pack-viewmodel.mjs`, `pack-all-viewmodels.mjs`) that turn CS2's exported first-person animation rigs into per-weapon GLBs
-- `assets/` — map meshes, radar images, sound library (~1150 clips in CS2's own layout), HUD weapon icons, the shared arms rig and the 57 per-weapon viewmodel GLBs (all guns plus all 22 knives)
+- `assets/` — map meshes, radar images, sound library (~1150 clips in CS2's own layout), HUD weapon icons, the shared arms rig and the 65 per-weapon viewmodel GLBs (all guns, all 22 knives, the grenades + C4 + decoy, and the Zeus taser)
 - `Docs/` — the full project file guide, feature checklist and status history
 - `build-appimage.sh` — one-command Linux AppImage build
 

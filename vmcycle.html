@@ -14,6 +14,8 @@ import { ViewmodelManager, WEAPON_VIEWMODELS } from '/modules/app/viewmodel.ts?b
 // whole timeline with that weapon).
 const W = new URLSearchParams(location.search).get('w') || 'USP-S'
 if (!WEAPON_VIEWMODELS[W]) { document.title = 'unknown weapon ' + W; throw new Error('unknown weapon: ' + W) }
+// Optional per-run rig shift: ?z=<units> pushes the whole rig forward (negative = away).
+const ZSHIFT = parseFloat(new URLSearchParams(location.search).get('z') || '0') || 0
 {
   const sel = document.createElement('select')
   sel.style.cssText = 'margin:0 8px;background:#22303c;color:#cfe;border:1px solid #35414b;border-radius:4px;padding:2px 6px'
@@ -44,7 +46,12 @@ const dir2 = new THREE.DirectionalLight(0xffffff, 1.0)
 dir2.position.set(-0.5, -0.5, 0.5); scene.add(dir2)
 
 const vm = new ViewmodelManager()
+window.__mgr = vm
 vm.attach(camera)
+import('/modules/app/viewmodel.ts?b=9').then(m => {
+  m.viewmodelRuntime.position.set(0, 0, -ZSHIFT)
+  vm.applyTransform()
+})
 window.__vm = vm
 
 // Synthetic round events: shots at t=2.0 and 2.15 (like a real two-shot burst),

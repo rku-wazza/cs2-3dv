@@ -112,8 +112,47 @@ for (const [weapon, clipDir] of Object.entries(CLIP_DIR)) {
   }
 }
 
+// Grenades/C4/Zeus: model dirs (MODELS-relative) -> FP clip dirs (ANIMS-relative).
+// Labels: the parser maps these classes to 'HE'/'Smoke'/'Flash'/'Molotov'/
+// 'Decoy'/'C4'/'Zeus x27'. The decoy has no own clip dir — the generic
+// grenade graph covers it. Output names match the runtime config files.
+const GRENADES = [
+  ['grenade/hegrenade', 'grenade/grenade_hegrenade', 'hegrenade'],
+  ['grenade/flashbang', 'grenade/grenade_flashbang', 'flashbang'],
+  ['grenade/smokegrenade', 'grenade/grenade_smokegrenade', 'smokegrenade'],
+  ['grenade/molotov', 'grenade/grenade_molotov', 'molotov'],
+  ['grenade/incendiary', 'grenade/grenade_incendiary', 'incendiary'],
+  ['grenade/decoy', 'grenade/_default_grenade', 'decoy'],
+  ['c4', 'equipment/c4', 'c4'],
+  ['taser', 'pistol/pistol_taser', 'taser'],
+]
+
 // FP clip dirs that do not mirror the model dir name.
 const KNIFE_CLIP_OVERRIDE = { knife_default_ct: 'knife/_default_knife' }
+// Grenade/equipment pass: same pipeline as guns (model + FP clips), but the
+// model dir may be nested (grenade/<g>) and the output name is explicit.
+for (const [modelRel, clipRel, outName] of GRENADES) {
+  if (only && only !== '__grenades' && modelRel !== only && outName !== only) continue
+  const modelDir = path.join(MODELS, modelRel)
+  const clipsDir = path.join(ANIMS, clipRel)
+  if (!fs.existsSync(modelDir) || !fs.existsSync(clipsDir)) {
+    console.log(`SKIP ${outName} (missing ${!fs.existsSync(modelDir) ? 'model' : 'clips'})`)
+    continue
+  }
+  const raw = path.join(TMP, outName + '_raw.glb')
+  const outGlb = path.join(OUT, outName + '.glb')
+  try {
+    execFileSync(process.execPath, ['--max-old-space-size=8192', 'scripts/pack-viewmodel.mjs', modelDir, clipsDir, raw],
+      { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, VM_PACK_MODE: 'weapon' } })
+    execFileSync(process.execPath, ['node_modules/.pnpm/@gltf-transform+cli@4.5.1_@types+node@26.6.6/node_modules/@gltf-transform/cli/bin/cli.js', 'webp', raw, outGlb], { stdio: ['ignore', 'pipe', 'inherit'] })
+    const mb = (fs.statSync(outGlb).size / 1e6).toFixed(1)
+    fs.rmSync(raw, { force: true })
+    console.log(`OK ${outName} -> ${outGlb} (${mb} MB)`)
+  } catch (e) {
+    console.log(`FAIL ${outName}: ${e.message?.split('\n')[0]}`)
+  }
+}
+
 for (const knife of KNIVES) {
   const weapon = 'knife/' + knife // model dir, one level deeper
   if (only && only !== '__knives' && weapon !== only && knife !== only) continue
