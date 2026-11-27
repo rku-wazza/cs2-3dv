@@ -16,6 +16,8 @@ const W = new URLSearchParams(location.search).get('w') || 'USP-S'
 if (!WEAPON_VIEWMODELS[W]) { document.title = 'unknown weapon ' + W; throw new Error('unknown weapon: ' + W) }
 // Optional per-run rig shift: ?z=<units> pushes the whole rig forward (negative = away).
 const ZSHIFT = parseFloat(new URLSearchParams(location.search).get('z') || '0') || 0
+// Viewmodel-pass vertical FOV override (?vfov=<deg>); default matches the app.
+const VFOV_DEFAULT = '54'
 {
   const sel = document.createElement('select')
   sel.style.cssText = 'margin:0 8px;background:#22303c;color:#cfe;border:1px solid #35414b;border-radius:4px;padding:2px 6px'
@@ -32,11 +34,28 @@ const ZSHIFT = parseFloat(new URLSearchParams(location.search).get('z') || '0') 
 const canvas = document.createElement('canvas')
 document.body.appendChild(canvas)
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
-renderer.setSize(1280, 640)
+renderer.setSize(1280, 720)
 initKTX2(renderer)
 const scene = new THREE.Scene()
-const camera = new THREE.PerspectiveCamera(90, 2, 0.01, 1000)
+const camera = new THREE.PerspectiveCamera(90, 1280 / 720, 0.01, 1000)
 scene.add(camera)
+// Dual-pass rendering, like the game: pass 1 renders the world with the
+// world camera (90° h-at-4:3 = 73.739° vertical here), pass 2 renders ONLY
+// the viewmodel with its own camera after clearing the depth buffer.
+// ?vfov=<deg> overrides the viewmodel pass's vertical FOV.
+const VFOV = parseFloat(new URLSearchParams(location.search).get('vfov') || VFOV_DEFAULT) || 54
+const vmCam = new THREE.PerspectiveCamera(VFOV, 1280 / 720, 0.01, 1000)
+vmCam.layers.set(1)
+scene.add(vmCam)
+vmCam.position.copy(camera.position); vmCam.quaternion.copy(camera.quaternion)
+renderer.autoClear = false
+// Sweep every newly loaded model onto layer 1 (models load lazily).
+window.__layerSweep = () => {
+  const sweep = (root) => root && root.traverse(o => { if (!o.layers.test(vmCam.layers)) o.layers.set(1) })
+  for (const p of vm.loaded.values()) p.then(vm => { sweep(vm?.group); sweep(vm.arms?.root) })
+  sweep(vm.arms?.root)
+}
+setInterval(window.__layerSweep, 500)
 
 const hemi = new THREE.HemisphereLight(0xffffff, 0x445566, 2.2)
 scene.add(hemi)
@@ -44,13 +63,17 @@ const dir = new THREE.DirectionalLight(0xffffff, 2.0)
 dir.position.set(0.5, 1, 0.5); scene.add(dir)
 const dir2 = new THREE.DirectionalLight(0xffffff, 1.0)
 dir2.position.set(-0.5, -0.5, 0.5); scene.add(dir2)
+// The viewmodel lives on layer 1; the world (and every camera except the
+// viewmodel one) lives on layer 0. Lights light both.
+hemi.layers.enable(1); dir.layers.enable(1); dir2.layers.enable(1)
 
 const vm = new ViewmodelManager()
 window.__mgr = vm
 window.__drive = { renderer, scene, camera, THREE }
 vm.attach(camera)
 import('/modules/app/viewmodel.ts?b=11').then(m => {
-  m.viewmodelRuntime.position.set(0, 0, -ZSHIFT)
+  // The module's own calibrated default position applies; ?z shifts on top.
+  m.viewmodelRuntime.position.z = -ZSHIFT
   vm.applyTransform()
 })
 window.__vm = vm
@@ -89,7 +112,7 @@ async function step() {
     lastKey = W
   }
   while (mk < marks.length && simT >= marks[mk][0]) {
-    renderer.render(scene, camera)
+    renderDual()
     window.__shots = window.__shots || {}
     window.__shots[marks[mk][1]] = renderer.domElement.toDataURL('image/png')
     fetch('/__save-shot?name=' + marks[mk][1] + '.png', { method: 'POST', body: window.__shots[marks[mk][1]] })
@@ -127,8 +150,18 @@ async function step() {
       })
     return
   }
-  renderer.render(scene, camera)
+  renderDual()
   setTimeout(step, 16)
+}
+
+/** Two-pass frame: world (layer 0) with the world camera, then depth-cleared
+ *  viewmodel pass (layer 1) with the viewmodel camera. */
+function renderDual() {
+  vmCam.position.copy(camera.position); vmCam.quaternion.copy(camera.quaternion)
+  renderer.clear()
+  renderer.render(scene, camera)
+  renderer.clearDepth()
+  renderer.render(scene, vmCam)
 }
 document.title = 'loaded'
 setTimeout(step, 500)

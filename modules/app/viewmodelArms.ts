@@ -14,6 +14,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 
+/** Scene layer the viewmodel meshes live on (the world stays on layer 0) —
+ *  defined here because the arms loader is the first to need it and the
+ *  viewmodel module already imports from this one (avoids an import cycle). */
+export const VIEWMODEL_LAYER = 1
+
 /** KTX2 (basis universal) textures keep the GPU-side compression, cutting
  *  texture RAM ~4x vs decoded webp. One loader per app, created lazily —
  *  detectSupport needs the renderer. */
@@ -86,8 +91,13 @@ export function loadArmsModel(): Promise<ArmsModel | null> {
       captureIKChainRest(root)
       // Viewmodels ride the POV camera: never frustum-cull (a skinned
       // bounding sphere computed from a transient pose could otherwise
-      // hide the whole arms model).
-      root.traverse(o => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).frustumCulled = false })
+      // hide the whole arms model). They also live on the dedicated
+      // viewmodel render layer (dual-pass rendering).
+      root.traverse(o => {
+        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).frustumCulled = false
+        o.layers.set(VIEWMODEL_LAYER)
+      })
+      root.layers.set(VIEWMODEL_LAYER)
       return { root, skeleton: found, bonesByName }
     } catch (e) {
       console.warn('arms model failed to load', e)

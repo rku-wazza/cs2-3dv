@@ -8,7 +8,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK, captureIKChainRest, glbBytes, makeGltfLoader, type ArmsModel } from './viewmodelArms'
+import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK, captureIKChainRest, glbBytes, makeGltfLoader, VIEWMODEL_LAYER, type ArmsModel } from './viewmodelArms'
 export { applyHandIK, captureIKChainRest }
 import type { GrenadeKind, Round, ShotEvent } from './schema'
 import { vmLog, vmLogStart, installVmLogGlobals } from './vmLog'
@@ -25,13 +25,18 @@ installVmLogGlobals()
 // the Y=PI rotation maps onto the camera's -z). Units are meters, so the
 // scale is the plain m->CS-units factor (~31.6).
 export const VIEWMODEL_TRANSFORM = {
-  // Apparent-size compensation for the game-accurate world FOV
-  // (73.739° vertical): scale by tan(73.739/2)/tan(68/2) so the gun keeps
-  // the exact framing tuned under the old 68° camera.
+  // Dual-pass system (App renders the viewmodel with its own camera):
+  // the rig scale is the plain meters->CS-units factor and the position is
+  // the calibrated camera-space offset (x right, y down), matched against
+  // the game reference screenshots (USP + HE + AK47 harness comparisons).
   scale: 35.1,
-  position: new THREE.Vector3(0, 0, 0),
+  position: new THREE.Vector3(2.0, -2.4, 0),
   rotation: new THREE.Euler(0, Math.PI, 0),
 }
+/** Vertical FOV of the dedicated viewmodel camera (the second render pass). */
+export const VIEWMODEL_CAMERA_FOV = 54
+/** Scene layer the viewmodel meshes live on (the world stays on layer 0). */
+export { VIEWMODEL_LAYER }
 const { SCALE, POSITION, ROTATION } = { SCALE: VIEWMODEL_TRANSFORM.scale, POSITION: VIEWMODEL_TRANSFORM.position, ROTATION: VIEWMODEL_TRANSFORM.rotation }
 const swayVec = new THREE.Vector3()
 // Per-weapon whole-rig offset (the active weapon's config.posShiftZ) — set
@@ -214,7 +219,9 @@ export class WeaponViewmodel {
     // grenade after a few weapon switches).
     this.group.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).frustumCulled = false
+      o.layers.set(VIEWMODEL_LAYER)
     })
+    this.group.layers.set(VIEWMODEL_LAYER)
     // The grenade body (split-file GLBs carry exactly one weapon mesh,
     // 'weapon_<kind>.body'). Hidden at the throw's release — the game hands
     // the grenade over to the world model there; the arms keep going

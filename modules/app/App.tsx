@@ -6,7 +6,7 @@ import { crosshairToCanvas } from '@setposgg/cs2-crosshair/renderers'
 import type { Replay, Round, GrenadePath, PlayerState, PlayerConnectionEvent, KillEvent, MotionFrame, GameEvent } from './schema'
 import { radarCalibration, radarPoint } from './mapCalibration'
 import { decodeMsgpack, splitReplayBlob } from './msgpack'
-import { ViewmodelManager, viewmodelRuntime, WEAPON_VIEWMODELS } from './viewmodel'
+import { ViewmodelManager, viewmodelRuntime, WEAPON_VIEWMODELS, VIEWMODEL_CAMERA_FOV } from './viewmodel'
 import { initKTX2, makeGltfLoader } from './viewmodelArms'
 
 // ---- parse cache (Tauri) ----------------------------------------------------
@@ -940,19 +940,30 @@ function App() {
     // CS2's locked world FOV: 90° horizontal at 4:3 = 73.739° vertical
     // (three.js fov is vertical; CS widens horizontally on 16:9 from this).
     const camera = new THREE.PerspectiveCamera(73.739, 1, 1, 12000)
+    // Dual-pass rendering, like the game: pass 1 renders the world with the
+    // world camera, pass 2 renders ONLY the viewmodel with its own camera
+    // (CS2's narrow viewmodel FOV) after clearing the depth buffer. The
+    // viewmodel meshes live on layer 1, the world on layer 0.
+    const vmCamera = new THREE.PerspectiveCamera(VIEWMODEL_CAMERA_FOV, 1, 1, 12000)
+    vmCamera.layers.set(1)
+    scene.add(vmCamera)
     const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', alpha: false })
+    renderer.autoClear = false
     const controls=new OrbitControls(camera,renderer.domElement);controls.enabled=false;controls.enableDamping=true;controls.dampingFactor=.08
     renderer.setPixelRatio(1); renderer.outputColorSpace = THREE.SRGBColorSpace
     host.appendChild(renderer.domElement)
-    scene.add(new THREE.HemisphereLight(0xcce4ff, 0x35302a, 2.1))
+    const hemi = new THREE.HemisphereLight(0xcce4ff, 0x35302a, 2.1)
+    scene.add(hemi)
     const sun = new THREE.DirectionalLight(0xffe5c4, 2.3); sun.position.set(-700, 1500, 800); scene.add(sun)
+    // Lights illuminate both passes (world layer 0 + viewmodel layer 1).
+    hemi.layers.enable(1); sun.layers.enable(1)
     const player = new THREE.Mesh(new THREE.CapsuleGeometry(12, 48, 4, 8), new THREE.MeshStandardMaterial({ color: '#4de1c1', roughness: .55 }))
     scene.add(player)
     const playerGroup=new THREE.Group();scene.add(playerGroup)
     const playerMeshes=new Map<string,THREE.Mesh>()
     const projectile = new THREE.Mesh(new THREE.SphereGeometry(7,12,8),new THREE.MeshStandardMaterial({color:'#f0c56e',roughness:.55,emissive:'#5c3512'})); projectile.visible=false; scene.add(projectile)
     const projectileModels=new Map<string,THREE.Mesh>()
-    function resize() { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; renderer.setSize(w,h,false); camera.aspect = w/h; camera.updateProjectionMatrix();sceneApi.current?.invalidate() }
+    function resize() { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; renderer.setSize(w,h,false); camera.aspect = w/h; camera.updateProjectionMatrix(); vmCamera.aspect = w/h; vmCamera.updateProjectionMatrix(); sceneApi.current?.invalidate() }
     const observer = new ResizeObserver(resize); observer.observe(host); resize()
     const trajectories=new THREE.Group();scene.add(trajectories)
     const api:SceneApi = { scene, camera, renderer, controls, mesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null }
@@ -1007,7 +1018,15 @@ function App() {
       api.raf=0
       const now=performance.now(),dt=Math.min(.05,(now-api.lastFrameAt)/1000),runtime=runtimeRef.current
       const frameMs=Math.max(0,now-api.lastFrameAt)
-      api.lastFrameAt=now;updateSceneFrame(api,runtime,dt);if(controls.enabled)controls.update();renderer.render(scene,camera)
+      api.lastFrameAt=now;updateSceneFrame(api,runtime,dt);if(controls.enabled)controls.update()
+      // Dual pass: world, then depth-cleared viewmodel pass. The viewmodel
+      // camera rides the world camera's pose (the rig is parented to it);
+      // the viewmodel meshes mark themselves onto layer 1 at load time.
+      vmCamera.position.copy(camera.position); vmCamera.quaternion.copy(camera.quaternion)
+      renderer.clear()
+      renderer.render(scene,camera)
+      renderer.clearDepth()
+      renderer.render(scene,vmCamera)
       const stats=fpsStatsRef.current
       if(runtime.fpsEnabled&&stats.enabled){stats.frames++;stats.sampleFrames++;if(runtime.playing){stats.playingFrames++;stats.playingMs+=frameMs;const clockTime=runtime.timeRef.current;if(stats.lastClockTime===null)stats.lastClockTime=clockTime;else if(clockTime>stats.lastClockTime){stats.playbackClockAdvances++;stats.playbackTimelineDelta+=clockTime-stats.lastClockTime;stats.lastClockTime=clockTime}else if(clockTime===stats.lastClockTime)stats.playbackClockSameRenders++}else{stats.pausedFrames++;stats.pausedMs+=frameMs;stats.lastClockTime=null}const sampleMs=now-stats.sampleStart;if(sampleMs>=500){stats.current=stats.sampleFrames*1000/sampleMs;stats.average=stats.frames*1000/Math.max(1,now-stats.startedAt);stats.min=Math.min(stats.min,stats.current);stats.max=Math.max(stats.max,stats.current);stats.sampleFrames=0;stats.sampleStart=now;setFpsDisplay({current:stats.current,average:stats.average})}}
       if(runtime.fpsEnabled&&stats.enabled&&runtime.playing&&runtime.round){
