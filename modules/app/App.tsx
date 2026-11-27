@@ -7,7 +7,7 @@ import type { Replay, Round, GrenadePath, PlayerState, PlayerConnectionEvent, Ki
 import { radarCalibration, radarPoint } from './mapCalibration'
 import { decodeMsgpack, splitReplayBlob } from './msgpack'
 import { ViewmodelManager, viewmodelRuntime, WEAPON_VIEWMODELS } from './viewmodel'
-import { initKTX2 } from './viewmodelArms'
+import { initKTX2, makeGltfLoader } from './viewmodelArms'
 
 // ---- parse cache (Tauri) ----------------------------------------------------
 // The parsed replay (MessagePack) + voice blob live on disk keyed by the demo
@@ -91,7 +91,7 @@ type SmokeCloud = { mesh: THREE.Mesh; start: number; end: number }
 type GrenadeImpact = Extract<Round['events'][number], { type: 'grenade' }>
 type ErrorDiagnostic = { fileName:string; fileSize:number|null; fileLastModified:string; stage:string; progressPercent:number; errorName:string; errorStack:string; message:string; occurredAt:string }
 type FpsStats = { enabled:boolean; startedAt:number; endedAt:number; sampleStart:number; sampleFrames:number; frames:number; current:number; average:number; min:number; max:number; playingFrames:number; playingMs:number; pausedFrames:number; pausedMs:number; motionTickTransitions:number; repeatedPoseFrames:number; skippedMotionTicks:number; followedTransformChanges:number; playbackClockAdvances:number; playbackClockSameRenders:number; playbackTimelineDelta:number; lastClockTime:number|null; lastMotionRound:number|null; lastMotionTick:number|null; lastFollowId:string; lastFollowTransform:string|null }
-type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null }
+type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null }
 type SceneRuntime = { round?: Round; row?: ThrowRow; timeRef: React.MutableRefObject<number>; cameraMode: string; followId: string; playing: boolean; fpsEnabled:boolean; lookOffset:React.MutableRefObject<{yaw:number;pitch:number}>; movementKeys:React.MutableRefObject<Set<string>>; connectionHistory:Map<string,PlayerConnectionEvent[]>; demoTickRate:number }
 
 const RecordedCrosshair=memo(function RecordedCrosshair({code}:{code?:string}) {
@@ -213,6 +213,36 @@ function motionFrameAt(round: Round | undefined, t: number): MotionFrame | undef
   return frames[Math.max(0,lo-1)]
 }
 
+// Real grenade models for the flying projectile. Each throw kind swaps the
+// old marker sphere for the actual weapon body extracted from the same GLB
+// the first-person viewmodel uses (bind-pose geometry + texture). Loads are
+// kicked off lazily by the frame loop (never awaited there); until a model
+// is ready the colored sphere stays as the fallback marker.
+const projectileModelFiles: Record<string,string> = { he:'hegrenade', smoke:'smokegrenade', flash:'flashbang', fire:'molotov', decoy:'decoy' }
+const projectileModelLoads = new Map<string, Promise<void>>()
+function ensureProjectileModel(api: SceneApi, kind: string) {
+  if (api.projectileModels.has(kind) || projectileModelLoads.has(kind)) return
+  const file = projectileModelFiles[kind]; if (!file) return
+  const load = (async () => {
+    try {
+      const gltf = await makeGltfLoader().loadAsync(`/models/${file}.glb`)
+      let body: THREE.Mesh | undefined
+      gltf.scene.traverse(o => { if (!body && (o as THREE.Mesh).isMesh && /body/i.test(o.name) && !/arms|glove|sleeve/i.test(o.name)) body = o as THREE.Mesh })
+      if (!body) return
+      const geo = body.geometry
+      if (!geo.boundingSphere) geo.computeBoundingSphere()
+      const mesh = new THREE.Mesh(geo, body.material as THREE.Material)
+      // Match the old marker ball's on-screen presence (bounding radius 6).
+      mesh.scale.setScalar(6 / (geo.boundingSphere?.radius || 1))
+      mesh.frustumCulled = false
+      mesh.visible = false
+      api.scene.add(mesh)
+      api.projectileModels.set(kind, mesh)
+    } catch { /* keep the sphere marker for this kind */ }
+  })()
+  projectileModelLoads.set(kind, load)
+}
+
 function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number) {
   const t=runtime.timeRef.current,players=samplePlayers(runtime.round,t)
   const demoTick=Math.floor((runtime.round?.freezeStartTick??0)+t*runtime.demoTickRate)
@@ -221,7 +251,27 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number) {
   for(const object of api.trajectories.children){const line=object as THREE.Line;line.visible=t>=line.userData.startTime&&t<=line.userData.endTime+4}
   const row=runtime.row
   for(const smoke of api.smokes){const age=t-smoke.start,remaining=smoke.end-t;smoke.mesh.visible=age>=0&&remaining>0;if(smoke.mesh.visible)smoke.mesh.scale.setScalar(Math.min(1,Math.max(.01,age/1.1)))}
-  if(row&&row.path.points.length){const points=row.path.points,first=points[0],last=points[points.length-1];if(t>=first.t&&t<last.t){let next=firstPointAtOrAfter(points,t);if(next>=points.length)next=points.length-1;const a=points[Math.max(0,next-1)],b=points[next],f=THREE.MathUtils.clamp((t-a.t)/Math.max(.0001,b.t-a.t),0,1);api.projectile.position.set(THREE.MathUtils.lerp(a.x,b.x,f),THREE.MathUtils.lerp(a.z,b.z,f),-THREE.MathUtils.lerp(a.y,b.y,f));api.projectile.visible=true}else api.projectile.visible=false}else api.projectile.visible=false
+  let flight: { x:number;y:number;z:number } | null = null
+  if(row&&row.path.points.length){const points=row.path.points,first=points[0],last=points[points.length-1];if(t>=first.t&&t<last.t){let next=firstPointAtOrAfter(points,t);if(next>=points.length)next=points.length-1;const a=points[Math.max(0,next-1)],b=points[next],f=THREE.MathUtils.clamp((t-a.t)/Math.max(.0001,b.t-a.t),0,1);flight={x:THREE.MathUtils.lerp(a.x,b.x,f),y:THREE.MathUtils.lerp(a.z,b.z,f),z:-THREE.MathUtils.lerp(a.y,b.y,f)}}}
+  if(flight){
+    // Prefer the real grenade model for this throw kind; the marker sphere
+    // only shows while that model is still loading.
+    ensureProjectileModel(api, row!.path.kind)
+    const model = api.projectileModels.get(row!.path.kind)
+    for (const [kind, mesh] of api.projectileModels) mesh.visible = kind === row!.path.kind
+    if (model) {
+      api.projectile.visible = false
+      model.visible = true
+      model.position.set(flight.x, flight.y, flight.z)
+      model.rotation.set(t * 2.7, t * 1.9, t * 1.3)
+    } else {
+      api.projectile.visible = true
+      api.projectile.position.set(flight.x, flight.y, flight.z)
+    }
+  } else {
+    api.projectile.visible = false
+    for (const mesh of api.projectileModels.values()) mesh.visible = false
+  }
   const id=runtime.followId||row?.path.throwerSteamId||'',followed=players.find(p=>p.steamId===id),mode=runtime.cameraMode
   api.controls.enabled=mode==='free'
   if(mode==='pov'&&followed){const origin=new THREE.Vector3(followed.x,followed.z+64,-followed.y),exact=row?.path.throwerSteamId===id&&row.path.throw&&row.path.points[0]&&Math.abs(t-row.path.points[0].t)<.12?row.path.throw:undefined,pitch=THREE.MathUtils.clamp(THREE.MathUtils.degToRad(exact?.pitch??followed.pitch??0),-1.48,1.48),yaw=THREE.MathUtils.degToRad(exact?.yaw??followed.yaw),dir=new THREE.Vector3(Math.cos(pitch)*Math.cos(yaw),-Math.sin(pitch),-Math.cos(pitch)*Math.sin(yaw));api.camera.position.copy(origin);api.camera.lookAt(origin.clone().add(dir));api.controls.target.copy(origin.clone().add(dir.multiplyScalar(128)))}
@@ -901,10 +951,11 @@ function App() {
     const playerGroup=new THREE.Group();scene.add(playerGroup)
     const playerMeshes=new Map<string,THREE.Mesh>()
     const projectile = new THREE.Mesh(new THREE.SphereGeometry(7,12,8),new THREE.MeshStandardMaterial({color:'#f0c56e',roughness:.55,emissive:'#5c3512'})); projectile.visible=false; scene.add(projectile)
+    const projectileModels=new Map<string,THREE.Mesh>()
     function resize() { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; renderer.setSize(w,h,false); camera.aspect = w/h; camera.updateProjectionMatrix();sceneApi.current?.invalidate() }
     const observer = new ResizeObserver(resize); observer.observe(host); resize()
     const trajectories=new THREE.Group();scene.add(trajectories)
-    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, player, playerGroup, playerMeshes, trajectories, projectile, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null }
+    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null }
     sceneApi.current = api
     // Weapon viewmodels: the manager attaches loaded models to the camera
     // itself (camera must be in the scene graph for children to render).
