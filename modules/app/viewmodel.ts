@@ -29,15 +29,8 @@ export const VIEWMODEL_TRANSFORM = {
   // (73.739° vertical): scale by tan(73.739/2)/tan(68/2) so the gun keeps
   // the exact framing tuned under the old 68° camera.
   scale: 35.1,
-  // Pulled toward the eye and raised: the game renders the viewmodel rig
-  // much closer to the camera than the raw rig origin suggests (its grip
-  // hand sits at the bottom screen edge, muzzle up-left). (0,0,0) placed
-  // every gun small and screen-centred, roughly half the game's apparent
-  // size. The slight rz roll steepens the barrel on screen to match the
-  // game's near-vertical pistol slide. Per-weapon overrides (WEAPON POV
-  // panel, SAVE POV) refine this per gun — pistols sit even closer.
-  position: new THREE.Vector3(0, 2, 7),
-  rotation: new THREE.Euler(0, Math.PI, 0.25),
+  position: new THREE.Vector3(0, 0, 0),
+  rotation: new THREE.Euler(0, Math.PI, 0),
 }
 const { SCALE, POSITION, ROTATION } = { SCALE: VIEWMODEL_TRANSFORM.scale, POSITION: VIEWMODEL_TRANSFORM.position, ROTATION: VIEWMODEL_TRANSFORM.rotation }
 const swayVec = new THREE.Vector3()
@@ -56,49 +49,6 @@ export const viewmodelRuntime = {
   scale: SCALE,
   position: POSITION.clone(),
   rotation: ROTATION.clone(),
-}
-
-// ---- per-weapon POV overrides ---------------------------------------------
-// Each weapon can carry its own placement: the game positions a pistol much
-// closer to the eye than a rifle stock, and one global transform cannot
-// match both. The in-app WEAPON POV panel saves the tuned transform per
-// weapon label into localStorage; on weapon switch the saved placement (or
-// the global default when none is saved) is loaded into viewmodelRuntime.
-const VM_POV_KEY = 'cs2dv-vm-pov-v1'
-export type VmPov = { x: number; y: number; z: number; s: number; rx: number; ry: number; rz: number }
-export function getVmPovOverrides(): Record<string, VmPov> {
-  try { return JSON.parse(localStorage.getItem(VM_POV_KEY) ?? '{}') as Record<string, VmPov> } catch { return {} }
-}
-export function saveVmPovOverride(label: string, v: VmPov) {
-  const all = getVmPovOverrides()
-  all[label] = v
-  try { localStorage.setItem(VM_POV_KEY, JSON.stringify(all)) } catch { /* private mode: tuning stays session-only */ }
-}
-export function clearVmPovOverride(label: string) {
-  const all = getVmPovOverrides()
-  delete all[label]
-  try { localStorage.setItem(VM_POV_KEY, JSON.stringify(all)) } catch { /* ignore */ }
-}
-/** Load `label`'s saved placement into viewmodelRuntime (global default when
- *  none is saved). Called on weapon switch so each weapon resumes its own
- *  placement instead of inheriting the previous weapon's tuning. */
-export function applyVmPov(label: string, config?: WeaponViewmodelConfig) {
-  const v = getVmPovOverrides()[label]
-  if (v) {
-    viewmodelRuntime.scale = v.s
-    viewmodelRuntime.position.set(v.x, v.y, v.z)
-    viewmodelRuntime.rotation.set(v.rx, v.ry, v.rz)
-    vmLog('pov', `${label}: loaded saved placement (${v.x}, ${v.y}, ${v.z})`)
-  } else if (config?.view) {
-    viewmodelRuntime.scale = SCALE
-    viewmodelRuntime.position.set(...config.view.position)
-    viewmodelRuntime.rotation.set(ROTATION.x, ROTATION.y, config.view.rotationZ ?? ROTATION.z)
-    vmLog('pov', `${label}: weapon default placement (${config.view.position.join(', ')})`)
-  } else {
-    viewmodelRuntime.scale = SCALE
-    viewmodelRuntime.position.copy(POSITION)
-    viewmodelRuntime.rotation.copy(ROTATION)
-  }
 }
 
 /**
@@ -125,17 +75,13 @@ export interface WeaponViewmodelConfig {
    *  "Faca" (item defs 42/59); the T model is the file above and the CT
    *  model swaps in when the followed player is CT. */
   sideFiles?: { CT?: string }
-  /** Per-weapon placement default, used when no WEAPON POV save exists for
-   *  this label. Pistols sit higher and closer to the eye than the shared
-   *  rifle-tuned global default. */
-  view?: { position: [number, number, number]; rotationZ?: number }
 }
 
 export const WEAPON_VIEWMODELS: Record<string, WeaponViewmodelConfig> = {
   // Labels = the parser's display names (weapons.rs) — they must match
   // demoAudio.ts exactly. Files are the compressed (meshopt+webp) GLBs in
   // assets/models/ (~0.4-1.1 MB each; raw exports were ~8-12 MB).
-  'USP-S': { label: 'USP-S', file: 'usp_silencer.glb', unsilencedRaw: 'weapon_usp', view: { position: [-1, 5.5, 10], rotationZ: 0.25 } },
+  'USP-S': { label: 'USP-S', file: 'usp_silencer.glb', unsilencedRaw: 'weapon_usp' },
   'AK-47': { label: 'AK-47', file: 'ak47.glb' },
   'AUG': { label: 'AUG', file: 'aug.glb' },
   'AWP': { label: 'AWP', file: 'awp.glb' },
@@ -525,9 +471,6 @@ export class ViewmodelManager {
   private camera: THREE.Camera | null = null
   private lastKey = ''
   private lastWeapon: string | null = null
-  /** Label of the weapon currently held by the followed player (for the
-   *  WEAPON POV panel's per-weapon save). */
-  activeLabel: string | null = null
   private preloading = false
   private arms: ArmsModel | null = null
   private armsAttached = false
@@ -716,15 +659,6 @@ export class ViewmodelManager {
       return
     }
     if (this.arms) this.arms.root.visible = true
-    // Per-weapon placement: when the held weapon changes, load its saved POV
-    // override (or the global default) into viewmodelRuntime BEFORE the
-    // viewmodel's first update of the new weapon copies it.
-    if (activeKey !== this.lastWeapon) {
-      this.lastWeapon = activeKey
-      this.activeLabel = config.label
-      applyVmPov(config.label, config)
-      if (this.arms) { this.arms.root.scale.setScalar(viewmodelRuntime.scale); this.arms.root.position.copy(viewmodelRuntime.position); this.arms.root.rotation.copy(viewmodelRuntime.rotation) }
-    }
     const vm = await this.ensure(config, opts.side)
     if (!vm) return
     // Rebuild the queue when the round / followed player / weapon changes.

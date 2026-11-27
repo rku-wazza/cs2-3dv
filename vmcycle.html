@@ -8,7 +8,7 @@ canvas{width:100vw;height:80vh;display:block}
 <script type="module">
 import * as THREE from 'three'
 import { initKTX2 } from '/modules/app/viewmodelArms'
-import { ViewmodelManager, WEAPON_VIEWMODELS } from '/modules/app/viewmodel.ts?b=10'
+import { ViewmodelManager, WEAPON_VIEWMODELS } from '/modules/app/viewmodel.ts?b=9'
 
 // Weapon under test: ?w=<label>, dropdown to switch (page reload re-runs the
 // whole timeline with that weapon).
@@ -30,10 +30,10 @@ if (!WEAPON_VIEWMODELS[W]) { document.title = 'unknown weapon ' + W; throw new E
 const canvas = document.createElement('canvas')
 document.body.appendChild(canvas)
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
-renderer.setSize(1280, 720) // 16:9 — matches game capture framing
+renderer.setSize(1280, 640)
 initKTX2(renderer)
 const scene = new THREE.Scene()
-const camera = new THREE.PerspectiveCamera(73.739, 1280 / 720, 0.01, 1000) // match the app's world FOV
+const camera = new THREE.PerspectiveCamera(90, 2, 0.01, 1000)
 scene.add(camera)
 
 const hemi = new THREE.HemisphereLight(0xffffff, 0x445566, 2.2)
@@ -44,7 +44,6 @@ const dir2 = new THREE.DirectionalLight(0xffffff, 1.0)
 dir2.position.set(-0.5, -0.5, 0.5); scene.add(dir2)
 
 const vm = new ViewmodelManager()
-window.__mgr = vm
 vm.attach(camera)
 window.__vm = vm
 
@@ -102,8 +101,8 @@ async function step() {
     // probe the viewmodel's visible state each frame after the switch back
     window.__probe = { lastKey, simT: +simT.toFixed(2) }
   }
-  if (simT > 14 && !location.search.includes('live')) {
-    // capture: composite contact sheet for one-shot readout
+  if (simT > 14) { /* capture */
+    // composite contact sheet for one-shot readout
     const names = Object.keys(window.__shots)
     const cw = 400, ch = 200
     const c2 = document.createElement('canvas'); c2.width = cw; c2.height = ch * names.length / 2 + 20
@@ -118,15 +117,6 @@ async function step() {
         window.__sheet = c2.toDataURL('image/jpeg', 0.7)
         document.title = 'done'
       })
-    return
-  }
-  if (simT > 14) {
-    // ?live: keep the viewmodel running quietly so runtime-transform tweaks
-    // (viewmodelRuntime.position/scale from the console) render live.
-    vm.update(simT, 0.016, { mode: 'pov', weapon: W, alive: true, followId: 'x' })
-    simT += 0.016
-    renderer.render(scene, camera)
-    setTimeout(step, 16)
     return
   }
   renderer.render(scene, camera)
