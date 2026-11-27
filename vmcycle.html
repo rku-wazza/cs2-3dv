@@ -8,7 +8,7 @@ canvas{width:100vw;height:80vh;display:block}
 <script type="module">
 import * as THREE from 'three'
 import { initKTX2 } from '/modules/app/viewmodelArms'
-import { ViewmodelManager, WEAPON_VIEWMODELS } from '/modules/app/viewmodel.ts?b=10'
+import { ViewmodelManager, WEAPON_VIEWMODELS } from '/modules/app/viewmodel.ts?b=11'
 
 // Weapon under test: ?w=<label>, dropdown to switch (page reload re-runs the
 // whole timeline with that weapon).
@@ -49,7 +49,7 @@ const vm = new ViewmodelManager()
 window.__mgr = vm
 window.__drive = { renderer, scene, camera, THREE }
 vm.attach(camera)
-import('/modules/app/viewmodel.ts?b=10').then(m => {
+import('/modules/app/viewmodel.ts?b=11').then(m => {
   m.viewmodelRuntime.position.set(0, 0, -ZSHIFT)
   vm.applyTransform()
 })

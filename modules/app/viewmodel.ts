@@ -10,7 +10,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK, captureIKChainRest, glbBytes, makeGltfLoader, type ArmsModel } from './viewmodelArms'
 export { applyHandIK, captureIKChainRest }
-import type { Round, ShotEvent } from './schema'
+import type { GrenadeKind, Round, ShotEvent } from './schema'
 import { vmLog, vmLogStart, installVmLogGlobals } from './vmLog'
 
 installVmLogGlobals()
@@ -174,7 +174,16 @@ export const KNIFE_LABELS = Object.values(WEAPON_VIEWMODELS)
   .map(c => c.label)
 
 
-type VmEvent = { t: number; kind: 'shot' | 'reload' | 'inspect' | 'plant' | 'planted'; silenced?: boolean; raw?: string }
+/** Grenade viewmodel label -> GrenadePath.kind. */
+const GRENADE_PATH_KIND: Record<string, GrenadeKind> = { HE: 'he', Smoke: 'smoke', Flash: 'flash', Molotov: 'fire', Decoy: 'decoy' }
+/** Start the throw swing this long before the release so the clip's
+ *  hand-open (roughly mid-clip; the clip is 0.767 s) lands on t0. */
+const THROW_LEAD = 0.4
+
+type VmEvent = { t: number; kind: 'shot' | 'reload' | 'inspect' | 'plant' | 'planted' | 'throw'; silenced?: boolean; raw?: string
+  /** For 'throw': the actual release time (path.points[0].t). The event fires
+   *  THROW_LEAD earlier so the swing lands its hand-open on the release. */
+  releaseT?: number }
 
 export class WeaponViewmodel {
   group = new THREE.Group()
@@ -188,6 +197,10 @@ export class WeaponViewmodel {
   private queueIdx = 0
   private lastT = -1
   private lastReloadFlag = false
+  /** The weapon's own body mesh(es) (grenades: 'weapon_<kind>.body'). */
+  private bodyMeshes: THREE.Mesh[] = []
+  /** Release time of the throw currently in progress (null = none). */
+  private throwReleaseT: number | null = null
   /** Weapon meshes that live in the shared arms tree after the rebind —
    *  hidden/shown with the viewmodel (group visibility does NOT cover them). */
   private sharedHolders: THREE.Mesh[] = []
@@ -201,6 +214,14 @@ export class WeaponViewmodel {
     // grenade after a few weapon switches).
     this.group.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).frustumCulled = false
+    })
+    // The grenade body (split-file GLBs carry exactly one weapon mesh,
+    // 'weapon_<kind>.body'). Hidden at the throw's release — the game hands
+    // the grenade over to the world model there; the arms keep going
+    // through the follow-through with an empty hand.
+    this.group.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (m.isMesh && !/arms|glove|sleeve/i.test(m.name)) this.bodyMeshes.push(m)
     })
     this.group.scale.setScalar(viewmodelRuntime.scale)
     this.group.position.copy(viewmodelRuntime.position).add(rigShift.set(0, 0, this.config.posShiftZ ?? 0))
@@ -335,6 +356,7 @@ export class WeaponViewmodel {
         this.group.visible = false
         for (const a of Object.values(this.actions)) a.stop()
         for (const h of this.sharedHolders) h.visible = false
+        this.throwReleaseT = null
         vmLog('hide', `${this.config.label}: hidden, all actions stopped`)
       }
       return
@@ -342,6 +364,8 @@ export class WeaponViewmodel {
     if (!this.group.visible) {
       vmLog('show', `${this.config.label}: shown again`)
       for (const h of this.sharedHolders) h.visible = true
+      for (const m of this.bodyMeshes) m.visible = true
+      this.throwReleaseT = null
     }
     this.group.visible = true
     this.setTeam(side)
@@ -390,6 +414,29 @@ export class WeaponViewmodel {
       } else if (ev.kind === 'planted') {
         vmLog('event', `${this.config.label}: bomb planted @t=${ev.t.toFixed(2)}`)
         this.playState('planted')
+      } else if (ev.kind === 'throw') {
+        const name = Object.keys(this.actions).find(k => k.startsWith('throw_overhand'))
+        vmLog('event', `${this.config.label}: throw @t=${ev.t.toFixed(2)} (release ${ev.releaseT?.toFixed(2)}) -> ${name ?? 'MISSING'}`)
+        if (name) {
+          // Fresh grenade in hand for the wind-up (a previous throw left the
+          // body hidden; the demo's weapon label can lag behind the throw).
+          for (const m of this.bodyMeshes) m.visible = true
+          this.throwReleaseT = ev.releaseT ?? ev.t + THROW_LEAD
+          this.playState(name)
+        }
+      }
+    }
+    if (this.throwReleaseT != null) {
+      if (t >= this.throwReleaseT) {
+        for (const m of this.bodyMeshes) m.visible = false
+      }
+      const throwName = Object.keys(this.actions).find(k => k.startsWith('throw_overhand'))
+      const running = throwName ? (this.actions[throwName]?.isRunning() ?? false) : false
+      if (!running) {
+        // Clip done: the hands stay empty until the demo's weapon label
+        // switches (the game auto-deploys the next weapon) or a new throw
+        // starts. Leave the grenade hidden.
+        this.throwReleaseT = null
       }
     }
     this.mixer.update(dt)
@@ -648,6 +695,15 @@ export class ViewmodelManager {
   private static events(round: Round | undefined, followId: string, config: WeaponViewmodelConfig): VmEvent[] {
     if (!round || !followId) return []
     const out: VmEvent[] = []
+    const pathKind = GRENADE_PATH_KIND[config.label]
+    if (pathKind) {
+      for (const path of round.grenadePaths) {
+        if (path.throwerSteamId !== followId || path.kind !== pathKind) continue
+        const t0 = path.points[0]?.t
+        if (t0 == null) continue
+        out.push({ t: t0 - THROW_LEAD, kind: 'throw', releaseT: t0 })
+      }
+    }
     for (const e of round.events) {
       const steamId = (e as { steamId?: string }).steamId
       if (steamId !== followId) continue
