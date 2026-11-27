@@ -84,6 +84,10 @@ export function loadArmsModel(): Promise<ArmsModel | null> {
       // app re-mounts (dev) reuse this module-level model, so a later
       // re-capture would freeze in a posed state.
       captureIKChainRest(root)
+      // Viewmodels ride the POV camera: never frustum-cull (a skinned
+      // bounding sphere computed from a transient pose could otherwise
+      // hide the whole arms model).
+      root.traverse(o => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).frustumCulled = false })
       return { root, skeleton: found, bonesByName }
     } catch (e) {
       console.warn('arms model failed to load', e)

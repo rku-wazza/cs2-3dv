@@ -195,6 +195,13 @@ export class WeaponViewmodel {
   private constructor(private config: WeaponViewmodelConfig, gltfScene: THREE.Object3D, animations: THREE.AnimationClip[], arms: ArmsModel | null) {
     this.root = gltfScene
     this.group.add(gltfScene)
+    // Viewmodels are always in front of the camera: never frustum-cull them.
+    // SkinnedMesh bounding spheres get computed from a transient skinned pose
+    // and cached, which could otherwise cull the mesh for good (invisible
+    // grenade after a few weapon switches).
+    this.group.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).frustumCulled = false
+    })
     this.group.scale.setScalar(viewmodelRuntime.scale)
     this.group.position.copy(viewmodelRuntime.position).add(rigShift.set(0, 0, this.config.posShiftZ ?? 0))
     this.group.rotation.copy(viewmodelRuntime.rotation)
@@ -206,6 +213,7 @@ export class WeaponViewmodel {
       // arms root then drives arm bones AND weapon nodes (every clip track
       // resolves under it after the weapon's duplicate bones are stripped).
       this.sharedHolders = bindWeaponToArms(gltfScene, arms)
+      for (const h of this.sharedHolders) h.frustumCulled = false
       this.mixer = new THREE.AnimationMixer(arms.root)
       this.ikRoot = arms.root
       // The arms root carries the runtime transform too (it is the rig the
