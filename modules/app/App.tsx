@@ -1025,8 +1025,13 @@ function App() {
       vmCamera.position.copy(camera.position); vmCamera.quaternion.copy(camera.quaternion)
       renderer.clear()
       renderer.render(scene,camera)
+      // The scene background would be repainted by the second render call
+      // and wipe the world pass — suppress it for the viewmodel pass.
+      const sceneBackground = scene.background
+      scene.background = null
       renderer.clearDepth()
       renderer.render(scene,vmCamera)
+      scene.background = sceneBackground
       const stats=fpsStatsRef.current
       if(runtime.fpsEnabled&&stats.enabled){stats.frames++;stats.sampleFrames++;if(runtime.playing){stats.playingFrames++;stats.playingMs+=frameMs;const clockTime=runtime.timeRef.current;if(stats.lastClockTime===null)stats.lastClockTime=clockTime;else if(clockTime>stats.lastClockTime){stats.playbackClockAdvances++;stats.playbackTimelineDelta+=clockTime-stats.lastClockTime;stats.lastClockTime=clockTime}else if(clockTime===stats.lastClockTime)stats.playbackClockSameRenders++}else{stats.pausedFrames++;stats.pausedMs+=frameMs;stats.lastClockTime=null}const sampleMs=now-stats.sampleStart;if(sampleMs>=500){stats.current=stats.sampleFrames*1000/sampleMs;stats.average=stats.frames*1000/Math.max(1,now-stats.startedAt);stats.min=Math.min(stats.min,stats.current);stats.max=Math.max(stats.max,stats.current);stats.sampleFrames=0;stats.sampleStart=now;setFpsDisplay({current:stats.current,average:stats.average})}}
       if(runtime.fpsEnabled&&stats.enabled&&runtime.playing&&runtime.round){
