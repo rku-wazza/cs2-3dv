@@ -579,12 +579,20 @@ impl Collector {
             // Metadata (name + starting side) the first time we see the player.
             let comp_color = prop_i32(ctrl, "m_iCompTeammateColor");
             let crosshair_code = prop_string(ctrl, "m_szCrosshairCodes");
+            // The player's own viewmodel settings live on the pawn and are
+            // constant through the match (the viewmodel panel cvars).
+            let viewmodel_fov = prop_f32(pawn, "m_flViewmodelFOV");
+            let viewmodel_offset = [
+                prop_f32(pawn, "m_flViewmodelOffsetX"),
+                prop_f32(pawn, "m_flViewmodelOffsetY"),
+                prop_f32(pawn, "m_flViewmodelOffsetZ"),
+            ];
             if !self.meta.contains_key(&steam_id) {
                 let name = ev_name(ctrl);
                 self.meta_order.push(steam_id.clone());
                 self.meta.insert(
                     steam_id.clone(),
-                    PlayerMeta { steam_id: steam_id.clone(), name, start_side: side.into(), comp_color, crosshair_code },
+                    PlayerMeta { steam_id: steam_id.clone(), name, start_side: side.into(), comp_color, crosshair_code, viewmodel_fov, viewmodel_offset },
                 );
             } else if let Some(m) = self.meta.get_mut(&steam_id) {
                 // Color is assigned a bit after connect; keep the last valid value.
@@ -593,6 +601,10 @@ impl Collector {
                 }
                 if crosshair_code.is_some() {
                     m.crosshair_code = crosshair_code;
+                }
+                if !viewmodel_fov.is_nan() {
+                    m.viewmodel_fov = viewmodel_fov;
+                    m.viewmodel_offset = viewmodel_offset;
                 }
             }
 

@@ -76,6 +76,11 @@ export interface PlayerMeta {
   compColor?: number
   /** CS2 crosshair share code recorded on the player's controller, when present. */
   crosshairCode?: string
+  /** The player's own viewmodel settings (viewmodel_fov + viewmodel_offset,
+   *  replicated on the pawn). The viewer renders their POV with THEIR framing
+   *  — exactly what they saw in-game. Absent on older replays. */
+  viewmodelFov?: number
+  viewmodelOffset?: [number, number, number]
 }
 
 export interface Round {

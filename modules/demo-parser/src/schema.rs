@@ -67,6 +67,12 @@ pub(crate) struct PlayerMeta {
     pub(crate) comp_color: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) crosshair_code: Option<String>,
+    /// The player's own viewmodel settings, replicated on the pawn
+    /// (m_flViewmodelFOV + m_flViewmodelOffsetX/Y/Z). Present on 2026-era
+    /// demos; these are per-player client preferences, so the viewer renders
+    /// each player's throw POV with THEIR viewmodel framing.
+    pub(crate) viewmodel_fov: f32,
+    pub(crate) viewmodel_offset: [f32; 3],
 }
 
 #[derive(Serialize)]

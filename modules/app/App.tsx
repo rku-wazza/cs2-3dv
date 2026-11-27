@@ -13,7 +13,7 @@ import { initKTX2, makeGltfLoader } from './viewmodelArms'
 // The parsed replay (MessagePack) + voice blob live on disk keyed by the demo
 // file's identity; re-opening the same demo skips parsing entirely. Bump
 // SCHEMA_TAG whenever the Replay format changes so stale entries stop matching.
-const SCHEMA_TAG='replay2-msgpack-3'
+const SCHEMA_TAG='replay2-msgpack-4'
 const cacheKeyFor=(name:string,size:number,modified:number)=>`${SCHEMA_TAG}|${name}|${size}|${modified}`
 type TauriInvoke=(cmd:string,args?:unknown)=>Promise<unknown>
 async function readCache(invoke:TauriInvoke,key:string):Promise<null|{replay:ArrayBuffer;voice:ArrayBuffer}>{
@@ -91,7 +91,11 @@ type SmokeCloud = { mesh: THREE.Mesh; start: number; end: number }
 type GrenadeImpact = Extract<Round['events'][number], { type: 'grenade' }>
 type ErrorDiagnostic = { fileName:string; fileSize:number|null; fileLastModified:string; stage:string; progressPercent:number; errorName:string; errorStack:string; message:string; occurredAt:string }
 type FpsStats = { enabled:boolean; startedAt:number; endedAt:number; sampleStart:number; sampleFrames:number; frames:number; current:number; average:number; min:number; max:number; playingFrames:number; playingMs:number; pausedFrames:number; pausedMs:number; motionTickTransitions:number; repeatedPoseFrames:number; skippedMotionTicks:number; followedTransformChanges:number; playbackClockAdvances:number; playbackClockSameRenders:number; playbackTimelineDelta:number; lastClockTime:number|null; lastMotionRound:number|null; lastMotionTick:number|null; lastFollowId:string; lastFollowTransform:string|null }
-type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null }
+// Per-player viewmodel settings (steamId -> fov + offsets), refilled whenever
+// a replay loads; the render loop applies the followed player's own framing.
+const vmPlayerSettings = new Map<string, { fov: number; offset: [number, number, number] }>()
+
+type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera }
 type SceneRuntime = { round?: Round; row?: ThrowRow; timeRef: React.MutableRefObject<number>; cameraMode: string; followId: string; playing: boolean; fpsEnabled:boolean; lookOffset:React.MutableRefObject<{yaw:number;pitch:number}>; movementKeys:React.MutableRefObject<Set<string>>; connectionHistory:Map<string,PlayerConnectionEvent[]>; demoTickRate:number }
 
 const RecordedCrosshair=memo(function RecordedCrosshair({code}:{code?:string}) {
@@ -282,6 +286,25 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number) {
   // First-person weapon viewmodels. The manager decides which registered
   // weapon (if any) the followed player is holding and drives its clips.
   api.viewmodel?.update(t,dt,{mode,weapon:followed?.weapon,alive:!!followed?.alive,round:runtime.round,followId:runtime.followId||runtime.row?.path.throwerSteamId||'',side:followed?.side})
+  // Render with the followed player's OWN viewmodel settings (the game
+  // replicates viewmodel_fov + offsets on the pawn). Baseline = the Classic
+  // preset (fov 68, offset 2.5/0/-1.5) which the rig's shipped transform is
+  // calibrated to; other settings apply as deltas from it. FOV mapping: CS's
+  // viewmodel_fov is horizontal at 4:3, three.js fov is vertical.
+  const vmMeta = vmPlayerSettings.get(id)
+  if (vmMeta && api.vmCamera.fov !== vmMeta.fov) {
+    const csHalf = THREE.MathUtils.degToRad(vmMeta.fov) / 2
+    const vfov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(csHalf) * 0.75))
+    if (Math.abs(api.vmCamera.fov - vfov) > 0.05) { api.vmCamera.fov = vfov; api.vmCamera.updateProjectionMatrix() }
+  }
+  if (vmMeta?.offset) {
+    const [vx, vy, vz] = vmMeta.offset
+    const px = 2.0 + (vx - 2.5), py = -2.4 + (vz + 1.5), pz = -vy
+    const rt = viewmodelRuntime
+    if (Math.abs(rt.position.x - px) > 0.001 || Math.abs(rt.position.y - py) > 0.001 || Math.abs(rt.position.z - pz) > 0.001) {
+      rt.position.set(px, py, pz)
+    }
+  }
   for(const mesh of api.playerMeshes.values()){if(!mesh.visible)continue;const tag=mesh.children.find(child=>child.userData.isNameTag) as THREE.Sprite|undefined;if(!tag)continue;mesh.getWorldPosition(tagWorldPosition);const distance=api.camera.position.distanceTo(tagWorldPosition),factor=THREE.MathUtils.clamp(.72+(distance-180)/1900*.55,.72,1.27);tag.scale.set((Number(tag.userData.baseWidth)||.2)*factor,.044*factor,1)}
   api.lastMode=mode
 }
@@ -966,7 +989,7 @@ function App() {
     function resize() { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; renderer.setSize(w,h,false); camera.aspect = w/h; camera.updateProjectionMatrix(); vmCamera.aspect = w/h; vmCamera.updateProjectionMatrix(); sceneApi.current?.invalidate() }
     const observer = new ResizeObserver(resize); observer.observe(host); resize()
     const trajectories=new THREE.Group();scene.add(trajectories)
-    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null }
+    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera }
     sceneApi.current = api
     // Weapon viewmodels: the manager attaches loaded models to the camera
     // itself (camera must be in the scene graph for children to render).
@@ -1066,6 +1089,14 @@ function App() {
     api.invalidate()
     return () => { cancelAnimationFrame(api.raf);api.viewmodel?.dispose(camera);observer.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointercancel',onUp);controls.dispose();renderer.dispose();host.removeChild(renderer.domElement);sceneApi.current=null }
   }, [])
+
+  // Refill the per-player viewmodel settings whenever a replay loads.
+  useEffect(() => {
+    vmPlayerSettings.clear()
+    for (const p of replay?.players ?? []) {
+      if (p.viewmodelFov && p.viewmodelOffset) vmPlayerSettings.set(p.steamId, { fov: p.viewmodelFov, offset: p.viewmodelOffset })
+    }
+  }, [replay])
 
   useEffect(() => {
     const api = sceneApi.current

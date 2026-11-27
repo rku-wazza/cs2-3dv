@@ -1091,6 +1091,8 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             start_side: m.start_side.clone(),
             comp_color: m.comp_color,
             crosshair_code: m.crosshair_code.clone(),
+            viewmodel_fov: m.viewmodel_fov,
+            viewmodel_offset: m.viewmodel_offset,
         })
         .collect();
 
