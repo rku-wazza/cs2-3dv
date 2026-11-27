@@ -1,6 +1,6 @@
 # CS2 3D Demo Viewer
 
-A Linux desktop app for reviewing Counter-Strike 2 demos in 3D, built with Tauri, React, Three.js and a Rust→WebAssembly demo parser. Everything runs locally — demos are parsed on your machine and never uploaded.
+A Linux desktop app for reviewing Counter-Strike 2 demos in 3D, built with Tauri, React, Three.js and a native Rust demo parser. Everything runs locally — demos are parsed on your machine and never uploaded.
 
 **What you get:**
 
@@ -10,6 +10,9 @@ A Linux desktop app for reviewing Counter-Strike 2 demos in 3D, built with Tauri
 - **Utility throw review** — every grenade throw listed and filterable (smoke / molotov / HE / flash / decoy), with the 3D trajectory drawn in the world and `setpos`/`setang` coordinates one click away.
 - **Timeline control** — play/pause, seek, speed 0.25×–8×, round picker and stepping, freeze-time skip, follow-the-killer on death, fullscreen auto-hiding toolbars.
 - **Fast replay loads** — parses are cached on disk keyed by the demo file's content hash; re-opening the same demo (even after moving the file) loads instantly.
+- **Boot splash** — a small always-on-top splash appears at launch and shows the model preload/build progress; the main window only opens fully loaded. All 35 weapon models are fetched and built behind the splash (priority weapons built eagerly on 8 GB machines), so playback never hitches on a first weapon use.
+- **CS2-faithful killfeed** — team-colored names (ally blue / enemy yellow, sampled from the game), weapon + modifier icons in the game's exact order.
+- **Diagnostics** — the viewmodel state machine (state changes, IK grip states, ghost-guard sweeps, load failures) streams into `~/.local/state/cs2-demo-viewer/run.log`; browser harnesses (`vmcycle.html`, real `ViewmodelManager` + weapon dropdown) reproduce viewmodel timelines without the app.
 
 ## Screens
 
@@ -36,11 +39,12 @@ pnpm install
 First build compiles the whole Rust/Tauri stack from scratch: expect
 **~15–25 min on 8 cores** (the tauri asset-compression feature and the wasm
 parser build were removed — they were two ~50-minute single-threaded stalls).
-Every build after that is a few minutes (warm cargo cache; the build script
-re-touches `main.rs` by design so embedded assets are always fresh, and
-`incremental = true` keeps that recompile small). Demo parsing is fully
-native Rust in the desktop backend; the old WebAssembly in-browser fallback
-was removed.
+Every build after that is a few minutes (warm cargo cache). The frontend is
+no longer embedded into the Rust binary (that made rustc OOM on 8 GB
+machines): the AppImage serves it from files under
+`usr/share/cs2-demo-viewer/web/` via a `web://` protocol handler. Demo
+parsing is fully native Rust in the desktop backend; the old WebAssembly
+in-browser fallback was removed.
 
 For development:
 
@@ -59,11 +63,11 @@ pnpm desktop:dev  # desktop window with hot reload
 
 ## Project layout
 
-- `modules/app/` — React/Three.js UI, audio engine (`demoAudio.ts`), first-person viewmodels (`viewmodel.ts`), dev harness (`?mocktauri=1`)
-- `modules/demo-parser/` — Rust parser crate (positions, weapons, kills, grenades, footsteps, bomb state; diagnostic scan binaries included) compiled to WASM
+- `modules/app/` — React/Three.js UI, audio engine (`demoAudio.ts`), first-person viewmodels (`viewmodel.ts`, animgraph-derived state machine + hand-IK layer + ghost guard), boot splash (`splash.tsx`), run-log diagnostics (`vmLog.ts`)
+- `modules/demo-parser/` — Rust parser crate (positions, weapons, kills, grenades, footsteps, bomb state; diagnostic scan binaries included)
 - `src-tauri/` — desktop wrapper: native demo file picking, background parsing, the 4 GB replay cache, run-log diagnostics
 - `scripts/` — build tooling and the viewmodel packers (`pack-viewmodel.mjs`, `pack-all-viewmodels.mjs`) that turn CS2's exported first-person animation rigs into per-weapon GLBs
-- `assets/` — map meshes, radar images, sound library (~1150 clips in CS2's own layout), HUD weapon icons, and the 35 packed viewmodels
+- `assets/` — map meshes, radar images, sound library (~1150 clips in CS2's own layout), HUD weapon icons, the shared arms rig and the 35 per-weapon viewmodel GLBs (KTX2-compressed textures)
 - `Docs/` — the full project file guide, feature checklist and status history
 - `build-appimage.sh` — one-command Linux AppImage build
 
