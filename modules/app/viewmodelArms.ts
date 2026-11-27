@@ -144,7 +144,13 @@ export function bindWeaponToArms(weaponScene: THREE.Object3D, arms: ArmsModel): 
   //    unaffected. Surviving children (mesh holders) re-attach to the
   //    nearest surviving ancestor.
   const dead = new Set<THREE.Object3D>()
-  weaponScene.traverse(o => { if (isBone(o.name)) dead.add(o) })
+  // Never treat the weapon's own SCENE ROOT as a bone: both GLBs come from
+  // the same export rig, so the arms scene and the AK-47 weapon scene share
+  // the name 'idle_ak'. bonesByName maps every named node — including the
+  // arms scene root — so isBone('idle_ak') matched and the strip re-attached
+  // the AK's whole mesh node under the ARMS scene root (always visible,
+  // outside the hidden viewmodel group): the un-killable ghost AK-47.
+  weaponScene.traverse(o => { if (o !== weaponScene && isBone(o.name)) dead.add(o) })
   // The weapon meshes end up parented under the SHARED arms skeleton (their
   // holder nodes survive the strip but re-attach under the mapped bone).
   // They must be tracked so the owning viewmodel can hide them when the
