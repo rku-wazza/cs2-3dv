@@ -437,6 +437,16 @@ export class ViewmodelManager {
 
   private async ensureArms(): Promise<ArmsModel | null> {
     const arms = await loadArmsModel()
+    // Snapshot the arms model's OWN meshes (gloves, sleeves, both arm sets)
+    // BEFORE any weapon is bound into the skeleton. Taken at the first sweep
+    // instead, the snapshot ran AFTER the splash warmup had already bound all
+    // five priority weapons — every weapon holder landed on the exempt list
+    // and the ghost guard exempted the very mesh it was meant to catch.
+    if (arms && !this.armsOwnMeshes) {
+      this.armsOwnMeshes = new Set()
+      arms.root.traverse(o => { if ((o as THREE.Mesh).isMesh) this.armsOwnMeshes!.add(o as THREE.Mesh) })
+      vmLog('ghost', `arms-own mesh snapshot: ${this.armsOwnMeshes.size} meshes (pre-bind)`)
+    }
     if (arms && !this.armsAttached && this.camera) {
       // The arms ride the camera exactly like the weapon groups; apply the
       // same runtime transform (applyTransform keeps them in sync).
