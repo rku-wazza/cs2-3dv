@@ -25,7 +25,10 @@ installVmLogGlobals()
 // the Y=PI rotation maps onto the camera's -z). Units are meters, so the
 // scale is the plain m->CS-units factor (~31.6).
 export const VIEWMODEL_TRANSFORM = {
-  scale: 31.6,
+  // Apparent-size compensation for the game-accurate world FOV
+  // (73.739° vertical): scale by tan(73.739/2)/tan(68/2) so the gun keeps
+  // the exact framing tuned under the old 68° camera.
+  scale: 35.1,
   position: new THREE.Vector3(0, 0, 0),
   rotation: new THREE.Euler(0, Math.PI, 0),
 }

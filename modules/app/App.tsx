@@ -887,7 +887,9 @@ function App() {
     const scene = new THREE.Scene(); scene.background = new THREE.Color('#111923')
     // A tighter clip range improves depth-buffer precision on overlapping
     // map surfaces, reducing visible z-fighting without an FPS-heavy shader.
-    const camera = new THREE.PerspectiveCamera(68, 1, 1, 12000)
+    // CS2's locked world FOV: 90° horizontal at 4:3 = 73.739° vertical
+    // (three.js fov is vertical; CS widens horizontally on 16:9 from this).
+    const camera = new THREE.PerspectiveCamera(73.739, 1, 1, 12000)
     const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', alpha: false })
     const controls=new OrbitControls(camera,renderer.domElement);controls.enabled=false;controls.enableDamping=true;controls.dampingFactor=.08
     renderer.setPixelRatio(1); renderer.outputColorSpace = THREE.SRGBColorSpace
