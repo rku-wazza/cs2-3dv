@@ -4,6 +4,8 @@
 html,body{margin:0;height:100%;background:#0b1016;font-family:Segoe UI,Arial,sans-serif;overflow:hidden}
 .splash{position:fixed;inset:0;display:grid;place-items:center}
 .splash-status{color:#52ddbc;font-size:15px;letter-spacing:.06em;animation:splashPulse 1.6s ease-in-out infinite}
-.splash-status::after{content:'';animation:splashDots 1.2s steps(4,end) infinite}
+/* The dot area keeps a fixed width so animating dots never re-center
+   (shift) the status text; only the dots themselves move. */
+.splash-status::after{content:'';display:inline-block;width:1.5em;text-align:left;animation:splashDots 1.2s steps(4,end) infinite}
 @keyframes splashPulse{0%,100%{opacity:.55}50%{opacity:1}}
 @keyframes splashDots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}

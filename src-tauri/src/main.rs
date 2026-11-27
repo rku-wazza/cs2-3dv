@@ -686,7 +686,7 @@ fn main() {
                 .maximized(true)
                 .visible(false)
                 .build()?;
-            let splash = WebviewWindowBuilder::new(app, "splash", splash_url)
+            let _splash = WebviewWindowBuilder::new(app, "splash", splash_url)
                 .title("CS2 Demo Viewer")
                 .decorations(false)
                 .always_on_top(true)
@@ -697,7 +697,6 @@ fn main() {
                 .build();
             std::thread::spawn(warm_web_page_cache);
             let app_handle = app.handle().clone();
-            let splash_for_done = app.get_webview_window("splash").or(splash.ok());
             app.listen("vm-preload-progress", {
                 let seen = std::sync::atomic::AtomicBool::new(false);
                 move |ev| {
@@ -708,13 +707,21 @@ fn main() {
             });
             app.listen("vm-preload-done", move |_| {
                 log_line("vm-preload-done received; showing main window");
+                // Show the main window FIRST while the splash (always on top)
+                // is still covering it, and only drop the splash once the app
+                // is visibly up: a single seamless transition instead of the
+                // splash closing to a blank before the app paints.
                 if let Some(w) = app_handle.get_webview_window("main") {
                     let _ = w.show();
                     let _ = w.set_focus();
                 }
-                if let Some(s) = &splash_for_done {
-                    let _ = s.close();
-                }
+                let app_handle_late = app_handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(900));
+                    if let Some(s) = app_handle_late.get_webview_window("splash") {
+                        let _ = s.close();
+                    }
+                });
             });
             // Fallback: never leave the user with no window if the preload
             // stalls (failed model fetch etc.).
@@ -727,6 +734,7 @@ fn main() {
                         let _ = w.set_focus();
                     }
                 }
+                std::thread::sleep(std::time::Duration::from_millis(900));
                 if let Some(s) = app_handle.get_webview_window("splash") {
                     let _ = s.close();
                 }
