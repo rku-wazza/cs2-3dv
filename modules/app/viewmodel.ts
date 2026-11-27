@@ -68,6 +68,10 @@ export interface WeaponViewmodelConfig {
   unsilencedRaw?: string
   silencerBone?: string
   anims?: { shootSilenced?: string; shootUnsilenced?: string; reload?: string }
+  /** Per-side model variant. The parser reports both default knives as
+   *  "Faca" (item defs 42/59); the T model is the file above and the CT
+   *  model swaps in when the followed player is CT. */
+  sideFiles?: { CT?: string }
 }
 
 export const WEAPON_VIEWMODELS: Record<string, WeaponViewmodelConfig> = {
@@ -109,10 +113,40 @@ export const WEAPON_VIEWMODELS: Record<string, WeaponViewmodelConfig> = {
   'UMP-45': { label: 'UMP-45', file: 'ump45.glb' },
   'XM1014': { label: 'XM1014', file: 'xm1014.glb' },
   'Zeus x27': { label: 'Zeus x27', file: 'taser.glb' },
+
+  // Knives (assets/models/knife_*.glb — the CS2 export's per-knife FP rigs,
+  // same shared-arms rebind as the guns). Every knife packs draw / held
+  // idle / inventory_inspect; there are no reload or fire clips (knives
+  // have neither, and demos record no knife-swing event).
+  'Faca': { label: 'Faca', file: 'knife_default_t.glb', sideFiles: { CT: 'knife_default_ct.glb' } },
+  'Bayonet Knife': { label: 'Bayonet Knife', file: 'knife_bayonet.glb' },
+  'Bowie Knife': { label: 'Bowie Knife', file: 'knife_bowie.glb' },
+  'Butterfly Knife': { label: 'Butterfly Knife', file: 'knife_butterfly.glb' },
+  'Classic Knife': { label: 'Classic Knife', file: 'knife_css.glb' },
+  'Falchion Knife': { label: 'Falchion Knife', file: 'knife_falchion.glb' },
+  'Flip Knife': { label: 'Flip Knife', file: 'knife_flip.glb' },
+  'Gut Knife': { label: 'Gut Knife', file: 'knife_gut.glb' },
+  'Huntsman Knife': { label: 'Huntsman Knife', file: 'knife_tactical.glb' },
+  'Karambit': { label: 'Karambit', file: 'knife_karambit.glb' },
+  'Kukri Knife': { label: 'Kukri Knife', file: 'knife_kukri.glb' },
+  'M9 Bayonet': { label: 'M9 Bayonet', file: 'knife_m9.glb' },
+  'Navaja Knife': { label: 'Navaja Knife', file: 'knife_navaja.glb' },
+  'Nomad Knife': { label: 'Nomad Knife', file: 'knife_canis.glb' },
+  'Paracord Knife': { label: 'Paracord Knife', file: 'knife_cord.glb' },
+  'Shadow Daggers': { label: 'Shadow Daggers', file: 'knife_push.glb' },
+  'Skeleton Knife': { label: 'Skeleton Knife', file: 'knife_skeleton.glb' },
+  'Stiletto Knife': { label: 'Stiletto Knife', file: 'knife_stiletto.glb' },
+  'Survival Knife': { label: 'Survival Knife', file: 'knife_outdoor.glb' },
+  'Talon Knife': { label: 'Talon Knife', file: 'knife_talon.glb' },
+  'Ursus Knife': { label: 'Ursus Knife', file: 'knife_ursus.glb' },
 }
-// Knives deliberately absent: the parser reports every knife as 'Faca'
-// (no item-definition-index distinction yet), so per-knife viewmodels
-// need parser work first.
+
+/** Every knife label (the parser's per-knife names) — used by the demo
+ *  audio to fall back to the knife equip sounds. */
+export const KNIFE_LABELS = Object.values(WEAPON_VIEWMODELS)
+  .filter(c => c.file.startsWith('knife_'))
+  .map(c => c.label)
+
 
 type VmEvent = { t: number; kind: 'shot' | 'reload' | 'inspect'; silenced?: boolean; raw?: string }
 
@@ -466,10 +500,20 @@ export class ViewmodelManager {
     return arms
   }
 
-  private ensure(config: WeaponViewmodelConfig): Promise<WeaponViewmodel | null> {
-    let p = this.loaded.get(config.label)
+  private ensure(config: WeaponViewmodelConfig, side?: 'CT' | 'T'): Promise<WeaponViewmodel | null> {
+    // Side-aware variants ("Faca" T/CT default knives) cache under
+    // label@file so both models can coexist pre-warmed and the hide loop
+    // can still address each instance by its key.
+    const file = side === 'CT' && config.sideFiles?.CT ? config.sideFiles.CT : config.file
+    const key = file === config.file ? config.label : `${config.label}@${file}`
+    let p = this.loaded.get(key)
     if (!p) {
-      p = this.ensureArms().then(arms => WeaponViewmodel.load(config, arms)).then(vm => {
+      p = this.ensureArms().then(arms => {
+        // Load the SIDE-AWARE file: WeaponViewmodel keys its state machine on
+        // the label, but the GLB must be the per-side model.
+        const effConfig = file === config.file ? config : { ...config, file }
+        return WeaponViewmodel.load(effConfig, arms)
+      }).then(vm => {
         if (vm && this.camera) {
           vm.attach(this.camera)
           vm.setHidden()
@@ -483,10 +527,10 @@ export class ViewmodelManager {
         // arms skeleton) stayed visible with no viewmodel tracking them —
         // the ghost AK-47. Log it, drop the promise so a retry is possible.
         vmLog('load', `${config.label}: load FAILED: ${e instanceof Error ? e.message : String(e)}`)
-        this.loaded.delete(config.label)
+        this.loaded.delete(key)
         return null
       })
-      this.loaded.set(config.label, p)
+      this.loaded.set(key, p)
     }
     return p
   }
@@ -513,7 +557,7 @@ export class ViewmodelManager {
    */
   async warmupAll(onProgress?: (done: number, total: number) => void, priorityOnly = true): Promise<void> {
     const configs = Object.values(WEAPON_VIEWMODELS)
-    const priority = new Set(['USP-S', 'Glock-18', 'AK-47', 'M4A4', 'AWP'])
+    const priority = new Set(['USP-S', 'Glock-18', 'Faca', 'AK-47', 'M4A4', 'AWP'])
     const selected = priorityOnly ? configs.filter(c => priority.has(c.label)) : configs
     const total = selected.length
     let done = 0
@@ -593,8 +637,12 @@ export class ViewmodelManager {
     // run.log: shown 23:20:33, hidden only 23:20:47 after the user had
     // already switched back). Fire-and-forget: each weapon hides itself the
     // moment its load resolves.
+    // The active instance's cache key is computable synchronously ("Faca"
+    // T/CT share a label but are two instances, so the comparison is by key).
+    const activeFile = opts.side === 'CT' && config?.sideFiles?.CT ? config.sideFiles.CT : config?.file
+    const activeKey = config && activeFile === config.file ? config.label : `${config?.label}@${activeFile}`
     for (const [label, p] of this.loaded) {
-      if (label === config?.label) continue
+      if (label === activeKey) continue
       void p.then(vm => vm?.update(t, dt, false, opts.side))
     }
     if (!config) {
@@ -608,7 +656,7 @@ export class ViewmodelManager {
       return
     }
     if (this.arms) this.arms.root.visible = true
-    const vm = await this.ensure(config)
+    const vm = await this.ensure(config, opts.side)
     if (!vm) return
     // Rebuild the queue when the round / followed player / weapon changes.
     const key = `${opts.round?.number ?? -1}|${opts.followId}|${config.label}`

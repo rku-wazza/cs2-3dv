@@ -9,8 +9,79 @@ use crate::collector::GrenadeKind;
 use crate::props::{prop_i32, prop_u32};
 use source2_demo::prelude::*;
 
-/// Single display label every knife skin collapses to (CS2 ships dozens).
+/// Display label for the DEFAULT knives (item defs 42/59). Kept as-is: the
+/// demo audio cue map, the HUD and every existing code path key on it.
 const KNIFE_LABEL: &str = "Faca";
+
+/// Per-knife display labels (CS2's official English knife names). The
+/// default knives stay "Faca" on both sides — the viewmodel picks the
+/// correct default-knife model by the player's team.
+/// Order matters: "m9_bayonet" contains "bayonet" and "survival_bowie"
+/// contains "survival", so M9 must be checked before Bayonet and Bowie
+/// before Survival.
+const KNIFE_TABLE: &[(&str, &str)] = &[
+    ("m9", "M9 Bayonet"),
+    ("butterfly", "Butterfly Knife"),
+    ("karambit", "Karambit"),
+    ("talon", "Talon Knife"),
+    ("ursus", "Ursus Knife"),
+    ("stiletto", "Stiletto Knife"),
+    ("skeleton", "Skeleton Knife"),
+    ("widowmaker", "Skeleton Knife"),
+    ("navaja", "Navaja Knife"),
+    ("gypsy", "Navaja Knife"),
+    ("kukri", "Kukri Knife"),
+    ("falchion", "Falchion Knife"),
+    ("push", "Shadow Daggers"),
+    ("daggers", "Shadow Daggers"),
+    ("paracord", "Paracord Knife"),
+    ("cord", "Paracord Knife"),
+    ("canis", "Nomad Knife"),
+    ("nomad", "Nomad Knife"),
+    ("bowie", "Bowie Knife"),
+    ("tactical", "Huntsman Knife"),
+    ("huntsman", "Huntsman Knife"),
+    ("flicflac", "Flip Knife"),
+    ("flip", "Flip Knife"),
+    ("gut", "Gut Knife"),
+    ("knife_css", "Classic Knife"),
+    ("css", "Classic Knife"),
+    ("bayonet", "Bayonet Knife"),
+];
+/// Every distinct knife label (for the non-gun label lists).
+pub(crate) const KNIFE_LABELS: &[&str] = &[
+    KNIFE_LABEL,
+    "M9 Bayonet", "Butterfly Knife", "Karambit", "Talon Knife", "Ursus Knife",
+    "Stiletto Knife", "Skeleton Knife", "Navaja Knife", "Kukri Knife",
+    "Falchion Knife", "Shadow Daggers", "Paracord Knife", "Nomad Knife",
+    "Bowie Knife", "Survival Knife", "Huntsman Knife", "Flip Knife",
+    "Gut Knife", "Bayonet Knife", "Classic Knife",
+];
+/// m_iItemDefinitionIndex -> knife label (CS2's stable item-def ids).
+const KNIFE_ITEM_DEFS: &[(u32, &str)] = &[
+    (500, "Bayonet Knife"),
+    (503, "Gut Knife"),
+    (505, "Flip Knife"),
+    (506, "Classic Knife"),
+    (507, "Karambit"),
+    (508, "M9 Bayonet"),
+    (509, "Huntsman Knife"),
+    (512, "Falchion Knife"),
+    (514, "Bowie Knife"),
+    (515, "Butterfly Knife"),
+    (516, "Shadow Daggers"),
+    (517, "Paracord Knife"),
+    (518, "Survival Knife"),
+    (519, "Ursus Knife"),
+    (520, "Navaja Knife"),
+    (521, "Nomad Knife"),
+    (523, "Talon Knife"),
+    (525, "Skeleton Knife"),
+    (526, "Kukri Knife"),
+];
+fn knife_label_from_item_def(idx: u32) -> Option<&'static str> {
+    KNIFE_ITEM_DEFS.iter().find(|(d, _)| *d == idx).map(|(_, l)| *l)
+}
 
 /// Classname substrings that identify a knife, regardless of skin.
 const KNIFE_NEEDLES: &[&str] = &[
@@ -97,13 +168,26 @@ const PISTOL_LABELS: &[&str] = &[
 const GRENADE_INVENTORY_LABELS: &[&str] = &["HE", "Smoke", "Flash", "Molotov", "Decoy"];
 
 /// Inventory labels that are not a firearm, skipped when picking the main gun.
-const NON_GUN_LABELS: &[&str] = &[KNIFE_LABEL, "HE", "Smoke", "Flash", "Molotov", "Decoy", "C4", "Zeus x27"];
+/// Labels that are not a firearm: grenades/C4/Zeus plus every knife.
+const NON_GUN_LABELS: &[&str] = &["HE", "Smoke", "Flash", "Molotov", "Decoy", "C4", "Zeus x27"];
+fn is_non_gun_label(label: &str) -> bool {
+    NON_GUN_LABELS.contains(&label) || KNIFE_LABELS.contains(&label)
+}
 
 /// Short weapon label from a raw name (entity class or event name). Covers knives
 /// (-> "Faca"), grenades and the most common weapons; the rest returns empty.
 pub(crate) fn weapon_label(raw: &str) -> String {
     let s = raw.to_lowercase();
     if KNIFE_NEEDLES.iter().any(|k| s.contains(k)) {
+        // The frame-active weapon entity class is a generic "CKnife" for every
+        // knife; the SPECIFIC knife comes from disambiguate_weapon's
+        // m_iItemDefinitionIndex lookup. Event strings (item_equip/killfeed)
+        // carry the knife name directly, so map them here.
+        for (needle, label) in KNIFE_TABLE {
+            if s.contains(needle) {
+                return (*label).into();
+            }
+        }
         return KNIFE_LABEL.into();
     }
     for (needle, label) in GRENADE_LABELS {
@@ -186,7 +270,7 @@ pub(crate) fn active_weapon_ammo(ctx: &Context, pawn: &Entity) -> Option<i32> {
     if handle == 0 || handle == u32::MAX { return None; }
     let weapon = ctx.entities().get_by_handle(handle as usize).ok()?;
     let label = disambiguate_weapon(&weapon, weapon_label(weapon.class().name()));
-    if label.is_empty() || NON_GUN_LABELS.contains(&label.as_str()) { return None; }
+    if label.is_empty() || is_non_gun_label(&label) { return None; }
     // 2026-era demos encode m_iClip1 through a sign-flickering delta: an
     // entity at rest reads -N, shot frames alternate +N/-N, and the (+N, -N)
     // pair brackets one decrement (-7 with the next read +6, -6 then +5...).
@@ -203,7 +287,7 @@ pub(crate) fn active_weapon_reserve(ctx: &Context, pawn: &Entity) -> Option<i32>
     if handle == 0 || handle == u32::MAX { return None; }
     let weapon = ctx.entities().get_by_handle(handle as usize).ok()?;
     let label = disambiguate_weapon(&weapon, weapon_label(weapon.class().name()));
-    if label.is_empty() || NON_GUN_LABELS.contains(&label.as_str()) { return None; }
+    if label.is_empty() || is_non_gun_label(&label) { return None; }
     weapon.get_iter("m_pReserveAmmo").ok()?.flatten().next()?.clone().try_into().ok().filter(|value: &i32| *value >= 0)
 }
 
@@ -236,7 +320,7 @@ pub(crate) fn primary_weapon(ctx: &Context, pawn: &Entity) -> String {
             };
             if let Ok(w) = ctx.entities().get_by_handle(hv) {
                 let label = disambiguate_weapon(&w, weapon_label(w.class().name()));
-                if label.is_empty() || NON_GUN_LABELS.contains(&label.as_str()) {
+                if label.is_empty() || is_non_gun_label(&label) {
                     continue;
                 }
                 if is_pistol(&label) {
@@ -259,6 +343,11 @@ fn disambiguate_weapon(w: &Entity, label: String) -> String {
     match (label.as_str(), definition) {
         ("P2000", 61) => "USP-S".into(),
         ("M4A4", 60) => "M4A1-S".into(),
+        // Every knife entity is a generic CKnife (except the T default); the
+        // equipped knife skin only shows in the item definition index.
+        ("Faca", d) => knife_label_from_item_def(d)
+            .map(|l| l.to_string())
+            .unwrap_or(label),
         _ => label,
     }
 }

@@ -54,7 +54,7 @@ function skinWithAny(d, jointNames) {
 const templateArmsSkin = skinWith(doc, 'arm_upper_L')
 // The weapon skin's part bones vary per gun (slide/bolt/clip/hammer…);
 // only the shared root names are guaranteed.
-const templateWeaponSkin = skinWithAny(doc, ['slide', 'bolt', 'clip', 'magazine', 'muzzle', 'trigger', 'hammer'])
+const templateWeaponSkin = skinWithAny(doc, ['slide', 'bolt', 'clip', 'magazine', 'muzzle', 'trigger', 'hammer', 'econ'])
 if (!templateArmsSkin || !templateWeaponSkin) throw new Error('template skins not found')
 // Magazine bone: 'magazine' on most guns, 'clip' on pistols.
 const weaponJointNames = templateWeaponSkin.listJoints().map(j => j.getName())
@@ -377,6 +377,11 @@ async function graftMesh(meshDocPath, templateSkin, refNames, skinKind, opts = {
   }
   if (opts.saveWorldMap) opts.saveWorldMap(world)
   let grafted = 0
+  const hasNonLegacy = mergedIn.some(n => {
+    const mesh = n.getMesh()
+    if (!mesh || !n.getSkin()) return false
+    return !/legacy/i.test(n.getName()) && !/legacy/i.test(mesh.getName())
+  })
   for (const n of mergedIn) {
     const mesh = n.getMesh()
     if (!mesh || !n.getSkin()) continue
@@ -384,8 +389,11 @@ async function graftMesh(meshDocPath, templateSkin, refNames, skinKind, opts = {
       n.setMesh(null); n.setSkin(null); mesh.dispose(); n.dispose(); continue
     }
     // The export carries HD + legacy body variants; the game renders only
-    // one. Drop the _legacy variant so the variants don't z-fight.
-    if (/legacy/i.test(n.getName()) || /legacy/i.test(mesh.getName())) {
+    // one. Drop the _legacy variant so the variants don't z-fight — but
+    // only when a non-legacy variant exists in the same doc: the knife
+    // exports ship ONLY the legacy mesh (weapon_knife_*.body_legacy), and
+    // dropping it left every knife without geometry.
+    if ((/legacy/i.test(n.getName()) || /legacy/i.test(mesh.getName())) && hasNonLegacy) {
       n.setMesh(null); n.setSkin(null); mesh.dispose(); n.dispose(); continue
     }
     // Optional graft filter (e.g. the SAS character doc carries the whole
@@ -488,7 +496,7 @@ function normalizeClipName(raw) {
     [/^shoot_left1|^shoot_right1/, 'shoot'],
     [/^reload_silent/, 'reload_silent'],
     [/^reload/, 'reload'],
-    [/^idle(?=$|_)/, 'idle'],
+    [/^idle(?=$|_|\d)/, 'idle'],  // knives use idle1_<knife>/idle2_<knife>
     [/^draw/, 'draw'],
     [/^lookat01/, 'inventory_inspect'],
     [/^dropped/, 'dropped'],

@@ -521,6 +521,9 @@ const DRAW_SEQUENCES: Record<string, { file: string; at: number }[]> = {
 /** Build the equip/reload cue stages for a weapon. Returns one cue per stage;
  * weapons without a sequence table entry fall back to the single clip tables. */
 export function handlingCues(t: number, kind: 'equip' | 'reload' | 'pickup', weapon: string | undefined, steamId?: string, position?: Point3, local?: boolean | number): DemoSoundCue[] {
+  // Every knife label plays the knife draw sound; the parser now reports
+  // the per-knife names (Butterfly Knife, Karambit, …) instead of 'Faca'.
+  if (weapon && KNIFE_SOUND_LABELS.has(weapon)) weapon = 'Faca'
   const stages = kind === 'reload'
     ? weapon ? RELOAD_SEQUENCES[weapon] : undefined
     : kind === 'equip'
@@ -601,6 +604,16 @@ export function landCue(t: number, position: Point3, steamId?: string, selfVolum
   const index = Math.abs(Math.round(t * 137)) % FOOTSTEP_CLIPS.length
   return { t, sounds: [FOOTSTEP_CLIPS[index]], position, steamId, kind: 'land', local: selfVolume }
 }
+
+/** Labels that are knives (kept in sync with viewmodel.ts's KNIFE_LABELS
+ *  and the parser's weapons.rs KNIFE_TABLE). */
+const KNIFE_SOUND_LABELS = new Set([
+  'Faca', 'Bayonet Knife', 'Bowie Knife', 'Butterfly Knife', 'Classic Knife',
+  'Falchion Knife', 'Flip Knife', 'Gut Knife', 'Huntsman Knife', 'Karambit',
+  'Kukri Knife', 'M9 Bayonet', 'Navaja Knife', 'Nomad Knife', 'Paracord Knife',
+  'Shadow Daggers', 'Skeleton Knife', 'Stiletto Knife', 'Survival Knife',
+  'Talon Knife', 'Ursus Knife',
+])
 
 export function handlingCue(t: number, kind: 'equip' | 'reload' | 'pickup', weapon: string | undefined, steamId?: string, position?: Point3, local?: boolean | number): DemoSoundCue {
   return { t, sounds: handlingSounds(kind, weapon), steamId, position, local, kind }

@@ -50,6 +50,17 @@ const CLIP_DIR = {
   xm1014: 'rifle/rifle_xm1014',
 }
 
+// Knives: model dirs live one level deeper (weapons/models/knife/<knife>)
+// and the FP clip dirs mirror them 1:1. Output names drop the knife/
+// prefix, matching the runtime WEAPON_VIEWMODELS file names.
+const KNIVES = [
+  'knife_bayonet', 'knife_bowie', 'knife_butterfly', 'knife_canis', 'knife_cord',
+  'knife_css', 'knife_default_ct', 'knife_default_t', 'knife_falchion', 'knife_flip',
+  'knife_gut', 'knife_karambit', 'knife_kukri', 'knife_m9', 'knife_navaja',
+  'knife_outdoor', 'knife_push', 'knife_skeleton', 'knife_stiletto', 'knife_tactical',
+  'knife_talon', 'knife_ursus',
+]
+
 fs.mkdirSync(TMP, { recursive: true })
 const only = process.argv[2] // optional single weapon to (re)pack
 
@@ -79,6 +90,7 @@ const only = process.argv[2] // optional single weapon to (re)pack
 }
 
 for (const [weapon, clipDir] of Object.entries(CLIP_DIR)) {
+  if (only === '__knives') break // knife-only pass: guns are already packed
   if (only && weapon !== only) continue
   const modelDir = path.join(MODELS, weapon)
   const clipsDir = path.join(ANIMS, clipDir)
@@ -97,5 +109,30 @@ for (const [weapon, clipDir] of Object.entries(CLIP_DIR)) {
     console.log(`OK ${weapon} -> ${outGlb} (${mb} MB)`)
   } catch (e) {
     console.log(`FAIL ${weapon}: ${e.message?.split('\n')[0]}`)
+  }
+}
+
+// FP clip dirs that do not mirror the model dir name.
+const KNIFE_CLIP_OVERRIDE = { knife_default_ct: 'knife/_default_knife' }
+for (const knife of KNIVES) {
+  const weapon = 'knife/' + knife // model dir, one level deeper
+  if (only && only !== '__knives' && weapon !== only && knife !== only) continue
+  const modelDir = path.join(MODELS, weapon)
+  const clipsDir = path.join(ANIMS, KNIFE_CLIP_OVERRIDE[knife] ?? weapon)
+  if (!fs.existsSync(modelDir) || !fs.existsSync(clipsDir)) {
+    console.log(`SKIP ${knife} (missing ${!fs.existsSync(modelDir) ? 'model' : 'clips'})`)
+    continue
+  }
+  const raw = path.join(TMP, knife + '_raw.glb')
+  const outGlb = path.join(OUT, knife + '.glb')
+  try {
+    execFileSync(process.execPath, ['--max-old-space-size=8192', 'scripts/pack-viewmodel.mjs', modelDir, clipsDir, raw],
+      { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, VM_PACK_MODE: 'weapon' } })
+    execFileSync(process.execPath, ['node_modules/.pnpm/@gltf-transform+cli@4.5.1_@types+node@26.6.6/node_modules/@gltf-transform/cli/bin/cli.js', 'webp', raw, outGlb], { stdio: ['ignore', 'pipe', 'inherit'] })
+    const mb = (fs.statSync(outGlb).size / 1e6).toFixed(1)
+    fs.rmSync(raw, { force: true })
+    console.log(`OK ${knife} -> ${outGlb} (${mb} MB)`)
+  } catch (e) {
+    console.log(`FAIL ${knife}: ${e.message?.split('\n')[0]}`)
   }
 }

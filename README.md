@@ -4,7 +4,7 @@ A Linux desktop app for reviewing Counter-Strike 2 demos in 3D, built with Tauri
 
 **What you get:**
 
-- **Player POV spectating** — watch the demo through any player's eyes, rendered from the demo's recorded position, pitch and yaw. Each weapon shows CS2's actual first-person model: the real arms (bare arm + fingerless glove), the gun with its magazine, and the game's own animations — idle breathing, draw, recoil, full reload with the magazine dropping out, inspect.
+- **Player POV spectating** — watch the demo through any player's eyes, rendered from the demo's recorded position, pitch and yaw. Each weapon shows CS2's actual first-person model: the real arms (bare arm + fingerless glove), the gun or knife with the game's own animations — idle breathing, draw, recoil, full reload with the magazine dropping out, and the player's real inspect presses (recovered from the replicated m_bInspectPending animgraph input). All 22 knife models are in, resolved per skin from the demo's item definition indices.
 - **Game-accurate 3D sound** — every sound event is scheduled at its recorded tick: gunshots (per-weapon round-robins), distant-echo crossfades, footsteps, reloads with slide/bolt foley, grenades, and the full C4 sequence with its synthesized beep schedule. Volumes, pitches and distance curves come from CS2's decompiled soundevent tables.
 - **Broadcast-style match HUD** — top scoreboard, team roster cards (health bars, money, equipment), killfeed with weapon icons, radar, spectator card with the followed player's health/weapon/ammo.
 - **Utility throw review** — every grenade throw listed and filterable (smoke / molotov / HE / flash / decoy), with the 3D trajectory drawn in the world and `setpos`/`setang` coordinates one click away.

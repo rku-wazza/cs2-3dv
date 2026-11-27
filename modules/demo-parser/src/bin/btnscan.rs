@@ -1,49 +1,41 @@
-// Diagnostic: timeline of m_bInspectPending on weapon entities.
+// Diagnostic: list every distinct item name seen in item_equip/item_pickup/
+// weapon_fire events containing "knife", plus whether knife attacks fire
+// weapon_fire at all.
 use source2_demo::prelude::*;
 
-fn prop_bool(e: &Entity, name: &str) -> bool {
-    matches!(e.get_property(name), Ok(FieldValue::Boolean(true)))
-}
-fn prop_i32(e: &Entity, name: &str) -> i32 {
-    match e.get_property(name) {
-        Ok(FieldValue::Signed32(v)) => *v,
-        Ok(FieldValue::Unsigned32(v)) => *v as i32,
-        _ => 0,
-    }
-}
+use std::collections::BTreeMap;
 
 #[derive(Default)]
 struct Scan {
-    pending: std::collections::HashMap<u32, bool>,
-    events: Vec<(u32, i32, bool)>, // tick, entity index, should_loop
+    equip: BTreeMap<String, u64>,
+    fire: BTreeMap<String, u64>,
 }
 #[observer]
 #[uses_all]
 impl Scan {
-    #[on_tick_end]
-    fn on_tick_end(&mut self, ctx: &Context) -> ObserverResult {
-        let mut seen = std::collections::HashSet::new();
-        for e in ctx.entities().iter() {
-            let cn = e.class().name().to_string();
-            if !cn.starts_with("CWeapon") && !cn.contains("AK47") && !cn.contains("Knife")
-                && !cn.contains("C4") && !cn.contains("Flashbang") && !cn.contains("HEGrenade")
-                && !cn.contains("Incendiary") && !cn.contains("Smoke") { continue }
-            let Ok(p) = e.get_property("m_bInspectPending") else { continue };
-            let FieldValue::Boolean(v) = p else { continue };
-            seen.insert(e.index());
-            let prev = self.pending.insert(e.index(), *v);
-            if *v && prev != Some(true) {
-                let weapon_idx = prop_i32(e, "m_hOwnerEntity");
-                self.events.push((ctx.tick(), e.index() as i32, prop_bool(e, "m_bInspectShouldLoop")));
-                let _ = weapon_idx;
+    #[on_game_event]
+    fn on_ge(&mut self, _ctx: &Context, ge: &GameEvent) -> ObserverResult {
+        let name = ge.name().to_string();
+        match name.as_str() {
+            "item_equip" | "item_pickup" => {
+                let item = ev_str(ge, "item").unwrap_or_default();
+                if item.contains("knife") || item.contains("bayonet") || item.contains("dagger") {
+                    *self.equip.entry(item).or_default() += 1;
+                }
             }
-        }
-        for k in self.pending.keys().copied().collect::<Vec<_>>() {
-            if !seen.contains(&k) { self.pending.remove(&k); }
+            "weapon_fire" => {
+                let item = ev_str(ge, "item").unwrap_or_default();
+                *self.fire.entry(item).or_default() += 1;
+            }
+            _ => {}
         }
         Ok(())
     }
 }
+fn ev_str(ge: &GameEvent, key: &str) -> Option<String> {
+    ge.get_value(key).ok().and_then(|v| TryInto::<String>::try_into(v).ok())
+}
+
 fn main() {
     let path = std::env::args().nth(1).expect("usage: btnscan <demo.dem>");
     let bytes = std::fs::read(&path).expect("read");
@@ -51,6 +43,8 @@ fn main() {
     let scan = parser.register_observer::<Scan>();
     parser.run_to_end().expect("run");
     let s = scan.borrow();
-    println!("inspect edges: {}", s.events.len());
-    for (t, idx, lp) in s.events.iter().take(20) { println!("  tick={t} ent={idx} loop={lp}"); }
+    println!("== knife item_equip/pickup names:");
+    for (k, v) in &s.equip { println!("  {k}: {v}"); }
+    println!("== weapon_fire items (distinct {}):", s.fire.len());
+    for (k, v) in &s.fire { println!("  {k}: {v}"); }
 }
