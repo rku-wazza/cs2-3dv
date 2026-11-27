@@ -114,7 +114,7 @@ export const WEAPON_VIEWMODELS: Record<string, WeaponViewmodelConfig> = {
 // (no item-definition-index distinction yet), so per-knife viewmodels
 // need parser work first.
 
-type VmEvent = { t: number; kind: 'shot' | 'reload'; silenced?: boolean; raw?: string }
+type VmEvent = { t: number; kind: 'shot' | 'reload' | 'inspect'; silenced?: boolean; raw?: string }
 
 export class WeaponViewmodel {
   group = new THREE.Group()
@@ -196,7 +196,7 @@ export class WeaponViewmodel {
         // so it re-enters here.
         const back = done.startsWith('reload') ? 0.2
           : done.startsWith('shoot') ? 0.2
-          : done === 'inspect' ? 0.3 : 0.2
+          : done.includes('inspect') ? 0.3 : 0.2
         e.action!.fadeOut(back)
         const idleA = this.actions['idle']
         if (idleA) {
@@ -312,6 +312,9 @@ export class WeaponViewmodel {
         const a = this.actions[this.config.anims?.reload ?? 'reload']
         vmLog('event', `${this.config.label}: reload @t=${ev.t.toFixed(2)}`)
         this.playState(this.config.anims?.reload ?? 'reload')
+      } else if (ev.kind === 'inspect') {
+        vmLog('event', `${this.config.label}: inspect @t=${ev.t.toFixed(2)}`)
+        this.playState('inventory_inspect')
       }
     }
     this.mixer.update(dt)
@@ -376,6 +379,9 @@ export class WeaponViewmodel {
     reload: 0.2, reload_silent: 0.2,
     idle: 0.2, shoot: 0.2, shoot1: 0.2, shoot2: 0.2, shoot3: 0.2,
     inspect: 0.3, draw: 0,
+    // The actual clip name the inspect state plays (every weapon packs
+    // 'inventory_inspect'; the AK/deagle lookat variants are not wired yet).
+    inventory_inspect: 0.3,
   }
   private playState(name: string) {
     const a = this.actions[name]
@@ -568,6 +574,10 @@ export class ViewmodelManager {
         out.push({ t: shot.t, kind: 'shot', silenced })
       } else if (e.type === 'reload' && e.weapon === config.label) {
         out.push({ t: e.t, kind: 'reload' })
+      } else if (e.type === 'inspect') {
+        // The parser recovers real inspect presses from the replicated
+        // m_bInspectPending animgraph input on the weapon entity.
+        out.push({ t: e.t, kind: 'inspect' })
       }
     }
     out.sort((a, b) => a.t - b.t)

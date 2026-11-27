@@ -654,6 +654,16 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             });
         }
     }
+    for (tick, steam_id) in &c.inspects {
+        if let Some(idx) = round_of(*tick, &rounds) {
+            let start = rounds[idx].freeze_start_tick;
+            rounds[idx].events.push(Event::Inspect {
+                tick: *tick,
+                t: round1((*tick as f64 - start as f64) / DEMO_TICK_RATE),
+                steam_id: steam_id.clone(),
+            });
+        }
+    }
     for (tick, steam_id, weapon, x, y, z) in &c.pickups {
         if let Some(idx) = round_of(*tick, &rounds) {
             let start = rounds[idx].freeze_start_tick;
@@ -977,6 +987,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             Event::Jump { tick, .. } => *tick,
             Event::Damage { tick, .. } => *tick,
             Event::Zoom { tick, .. } => *tick,
+            Event::Inspect { tick, .. } => *tick,
             Event::PlantStart { tick, .. } => *tick,
             Event::Notice { tick, .. } => *tick,
         });

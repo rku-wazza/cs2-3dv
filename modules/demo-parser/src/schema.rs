@@ -312,6 +312,13 @@ pub(crate) enum Event {
         y: f64,
         z: f64,
     },
+    #[serde(rename = "inspect", rename_all = "camelCase")]
+    Inspect {
+        tick: u32,
+        t: f64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        steam_id: Option<String>,
+    },
     #[serde(rename = "pickup", rename_all = "camelCase")]
     Pickup {
         tick: u32,

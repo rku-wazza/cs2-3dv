@@ -207,6 +207,13 @@ pub(crate) struct Collector {
     /// Reloads: (tick, steamId, weapon label, x, y, z; label empty when the event
     /// carries none).
     pub(crate) reloads: Vec<(u32, Option<String>, String, f64, f64, f64)>,
+    /// Inspect keypresses: (tick, owner steam). Source 2 replicates the
+    /// viewmodel animgraph input on the weapon entity itself
+    /// (m_bInspectPending), so inspects are recovered exactly — no usercmd
+    /// delta decoding needed.
+    pub(crate) inspects: Vec<(u32, Option<String>)>,
+    /// Previous m_bInspectPending per weapon-entity index (edge detection).
+    pub(crate) inspect_pending: HashMap<u32, bool>,
     /// Ground/bomb pickups worth a handling sound: (tick, steamId, weapon label, x, y, z).
     pub(crate) pickups: Vec<(u32, Option<String>, String, f64, f64, f64)>,
     /// Bullet impacts (bullet_damage): (tick, attacker, victim, distance,
@@ -637,6 +644,25 @@ impl Collector {
         let mut c4_seen = false;
         for e in ctx.entities().iter() {
             let cls = e.class().name();
+            // Inspect edges first: every held item (weapon, knife, C4,
+            // grenades) carries m_bInspectPending; it flips true the tick the
+            // player presses the inspect key and stays true until the
+            // inspect is cancelled/finished. Sampled frames (a few per second)
+            // are far denser than any inspect, so no edge is missed.
+            if let Ok(FieldValue::Boolean(pending)) = e.get_property("m_bInspectPending") {
+                let prev = self.inspect_pending.insert(e.index(), *pending);
+                if *pending && prev != Some(true) {
+                    let owner = prop_u32(e, "m_hOwnerEntity");
+                    let steam = ctx
+                        .entities()
+                        .get_by_handle(owner as usize)
+                        .ok()
+                        .and_then(|p| self.pawn_to_steam.get(&p.index()).cloned());
+                    if steam.is_some() {
+                        self.inspects.push((tick, steam));
+                    }
+                }
+            }
             if let Some(kind) = proj_kind(cls) {
                 let x = world_coord(e, "CBodyComponent.m_cellX", "CBodyComponent.m_vecX");
                 let y = world_coord(e, "CBodyComponent.m_cellY", "CBodyComponent.m_vecY");

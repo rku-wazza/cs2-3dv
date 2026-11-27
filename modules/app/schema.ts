@@ -312,6 +312,7 @@ export type GameEventType =
   | 'jump'
   | 'damage'
   | 'zoom'
+  | 'inspect'
   | 'plant_start'
   | 'notice'
 
@@ -382,7 +383,7 @@ export interface ShotEvent extends BaseEvent {
   yaw: number
 }
 
-export type GameEvent = KillEvent | BombEvent | GrenadeEvent | ShotEvent | FootstepEvent | EquipEvent | ReloadEvent | PickupEvent | JumpEvent | DamageEvent | ZoomEvent | PlantStartEvent | NoticeEvent
+export type GameEvent = KillEvent | BombEvent | GrenadeEvent | ShotEvent | FootstepEvent | EquipEvent | ReloadEvent | PickupEvent | JumpEvent | DamageEvent | ZoomEvent | PlantStartEvent | NoticeEvent | InspectEvent
 
 /** Recorded player_footstep event (used to schedule footstep audio). */
 export interface FootstepEvent extends BaseEvent {
@@ -449,6 +450,13 @@ export interface DamageEvent extends BaseEvent {
   noScope: boolean
   inAir: boolean
   penetrations: number
+}
+
+/** A player pressed the inspect key — recovered from the replicated
+ *  m_bInspectPending animgraph input on the weapon entity. */
+export interface InspectEvent extends BaseEvent {
+  type: 'inspect'
+  steamId?: string
 }
 
 /** weapon_zoom / weapon_zoom_rifle: a player toggled scope/ADS. */

@@ -84,7 +84,9 @@ async fn demo_cache_key(path: String) -> Result<String, String> {
         for b in digest {
             hex.push_str(&format!("{:02x}", b));
         }
-        Ok(format!("demo-sha256|{}", hex))
+        // v2: the parser now records weapon inspect events (m_bInspectPending
+        // edges) — old cached parses lack them, so every key changed.
+        Ok(format!("demo-sha256-v2|{}", hex))
     })
     .await
     .map_err(|e| e.to_string())?
