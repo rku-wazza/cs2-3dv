@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { crosshairDrawing, decodeCrosshair, fitCrosshair } from '@setposgg/cs2-crosshair'
 import { crosshairToCanvas } from '@setposgg/cs2-crosshair/renderers'
 import type { Replay, Round, GrenadePath, PlayerState, PlayerConnectionEvent, KillEvent, MotionFrame, GameEvent } from './schema'
@@ -976,6 +977,11 @@ function App() {
     const sun = new THREE.DirectionalLight(0xffe5c4, 2.3); sun.position.set(-700, 1500, 800); scene.add(sun)
     // Lights illuminate both passes (world layer 0 + viewmodel layer 1).
     hemi.layers.enable(1); sun.layers.enable(1)
+    // Room-environment IBL gives the whole scene soft reflections
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    scene.environment = envTex
+    scene.environmentIntensity = 0.7
     const player = new THREE.Mesh(new THREE.CapsuleGeometry(12, 48, 4, 8), new THREE.MeshStandardMaterial({ color: '#4de1c1', roughness: .55 }))
     scene.add(player)
     const playerGroup=new THREE.Group();scene.add(playerGroup)
@@ -1083,7 +1089,7 @@ function App() {
     }
     api.invalidate=()=>{if(!api.raf)api.raf=requestAnimationFrame(render)}
     api.invalidate()
-    return () => { cancelAnimationFrame(api.raf);api.viewmodel?.dispose(camera);observer.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointercancel',onUp);controls.dispose();renderer.dispose();host.removeChild(renderer.domElement);sceneApi.current=null }
+    return () => { cancelAnimationFrame(api.raf);api.viewmodel?.dispose(camera);observer.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointercancel',onUp);controls.dispose();renderer.dispose();envTex.dispose();pmrem.dispose();host.removeChild(renderer.domElement);sceneApi.current=null }
   }, [])
 
   // Refill the per-player viewmodel settings whenever a replay loads.
