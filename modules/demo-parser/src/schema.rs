@@ -39,6 +39,59 @@ pub(crate) struct Replay {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct RoundMeta {
+    pub(crate) number: u32,
+    pub(crate) freeze_start_tick: u32,
+    pub(crate) start_tick: u32,
+    pub(crate) decided_tick: u32,
+    pub(crate) end_tick: u32,
+    pub(crate) post_end_tick: u32,
+    pub(crate) winner: Option<String>,
+    pub(crate) reason: Option<String>,
+    pub(crate) score_ct: i32,
+    pub(crate) score_t: i32,
+    pub(crate) ct_name: String,
+    pub(crate) t_name: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RoundKdaDelta {
+    pub(crate) kills: i32,
+    pub(crate) deaths: i32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ThrowIndexEntry {
+    pub(crate) round_index: usize,
+    pub(crate) round_number: u32,
+    pub(crate) path: GrenadePath,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReplaySummary {
+    pub(crate) map: String,
+    pub(crate) demo_tick_rate: u32,
+    pub(crate) frame_rate: u32,
+    pub(crate) players: Vec<PlayerMeta>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) connections: Vec<PlayerConnectionEvent>,
+    pub(crate) final_score_ct: i32,
+    pub(crate) final_score_t: i32,
+    pub(crate) final_ct_name: String,
+    pub(crate) final_t_name: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) pauses: Vec<Pause>,
+    pub(crate) generated_by: String,
+    pub(crate) rounds: Vec<RoundMeta>,
+    pub(crate) round_kda: Vec<HashMap<String, RoundKdaDelta>>,
+    pub(crate) throws: Vec<ThrowIndexEntry>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct PlayerConnectionEvent {
     pub(crate) tick: u32,
     pub(crate) steam_id: String,
@@ -46,7 +99,7 @@ pub(crate) struct PlayerConnectionEvent {
 }
 
 /// A pause in the match (the game rules went into timeout / waiting-for-resume).
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Pause {
     pub(crate) start_tick: u32,
@@ -58,7 +111,7 @@ pub(crate) struct Pause {
     pub(crate) side: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PlayerMeta {
     pub(crate) steam_id: String,
@@ -408,7 +461,7 @@ pub(crate) struct BombKeyframe {
     pub(crate) carrier_steam_id: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GrenadePath {
     pub(crate) kind: String,
@@ -425,7 +478,7 @@ pub(crate) struct GrenadePath {
 /// Where a grenade was thrown from, as the game's `getpos` gives it: the eye
 /// position (feet + 64 standing, + 46 crouched; a jumpthrow from its takeoff point)
 /// and the raw eye angles, so `setpos x y z;setang pitch yaw 0` repeats the throw.
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub(crate) struct GrenadeThrow {
     pub(crate) x: f64,
     pub(crate) y: f64,
@@ -436,7 +489,7 @@ pub(crate) struct GrenadeThrow {
     pub(crate) crouch: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub(crate) struct GrenadePoint {
     pub(crate) t: f64,
     pub(crate) x: f64,

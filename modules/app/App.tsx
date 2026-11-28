@@ -4,52 +4,19 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { crosshairDrawing, decodeCrosshair, fitCrosshair } from '@setposgg/cs2-crosshair'
 import { crosshairToCanvas } from '@setposgg/cs2-crosshair/renderers'
-import type { Replay, Round, GrenadePath, PlayerState, PlayerConnectionEvent, KillEvent, MotionFrame, GameEvent } from './schema'
+import type { Replay, ReplaySummary, Round, RoundMeta, GrenadePath, PlayerState, PlayerConnectionEvent, KillEvent, MotionFrame, GameEvent, ThrowIndexEntry } from './schema'
 import { radarCalibration, radarPoint } from './mapCalibration'
-import { decodeMsgpack, splitReplayBlob } from './msgpack'
+import { decodeMsgpack } from './msgpack'
 import { ViewmodelManager, viewmodelRuntime, WEAPON_VIEWMODELS, VIEWMODEL_CAMERA_FOV } from './viewmodel'
 import { initKTX2, makeGltfLoader } from './viewmodelArms'
 
 // ---- parse cache (Tauri) ----------------------------------------------------
-// The parsed replay (MessagePack) + voice blob live on disk keyed by the demo
+// The parsed replaySummary (MessagePack) + voice blob live on disk keyed by the demo
 // file's identity; re-opening the same demo skips parsing entirely. Bump
 // SCHEMA_TAG whenever the Replay format changes so stale entries stop matching.
 const SCHEMA_TAG='replay2-msgpack-4'
 const cacheKeyFor=(name:string,size:number,modified:number)=>`${SCHEMA_TAG}|${name}|${size}|${modified}`
 type TauriInvoke=(cmd:string,args?:unknown)=>Promise<unknown>
-async function readCache(invoke:TauriInvoke,key:string):Promise<null|{replay:ArrayBuffer;voice:ArrayBuffer}>{
-  try{
-    const keyBytes=new TextEncoder().encode(key)
-    const payload=new Uint8Array(4+keyBytes.length)
-    new DataView(payload.buffer).setUint32(0,keyBytes.length,true)
-    payload.set(keyBytes,4)
-    const data=await invoke('cache_read', payload.buffer) as ArrayBuffer
-    if(data&&data.byteLength>4){
-      const dv=new DataView(data)
-      const replayLen=dv.getUint32(0,true)
-      if(replayLen>4&&replayLen<data.byteLength)return {replay:data.slice(4,4+replayLen),voice:data.slice(4+replayLen)}
-    }
-  }catch{}
-  return null
-}
-async function storeCacheKey(invoke:TauriInvoke,key:string,replayBin:Uint8Array,voice:Uint8Array){
-  // On-disk layout (after cache_write strips the key header):
-  //   [u32 replayLen LE][replay MessagePack][voice]
-  // The u32 replayLen field is REQUIRED — readCache uses it to split the
-  // two blobs; without it the first MessagePack bytes read as a huge length
-  // and every cache hit silently fell through to a fresh parse.
-  try{
-    const keyBytes=new TextEncoder().encode(key)
-    const blob=new Uint8Array(4+keyBytes.length+4+replayBin.length+voice.length)
-    const dv=new DataView(blob.buffer)
-    dv.setUint32(0,keyBytes.length,true)
-    blob.set(keyBytes,4)
-    dv.setUint32(4+keyBytes.length,replayBin.length,true)
-    blob.set(replayBin,8+keyBytes.length)
-    blob.set(voice,8+keyBytes.length+replayBin.length)
-    await invoke('cache_write',blob.buffer)
-  }catch{}
-}
 import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, handlingCues, c4PlantCue, c4BeepSchedule, c4DefuseCue, c4ExplosionCue } from './demoAudio'
 
 const KNIFE_ACTIVE = new Set(['Faca','Bayonet Knife','Bowie Knife','Butterfly Knife','Classic Knife','Falchion Knife','Flip Knife','Gut Knife','Huntsman Knife','Karambit','Kukri Knife','M9 Bayonet','Navaja Knife','Nomad Knife','Paracord Knife','Shadow Daggers','Skeleton Knife','Stiletto Knife','Survival Knife','Talon Knife','Ursus Knife'])
@@ -86,14 +53,14 @@ const typeName: Record<string, string> = { smoke: 'Smoke', fire: 'Molotov / Ince
 const kindColor: Record<string, string> = { smoke: '#8fa6b3', fire: '#ff7449', he: '#e8b552', flash: '#f0e58b', decoy: '#ab83df' }
 function KillfeedIcon({file,label}:{file:string;label:string}) { return <img className="killfeed-icon" src={`/icons/cs2/${file}.svg`} alt={label} title={label}/> }
 const tagWorldPosition = new THREE.Vector3()
-type ThrowRow = { round: Round; path: GrenadePath; index: number }
+type ThrowRow = { roundIndex: number; meta: RoundMeta; path: GrenadePath; index: number }
 type HudPlayerState = PlayerState & { disconnected?: boolean }
 type SmokeCloud = { mesh: THREE.Mesh; start: number; end: number }
 type GrenadeImpact = Extract<Round['events'][number], { type: 'grenade' }>
 type ErrorDiagnostic = { fileName:string; fileSize:number|null; fileLastModified:string; stage:string; progressPercent:number; errorName:string; errorStack:string; message:string; occurredAt:string }
 type FpsStats = { enabled:boolean; startedAt:number; endedAt:number; sampleStart:number; sampleFrames:number; frames:number; current:number; average:number; min:number; max:number; playingFrames:number; playingMs:number; pausedFrames:number; pausedMs:number; motionTickTransitions:number; repeatedPoseFrames:number; skippedMotionTicks:number; followedTransformChanges:number; playbackClockAdvances:number; playbackClockSameRenders:number; playbackTimelineDelta:number; lastClockTime:number|null; lastMotionRound:number|null; lastMotionTick:number|null; lastFollowId:string; lastFollowTransform:string|null }
 // Per-player viewmodel settings (steamId -> fov + offsets), refilled whenever
-// a replay loads; the render loop applies the followed player's own framing.
+// a replaySummary loads; the render loop applies the followed player's own framing.
 const vmPlayerSettings = new Map<string, { fov: number; offset: [number, number, number] }>()
 
 type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera }
@@ -122,7 +89,7 @@ const RecordedCrosshair=memo(function RecordedCrosshair({code}:{code?:string}) {
 })
 const radarImpactCache = new WeakMap<Round, WeakMap<GrenadePath, GrenadeImpact | undefined>>()
 function formatClock(seconds:number){const n=Math.max(0,Math.floor(seconds));return`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`}
-function roundGameClock(round:Round,t:number,replay:Replay|null){const rate=replay?.demoTickRate??64,freeze=Math.max(0,(round.startTick-round.freezeStartTick)/rate);return formatClock(t<freeze?freeze-t:115-(t-freeze))}
+function roundGameClock(meta:Pick<RoundMeta,'startTick'|'freezeStartTick'>,t:number,demoTickRate:number){const rate=demoTickRate||64,freeze=Math.max(0,(meta.startTick-meta.freezeStartTick)/rate);return formatClock(t<freeze?freeze-t:115-(t-freeze))}
 
 function makeNameTag(name: string, side: 'CT' | 'T') {
   const text = name || 'Player'
@@ -310,15 +277,22 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number) {
   api.lastMode=mode
 }
 
-const UtilityPanel=memo(function UtilityPanel({visibleThrows,selected,onWatch,playerMeta,filter,setFilter,roundFilter,setRoundFilter,replay}: {visibleThrows:ThrowRow[];selected:ThrowRow|null;onWatch:(row:ThrowRow)=>void;playerMeta:(id:string|null)=>string;filter:string;setFilter:(value:string)=>void;roundFilter:string;setRoundFilter:(value:string)=>void;replay:Replay|null}) {
+const UtilityPanel=memo(function UtilityPanel({visibleThrows,selected,onWatch,playerMeta,filter,setFilter,roundFilter,setRoundFilter,replaySummary}: {visibleThrows:ThrowRow[];selected:ThrowRow|null;onWatch:(row:ThrowRow)=>void;playerMeta:(id:string|null)=>string;filter:string;setFilter:(v:string)=>void;roundFilter:string;setRoundFilter:(v:string)=>void;replaySummary:ReplaySummary|null}) {
+  const demoTickRate=replaySummary?.demoTickRate??64
   return <aside className="utility-panel">
-      <div className="panel-head"><h2>Utility throws</h2></div>
-      <div className="filter-row"><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All utility</option>{Object.keys(typeName).map(k=><option key={k} value={k}>{typeName[k]}</option>)}</select><select value={roundFilter} disabled={!replay} onChange={e=>setRoundFilter(e.target.value)}><option value="all">All rounds</option>{replay?.rounds.map(r=><option key={r.number} value={r.number}>Round {r.number}</option>)}</select></div><div className="throw-list">{visibleThrows.map((row,i)=><button key={`${row.round.number}-${row.index}-${i}`} className={`throw-card ${selected===row?'chosen':''}`} onClick={()=>onWatch(row)}><span className="throw-icon">*</span><span className="throw-main"><strong>{typeName[row.path.kind] ?? row.path.kind}</strong><small>{playerMeta(row.path.throwerSteamId)} · R{row.round.number}</small></span><span className="throw-time">{row.path.points[0]?roundGameClock(row.round,row.path.points[0].t,replay):'--:--'}</span></button>)}{!visibleThrows.length&&<div className="list-empty">{replay?'No throws for this filter.':'Load a demo to populate throws.'}</div>}</div><div className="selected-summary"><div className="eyebrow">SELECTED THROW</div>{selected?<><strong>{typeName[selected.path.kind]} · Round {selected.round.number}</strong><span>{playerMeta(selected.path.throwerSteamId)} · {selected.path.points.length} trajectory samples</span><button onClick={()=>onWatch(selected)}>WATCH THROW POV</button></>:<span>Choose a utility throw to inspect its recorded release view.</span>}</div>
+    <div className="utility-header"><span>Utility focus</span><strong>{visibleThrows.length} throws</strong></div>
+    <div className="filter-row"><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All utility</option>{Object.keys(typeName).map(k=><option key={k} value={k}>{typeName[k]}</option>)}</select><select value={roundFilter} onChange={e=>setRoundFilter(e.target.value)}><option value="all">All rounds</option>{replaySummary?.rounds.map(r=><option key={r.number} value={String(r.number)}>Round {r.number}</option>)}</select></div>
+    <div className="utility-list">{visibleThrows.length?visibleThrows.map(row=><button key={`${row.meta.number}-${row.index}`} className={`throw-row ${selected===row?'selected':''}`} onClick={()=>onWatch(row)}><span className={`throw-type ${row.path.kind}`}>{typeName[row.path.kind]??row.path.kind}</span><div><strong>{playerMeta(row.path.throwerSteamId)}</strong><span>R{row.meta.number} · {roundGameClock(row.meta, row.path.points[0]?.t ?? 0, demoTickRate)} · {typeName[row.path.kind] ?? row.path.kind}{row.path.throw?.jump ? ' · jump throw' : ''}</span></div></button>):<div className="empty">No utility throws found. Parse a demo with HE, molotov, smoke, or flashbang throws.</div>}</div>
+    <div className="utility-detail">{selected?<><span>{typeName[selected.path.kind] ?? selected.path.kind} · {playerMeta(selected.path.throwerSteamId)} · {selected.path.points.length} trajectory samples</span><button onClick={()=>onWatch(selected)}>WATCH THROW POV</button></>:<span>Choose a utility throw to inspect its recorded release view.</span>}</div>
   </aside>
 })
 
 function App() {
-  const [replay, setReplay] = useState<Replay | null>(null)
+  const [replaySummary, setReplaySummary] = useState<ReplaySummary | null>(null)
+  const [activeRound, setActiveRound] = useState<Round | null>(null)
+  const roundCacheRef = useRef<Map<number, Round>>(new Map())
+  const cacheKeyRef = useRef('')
+  const roundFetchGen = useRef(0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
@@ -407,6 +381,10 @@ function App() {
   const [bottomChromeVisible,setBottomChromeVisible]=useState(true)
   const topChromeTimer=useRef<number|undefined>(undefined)
   const bottomChromeTimer=useRef<number|undefined>(undefined)
+  const clearTopChromeTimer=useCallback(()=>{if(topChromeTimer.current!==undefined){window.clearTimeout(topChromeTimer.current);topChromeTimer.current=undefined}},[])
+  const clearBottomChromeTimer=useCallback(()=>{if(bottomChromeTimer.current!==undefined){window.clearTimeout(bottomChromeTimer.current);bottomChromeTimer.current=undefined}},[])
+  const scheduleTopChromeHide=useCallback(()=>{clearTopChromeTimer();topChromeTimer.current=window.setTimeout(()=>setTopChromeVisible(false),1400)},[clearTopChromeTimer])
+  const scheduleBottomChromeHide=useCallback(()=>{clearBottomChromeTimer();bottomChromeTimer.current=window.setTimeout(()=>setBottomChromeVisible(false),1400)},[clearBottomChromeTimer])
   const [followId, setFollowId] = useState('')
   const timeRef=useRef(0)
   const lookOffset=useRef({yaw:0,pitch:0})
@@ -438,28 +416,10 @@ function App() {
   const radarMapRef = useRef<HTMLDivElement>(null)
   const killfeedPositions = useRef(new Map<string, number>())
   const killfeedMounted = useRef(false)
-  const killfeedContext = useRef<{ replay:Replay|null; round:Round|undefined }>({replay:null,round:undefined})
+  const killfeedContext = useRef<{ replaySummary:ReplaySummary|null; round:Round|null }>({replaySummary:null,round:null})
   const sceneApi = useRef<SceneApi | null>(null)
   const runtimeRef=useRef<SceneRuntime>({timeRef,cameraMode,followId,playing,fpsEnabled,lookOffset,movementKeys,connectionHistory:new Map(),demoTickRate:64})
 
-  const clearTopChromeTimer=()=>{if(topChromeTimer.current!==undefined){window.clearTimeout(topChromeTimer.current);topChromeTimer.current=undefined}}
-  const clearBottomChromeTimer=()=>{if(bottomChromeTimer.current!==undefined){window.clearTimeout(bottomChromeTimer.current);bottomChromeTimer.current=undefined}}
-  const scheduleTopChromeHide=()=>{
-    clearTopChromeTimer()
-    topChromeTimer.current=window.setTimeout(()=>{
-      topChromeTimer.current=undefined
-      if(document.fullscreenElement!==viewerRef.current)return
-      setTopChromeVisible(false)
-    },500)
-  }
-  const scheduleBottomChromeHide=()=>{
-    clearBottomChromeTimer()
-    bottomChromeTimer.current=window.setTimeout(()=>{
-      bottomChromeTimer.current=undefined
-      if(document.fullscreenElement!==viewerRef.current)return
-      setBottomChromeVisible(false)
-    },500)
-  }
   const handleViewerPointerMove=(event:React.PointerEvent<HTMLDivElement>)=>{
     if(document.fullscreenElement!==viewerRef.current)return
     // Tight reveal zones: the bars must not pop up while the cursor is
@@ -477,35 +437,64 @@ function App() {
     return()=>{document.removeEventListener('fullscreenchange',syncFullscreen);clearTopChromeTimer();clearBottomChromeTimer()}
   },[])
 
-  const throws = useMemo<ThrowRow[]>(() => replay?.rounds.flatMap(round => round.grenadePaths.map((path, index) => ({ round, path, index }))) ?? [], [replay])
-  const visibleThrows = useMemo(()=>throws.filter(row => (filter === 'all' || row.path.kind === filter) && (roundFilter === 'all' || row.round.number === Number(roundFilter))).sort((a,b)=>a.round.number-b.round.number||(a.path.points[0]?.t??0)-(b.path.points[0]?.t??0)||a.index-b.index),[throws,filter,roundFilter])
+  const throws = useMemo<ThrowRow[]>(() => {
+    if (!replaySummary) return []
+    return replaySummary.throws.map((t, index) => {
+      const meta = replaySummary.rounds[t.roundIndex]
+      return meta ? { roundIndex: t.roundIndex, meta, path: t.path, index } : null
+    }).filter((t): t is ThrowRow => t !== null)
+  }, [replaySummary])
+  const visibleThrows = useMemo(()=>throws.filter(row => (filter === 'all' || row.path.kind === filter) && (roundFilter === 'all' || row.meta.number === Number(roundFilter))).sort((a,b)=>a.meta.number-b.meta.number||(a.path.points[0]?.t??0)-(b.path.points[0]?.t??0)||a.index-b.index),[throws,filter,roundFilter])
 
   async function loadFile(file?: File) {
     if (!file) return
     if(!file.name.toLowerCase().endsWith('.dem')){reportError('Please choose a Counter-Strike 2 .dem file.',{fileName:file.name,fileSize:file.size,fileLastModified:file.lastModified?new Date(file.lastModified).toISOString():'(not available)',stage:'File validation',progressPercent:0,errorName:'InvalidFileType',errorStack:''});return}
-    const generation=++loadGeneration.current
-    cancelPendingLoad.current?.()
-    cancelPendingLoad.current=null
-    errorDiagnostic.current={fileName:file.name,fileSize:file.size,fileLastModified:file.lastModified?new Date(file.lastModified).toISOString():'(not available)',stage:'Reading demo file',progressPercent:0,errorName:'',errorStack:'',message:'',occurredAt:''}
-    setBusy(true); setError(''); setReplay(null); setSelected(null); setRoundIndex(0); setFollowId(''); setCameraMode('pov'); setPlaying(false); lookOffset.current={yaw:0,pitch:0}; timeRef.current=0; setTime(0); setProgressPercent(0); setProgress('Reading demo file')
-    try {
-      const buffer = await file.arrayBuffer()
-      if(generation!==loadGeneration.current)return
-      // Full-native parsing: the demo parser lives in the desktop app's Rust
-      // backend (src-tauri parse_demo_path). A plain browser cannot parse
-      // .dem files anymore — the WebAssembly fallback was removed.
-      throw new Error('Demo parsing runs in the desktop app. Open this demo in the CS2 Demo Viewer desktop app (AppImage).')
-    } catch (e) { if(generation===loadGeneration.current){const err=e instanceof Error?e:new Error(String(e));reportError(err.message,{stage:errorDiagnostic.current.stage||'Demo parsing',progressPercent:errorDiagnostic.current.progressPercent,errorName:err.name,errorStack:err.stack??''});setProgress('');setProgressPercent(0)} }
-    finally { if(generation===loadGeneration.current){setBusy(false);cancelPendingLoad.current=null} }
+    const invoke=nativeApi.current
+    if(!invoke){reportError('Demo parsing requires the desktop app.',{fileName:file.name,stage:'Initialization',errorName:'NativeApiMissing',errorStack:''});return}
+    await loadNative({path:(file as any).path ?? file.name,name:file.name,size:file.size,modifiedMs:file.lastModified??0})
   }
 
-  function applyParsed(parsed:Replay,generation:number){
+  const fetchRound=useCallback(async (roundIndex:number):Promise<Round|null>=>{
+    const cached=roundCacheRef.current.get(roundIndex)
+    if(cached) return cached
+    const invoke=nativeApi.current
+    const key=cacheKeyRef.current
+    if(!invoke||!key) return null
+    const bytes=await invoke('cache_read_round',{key,roundIndex}) as ArrayBuffer|Uint8Array|number[]
+    const arr=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes as ArrayBuffer)
+    const round=decodeMsgpack(arr) as Round
+    roundCacheRef.current.set(roundIndex,round)
+    return round
+  },[])
+
+  async function applySummary(summary:ReplaySummary,generation:number,cacheKey:string){
     if(generation!==loadGeneration.current)return
-    const firstAlive = parsed.rounds.flatMap(round => round.frames).flatMap(frame => frame.players).find(player => player.alive)
-    setFollowId(firstAlive?.steamId ?? parsed.players[0]?.steamId ?? '')
+    cacheKeyRef.current=cacheKey
+    roundCacheRef.current=new Map()
+    setReplaySummary(summary)
+    setRoundIndex(0)
+    setSelected(null)
+    setFollowId('')
     setCameraMode('pov')
-    setReplay(parsed)
-    setProgress('');setProgressPercent(100)
+    lookOffset.current={yaw:0,pitch:0}
+    timeRef.current=0
+    setTime(0)
+    setPlaying(false)
+    setError('')
+    // Load first round
+    try{
+      const round=await fetchRound(0)
+      if(generation!==loadGeneration.current)return
+      setActiveRound(round)
+      const firstAlive=round?.frames.flatMap(frame=>frame.players).find(player=>player.alive)
+      if(firstAlive) setFollowId(firstAlive.steamId)
+      setProgressPercent(100)
+      setProgress('')
+    }catch(e){
+      if(generation!==loadGeneration.current)return
+      const err=e instanceof Error?e:new Error(String(e))
+      reportError(`Failed to load round: ${err.message}`,{stage:'Round load',errorName:err.name,errorStack:err.stack??''})
+    }
   }
 
   async function loadNative(info:{path:string;name:string;size:number;modifiedMs:number}) {
@@ -513,61 +502,88 @@ function App() {
     cancelPendingLoad.current?.()
     cancelPendingLoad.current=null
     errorDiagnostic.current={fileName:info.name,fileSize:info.size,fileLastModified:info.modifiedMs?new Date(info.modifiedMs).toISOString():'(not available)',stage:'Reading demo file',progressPercent:0,errorName:'',errorStack:'',message:'',occurredAt:''}
-    setBusy(true); setError(''); setReplay(null); setSelected(null); setRoundIndex(0); setFollowId(''); setCameraMode('pov'); setPlaying(false); lookOffset.current={yaw:0,pitch:0}; timeRef.current=0; setTime(0); setProgressPercent(0); setProgress('Reading demo file')
+    const nav=navigator as Navigator&{deviceMemory?:number}
     const invoke=nativeApi.current
-    if(!invoke){setBusy(false);return}
-    try {
-      // Content-addressed key when available: same demo bytes hit the same
-      // cache entry even after the file was copied/moved/re-downloaded
-      // (the old name|size|mtime key missed on any timestamp change).
-      let cacheKey=cacheKeyFor(info.name,info.size,info.modifiedMs)
-      try{const contentKey=await invoke('demo_cache_key',{path:info.path});if(typeof contentKey==='string'&&contentKey)cacheKey=contentKey}catch{/* fall back to the stat key */}
-      // Give React a beat to unmount the previous replay (dispose the 3D scene
-      // and drop the old replay graph) before the big allocations below.
-      await new Promise(r=>setTimeout(r,30))
-      // Cache loads have no parse progress to poll — say what's happening
-      // instead of a dead 0% bar. (readCache transfers ~281 MB, then the
-      // MessagePack decode builds the graph — both take ~10-20 s together.)
-      // Register a cancel hook BEFORE the fetch so CANCEL LOAD works on the
-      // cache path too; the parse branch below replaces it with its own.
-      let cacheCancelled=false
-      cancelPendingLoad.current=()=>{cacheCancelled=true}
-      setProgress('Loading cached replay…')
-      const cached=await readCache(invoke,cacheKey)
-      if(cacheCancelled)throw new Error('Demo loading cancelled')
-      let parsed:Replay
-      if(cached){
-        errorDiagnostic.current.stage='Decoding replay'
-        setProgress('Decoding replay…')
-        parsed=decodeMsgpack(new Uint8Array(cached.replay)) as unknown as Replay
-      }else{
-        parsed=await new Promise<Replay>((resolve,reject)=>{
-          const jobIdPromise=invoke('parse_demo_path',{path:info.path}) as Promise<number>
-          let pollTimer=0
-          let settled=false
-          const finish=(cb:()=>void)=>{ if(settled)return; settled=true; if(cancelPendingLoad.current===cancel)cancelPendingLoad.current=null; window.clearInterval(pollTimer); cb() }
-          const cancel=()=>{ void invoke('parse_cancel',{job:jobIdRef.current}).catch(()=>{}); finish(()=>reject(new Error('Demo loading cancelled'))) }
-          const jobIdRef={current:0}
-          cancelPendingLoad.current=cancel
-          void (async()=>{
-            try{
-              const jobId=await jobIdPromise
-              jobIdRef.current=jobId
-              pollTimer=window.setInterval(()=>{ void (async()=>{ try{ const p=await invoke('parse_progress',{job:jobId}) as [number,number,number,boolean]; const [stage,tick,total]=p; if(total){const pct=Math.round(tick/total*100);errorDiagnostic.current.stage='Parsing demo';errorDiagnostic.current.progressPercent=pct;setProgressPercent(pct);setProgress(`Parsing demo: ${pct}%`)} else if(stage>=1&&stage<3){errorDiagnostic.current.stage=stage>=2?'Serializing replay':'Building replay';errorDiagnostic.current.progressPercent=99;setProgressPercent(99);setProgress('Finishing demo...')} }catch{} })() },250)
-              const blob=await invoke('parse_wait',{job:jobId}) as ArrayBuffer
-              const {replayBin,voice}=splitReplayBlob(blob)
-              // Decode FIRST — the cache write would otherwise hold replayBin,
-              // voice AND a merged ~281 MB copy in memory during the decode,
-              // which is exactly when RAM is tightest.
-              resolve(decodeMsgpack(replayBin) as unknown as Replay)
-              void storeCacheKey(invoke,cacheKey,replayBin,voice)
-            }catch(err){ finish(()=>reject(err instanceof Error?err:new Error(String(err)))) }
-          })()
-        })
+    if(!invoke){reportError('Native API is not available.',{stage:'Initialization',errorName:'NativeApiMissing',errorStack:''});return}
+    setBusy(true); setError(''); setReplaySummary(null); setActiveRound(null); setSelected(null); setRoundIndex(0); setFollowId(''); setCameraMode('pov'); setPlaying(false); lookOffset.current={yaw:0,pitch:0}; timeRef.current=0; setTime(0); setProgressPercent(0); setProgress('Reading demo file')
+
+    const cacheKey=cacheKeyFor(info.name,info.size,info.modifiedMs)
+    let cancelled=false
+    cancelPendingLoad.current=()=>{cancelled=true}
+    try{
+      // 1) Try cached summary
+      setProgress('Checking cache\u2026')
+      let summary:ReplaySummary|null=null
+      try{
+        const cached=await invoke('cache_read_summary',{key:cacheKey}) as ArrayBuffer|Uint8Array|number[]|null
+        if(cancelled||generation!==loadGeneration.current)return
+        if(cached){
+          const arr=cached instanceof Uint8Array?cached:new Uint8Array(cached as ArrayBuffer)
+          if(arr.length>0){
+            summary=decodeMsgpack(arr) as ReplaySummary
+          }
+        }
+      }catch{ /* cache miss, fall through to parse */ }
+
+      if(!summary){
+        // 2) Parse
+        errorDiagnostic.current.stage='Native parse'
+        setProgress('Parsing demo\u2026')
+        let jobId=0
+        try{
+          jobId=await invoke('parse_demo_path',{path:info.path,cacheKey}) as number
+        }catch(e){
+          const err=e instanceof Error?e:new Error(String(e))
+          throw new Error(`Parse start failed: ${err.message}`)
+        }
+        if(cancelled||generation!==loadGeneration.current){
+          try{await invoke('parse_cancel',{job:jobId})}catch{}
+          return
+        }
+        // Poll progress
+        let done=false
+        while(!done){
+          if(cancelled||generation!==loadGeneration.current){
+            try{await invoke('parse_cancel',{job:jobId})}catch{}
+            return
+          }
+          await new Promise(r=>setTimeout(r,200))
+          if(cancelled||generation!==loadGeneration.current){
+            try{await invoke('parse_cancel',{job:jobId})}catch{}
+            return
+          }
+          let prog:any=null
+          try{ prog=await invoke('parse_progress',{job:jobId}) }catch{ prog=null }
+          if(prog){
+            const [current,total,percent,isDone]=prog as [number,number,number,boolean]
+            errorDiagnostic.current.stage=`Native parse (${current}/${total})`
+            setProgressPercent(percent)
+            setProgress(total>0?`Parsing demo\u2026 ${percent}%`:'Parsing demo\u2026')
+            done=!!isDone
+          }
+        }
+        // Wait for result (summary bytes)
+        setProgress('Decoding summary\u2026')
+        errorDiagnostic.current.stage='Decoding summary'
+        const summaryBytes=await invoke('parse_wait',{job:jobId}) as ArrayBuffer|Uint8Array|number[]
+        if(cancelled||generation!==loadGeneration.current)return
+        const summaryArr=summaryBytes instanceof Uint8Array?summaryBytes:new Uint8Array(summaryBytes as ArrayBuffer)
+        summary=decodeMsgpack(summaryArr) as ReplaySummary
       }
-      applyParsed(parsed,generation)
-    } catch (e) { if(generation===loadGeneration.current){const err=e instanceof Error?e:new Error(String(e));reportError(err.message,{stage:errorDiagnostic.current.stage||'Demo parsing',progressPercent:errorDiagnostic.current.progressPercent,errorName:err.name,errorStack:err.stack??''});setProgress('');setProgressPercent(0)} }
-    finally { if(generation===loadGeneration.current){setBusy(false);cancelPendingLoad.current=null} }
+
+      if(cancelled||generation!==loadGeneration.current)return
+      await applySummary(summary,generation,cacheKey)
+    } catch (e) {
+      if(generation===loadGeneration.current){
+        const err=e instanceof Error?e:new Error(String(e))
+        if(err.message!=='Demo parse cancelled.'){
+          reportError(err.message,{stage:errorDiagnostic.current.stage||'Loading',errorName:err.name,errorStack:err.stack??'',progressPercent:errorDiagnostic.current.progressPercent})
+        }
+        setProgress('');setProgressPercent(0)
+      }
+    } finally {
+      if(generation===loadGeneration.current){setBusy(false);cancelPendingLoad.current=null}
+    }
   }
 
   async function nativePick(){
@@ -623,11 +639,19 @@ function App() {
     }
   }
 
-  const watch=useCallback((row: ThrowRow)=>{
+  const watch=useCallback(async (row: ThrowRow)=>{
     const releaseTime=row.path.points[0]?.t??0
-    const roundStart=row.round.frames[0]?.t??0
-    setSelected(row); setRoundIndex(Math.max(0,replay?.rounds.findIndex(r=>r.number===row.round.number) ?? 0)); setFollowId(row.path.throwerSteamId ??''); setCameraMode('pov');lookOffset.current={yaw:0,pitch:0}; seekTo(Math.max(roundStart,releaseTime-2)); setPlaying(false)
-  },[replay])
+    setSelected(row)
+    setRoundIndex(row.roundIndex)
+    setFollowId(row.path.throwerSteamId ?? '')
+    setCameraMode('pov')
+    lookOffset.current={yaw:0,pitch:0}
+    setPlaying(false)
+    let round = roundCacheRef.current.get(row.roundIndex) ?? null
+    if (!round) round = await fetchRound(row.roundIndex)
+    const roundStart = round?.frames[0]?.t ?? 0
+    seekTo(Math.max(roundStart, releaseTime - 2))
+  },[fetchRound])
 
   function stopReplay(){
     loadGeneration.current++
@@ -636,7 +660,10 @@ function App() {
     setBusy(false)
     setPlaying(false)
     audioEngine.current?.stopAll()
-    setReplay(null)
+    setReplaySummary(null)
+    setActiveRound(null)
+    roundCacheRef.current=new Map()
+    cacheKeyRef.current=''
     setSelected(null)
     setRoundIndex(0)
     setFollowId('')
@@ -656,7 +683,31 @@ function App() {
 
   function seekTo(value:number){timeRef.current=value;setTime(value)}
 
-  const activeRound=selected?.round ?? replay?.rounds[roundIndex]
+  const activeRoundIndex = selected?.roundIndex ?? roundIndex
+  useEffect(() => {
+    if (!replaySummary) { setActiveRound(null); return }
+    const idx = activeRoundIndex
+    if (idx < 0 || idx >= replaySummary.rounds.length) { setActiveRound(null); return }
+    const cached = roundCacheRef.current.get(idx)
+    if (cached) { setActiveRound(cached); return }
+    const gen = ++roundFetchGen.current
+    const invoke = nativeApi.current
+    const key = cacheKeyRef.current
+    if (!invoke || !key) { setActiveRound(null); return }
+    ;(async () => {
+      try {
+        const bytes = await invoke('cache_read_round', { key, roundIndex: idx }) as ArrayBuffer | Uint8Array | number[]
+        if (roundFetchGen.current !== gen) return
+        const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes as ArrayBuffer)
+        const round = decodeMsgpack(arr) as Round
+        roundCacheRef.current.set(idx, round)
+        setActiveRound(round)
+      } catch {
+        if (roundFetchGen.current !== gen) return
+        setActiveRound(null)
+      }
+    })()
+  }, [replaySummary, activeRoundIndex])
   const soundCues=useMemo(()=>{
     if(!activeRound)return []
     const cues=activeRound.events.flatMap(event=>{
@@ -787,11 +838,11 @@ function App() {
       markers.splice(i,1)
     }
   }
-  useEffect(()=>{sceneApi.current?.invalidate()},[replay,activeRound,selected,time,cameraMode,followId,playing,fpsEnabled])
+  useEffect(()=>{sceneApi.current?.invalidate()},[replaySummary,activeRound,selected,time,cameraMode,followId,playing,fpsEnabled])
   const roundEnd=activeRound?.frames.at(-1)?.t ?? activeRound?.postEndTick ?? 1
-  const freezeDuration=activeRound&&replay?Math.max(0,(activeRound.startTick-activeRound.freezeStartTick)/replay.demoTickRate):15
+  const freezeDuration=activeRound&&replaySummary?Math.max(0,(activeRound.startTick-activeRound.freezeStartTick)/replaySummary.demoTickRate):15
   const liveElapsed=Math.max(0,time-freezeDuration)
-  const decisionTime=activeRound&&replay?(activeRound.decidedTick-activeRound.freezeStartTick)/replay.demoTickRate:Infinity
+  const decisionTime=activeRound&&replaySummary?(activeRound.decidedTick-activeRound.freezeStartTick)/replaySummary.demoTickRate:Infinity
   const plantedAt=activeRound?.events.filter(e=>e.type==='bomb_planted'&&e.t<=time).at(-1)?.t
   const defusedAt=plantedAt===undefined?undefined:activeRound?.events.find(e=>e.type==='bomb_defused'&&e.t>=plantedAt&&e.t<=time)?.t
   const bombDefused=defusedAt!==undefined
@@ -804,24 +855,24 @@ function App() {
   const clockText=formatClock(clockSeconds)
   const bombState=activeRound?.bomb.filter(frame=>frame.t<=time).at(-1)
   const hudPlayerId=followId||selected?.path.throwerSteamId||''
-  const crosshairCode=replay?.players.find(player=>player.steamId===hudPlayerId)?.crosshairCode
-  const livePlayers=samplePlayers(activeRound,time)
+  const crosshairCode=replaySummary?.players.find(player=>player.steamId===hudPlayerId)?.crosshairCode
+  const livePlayers=samplePlayers(activeRound??undefined,time)
   const hudPlayer=livePlayers.find(p=>p.steamId===hudPlayerId)
-  const radarCal=replay?radarCalibration[replay.map]:undefined
+  const radarCal=replaySummary?radarCalibration[replaySummary.map]:undefined
   const radarFocus=livePlayers.find(p=>p.steamId===hudPlayerId&&p.alive)??livePlayers.find(p=>p.alive)
   const radarLower=!!(radarCal?.lower&&radarFocus&&radarFocus.z<radarCal.lower.maxZ)
   const activeRadar=radarCal?(radarLower?radarCal.lower!.radar:radarCal.radar):undefined
-  const orderForBroadcast=(team:PlayerState[])=>[...team].sort((a,b)=>{const ca=replay?.players.find(x=>x.steamId===a.steamId)?.compColor,cb=replay?.players.find(x=>x.steamId===b.steamId)?.compColor;return (ca==null||ca<0?99:ca)-(cb==null||cb<0?99:cb)})
-  const currentDemoTick=Math.floor((activeRound?.freezeStartTick??0)+time*(replay?.demoTickRate??64))
-  const playerHistory=useMemo(()=>{const history=new Map<string,{tick:number;state:PlayerState}[]>();for(const round of replay?.rounds??[])for(const frame of round.frames)for(const state of frame.players){const samples=history.get(state.steamId)??[];samples.push({tick:frame.tick,state});history.set(state.steamId,samples)}return history},[replay])
-  const connectionHistory=useMemo(()=>{const history=new Map<string,PlayerConnectionEvent[]>();for(const event of replay?.connections??[]){const events=history.get(event.steamId)??[];events.push(event);history.set(event.steamId,events)}for(const events of history.values())events.sort((a,b)=>a.tick-b.tick);return history},[replay])
-  runtimeRef.current={round:activeRound,row:selected??undefined,timeRef,cameraMode,followId,playing,fpsEnabled,lookOffset,movementKeys,connectionHistory,demoTickRate:replay?.demoTickRate??64}
+  const orderForBroadcast=(team:PlayerState[])=>[...team].sort((a,b)=>{const ca=replaySummary?.players.find(x=>x.steamId===a.steamId)?.compColor,cb=replaySummary?.players.find(x=>x.steamId===b.steamId)?.compColor;return (ca==null||ca<0?99:ca)-(cb==null||cb<0?99:cb)})
+  const currentDemoTick=Math.floor((activeRound?.freezeStartTick??0)+time*(replaySummary?.demoTickRate??64))
+  const playerHistory=useMemo(()=>{const history=new Map<string,{tick:number;state:PlayerState}[]>();for(const frame of activeRound?.frames??[])for(const state of frame.players){const samples=history.get(state.steamId)??[];samples.push({tick:frame.tick,state});history.set(state.steamId,samples)}return history},[activeRound])
+  const connectionHistory=useMemo(()=>{const history=new Map<string,PlayerConnectionEvent[]>();for(const event of replaySummary?.connections??[]){const events=history.get(event.steamId)??[];events.push(event);history.set(event.steamId,events)}for(const events of history.values())events.sort((a,b)=>a.tick-b.tick);return history},[replaySummary])
+  runtimeRef.current={round:activeRound??undefined,row:selected??undefined,timeRef,cameraMode,followId,playing,fpsEnabled,lookOffset,movementKeys,connectionHistory,demoTickRate:replaySummary?.demoTickRate??64}
   const currentSideByTeamStart=useMemo(()=>{
     const counts:Record<'CT'|'T',{CT:number;T:number}>={CT:{CT:0,T:0},T:{CT:0,T:0}}
     for(const state of livePlayers){
       const connection=latestAtOrBefore(connectionHistory.get(state.steamId),currentDemoTick)
       if(connection?.connected===false)continue
-      const initialSide=replay?.players.find(player=>player.steamId===state.steamId)?.startSide
+      const initialSide=replaySummary?.players.find(player=>player.steamId===state.steamId)?.startSide
       if(initialSide)counts[initialSide][state.side]++
     }
     const mapping=new Map<'CT'|'T','CT'|'T'>()
@@ -830,9 +881,9 @@ function App() {
       if(sideCounts.CT!==sideCounts.T)mapping.set(initialSide,sideCounts.CT>sideCounts.T?'CT':'T')
     }
     return mapping
-  },[livePlayers,replay,connectionHistory,currentDemoTick])
+  },[livePlayers,replaySummary,connectionHistory,currentDemoTick])
   const rosterPlayers=useMemo<HudPlayerState[]>(()=>{
-    if(!replay)return livePlayers
+    if(!replaySummary)return livePlayers
     const roster:HudPlayerState[]=[]
     const shown=new Set<string>()
     for(const state of livePlayers){
@@ -840,7 +891,7 @@ function App() {
       if(connection?.connected===false)continue
       roster.push(state);shown.add(state.steamId)
     }
-    for(const player of replay.players){
+    for(const player of replaySummary.players){
       if(shown.has(player.steamId))continue
       const connection=latestAtOrBefore(connectionHistory.get(player.steamId),currentDemoTick)
       const history=playerHistory.get(player.steamId)??[]
@@ -859,22 +910,22 @@ function App() {
       roster.push({...baseState,side:displayedSide,health:explicitlyDisconnected?0:baseState.health,alive:explicitlyDisconnected?false:baseState.alive,disconnected:explicitlyDisconnected})
     }
     return roster
-  },[livePlayers,replay,playerHistory,connectionHistory,currentDemoTick,currentSideByTeamStart])
+  },[livePlayers,replaySummary,playerHistory,connectionHistory,currentDemoTick,currentSideByTeamStart])
   const ctRoster=orderForBroadcast(rosterPlayers.filter(p=>p.side==='CT'))
   const tRoster=orderForBroadcast(rosterPlayers.filter(p=>p.side==='T'))
-  const roundKdaBefore=useMemo(()=>{const result=new Map<string,{kills:number;deaths:number}>();if(!replay||!activeRound)return result;const currentIndex=replay.rounds.indexOf(activeRound);for(let ri=0;ri<currentIndex;ri++)for(const e of replay.rounds[ri].events){if(e.type!=='kill')continue;if(e.attackerSteamId){const s=result.get(e.attackerSteamId)??{kills:0,deaths:0};s.kills++;result.set(e.attackerSteamId,s)}const d=result.get(e.victimSteamId)??{kills:0,deaths:0};d.deaths++;result.set(e.victimSteamId,d)}return result},[replay,activeRound])
+  const roundKdaBefore=useMemo(()=>{const result=new Map<string,{kills:number;deaths:number}>();if(!replaySummary)return result;const idx=activeRoundIndex;for(let ri=0;ri<idx&&ri<(replaySummary.roundKda?.length??0);ri++){const delta=replaySummary.roundKda[ri]??{};for(const [steamId,d] of Object.entries(delta)){const prev=result.get(steamId)??{kills:0,deaths:0};prev.kills+=d.kills;prev.deaths+=d.deaths;result.set(steamId,prev)}}return result},[replaySummary,activeRoundIndex])
   const roundKda=useMemo(()=>{const result=new Map([...roundKdaBefore].map(([id,kd])=>[id,{...kd}]));if(!activeRound)return result;for(const e of activeRound.events){if(e.type!=='kill'||e.t>time)continue;if(e.attackerSteamId){const s=result.get(e.attackerSteamId)??{kills:0,deaths:0};s.kills++;result.set(e.attackerSteamId,s)}const d=result.get(e.victimSteamId)??{kills:0,deaths:0};d.deaths++;result.set(e.victimSteamId,d)}return result},[roundKdaBefore,activeRound,time])
   useEffect(()=>{
-    if(!playing||!activeRound||!replay)return
+    if(!playing||!activeRound||!replaySummary)return
     const updateMarkers=()=>{
       const players=samplePlayers(activeRound,timeRef.current)
       const byId=new Map(players.map(player=>[player.steamId,player]))
       const focus=players.find(player=>player.steamId===hudPlayerId&&player.alive)??players.find(player=>player.alive)
-      const lower=!!(radarCalibration[replay.map]?.lower&&focus&&focus.z<radarCalibration[replay.map]!.lower!.maxZ)
+      const lower=!!(radarCalibration[replaySummary.map]?.lower&&focus&&focus.z<radarCalibration[replaySummary.map]!.lower!.maxZ)
       radarMapRef.current?.querySelectorAll<HTMLElement>('.radar-player[data-player-id]').forEach(icon=>{
         const player=byId.get(icon.dataset.playerId??'')
-        const point=player?radarPoint(replay.map,player.x,player.y):null
-        const otherFloor=!!(radarCalibration[replay.map]?.lower&&player&&(player.z<radarCalibration[replay.map]!.lower!.maxZ)!==lower)
+        const point=player?radarPoint(replaySummary.map,player.x,player.y):null
+        const otherFloor=!!(radarCalibration[replaySummary.map]?.lower&&player&&(player.z<radarCalibration[replaySummary.map]!.lower!.maxZ)!==lower)
         if(!player?.alive||!point||point.x<0||point.x>1||point.y<0||point.y>1||otherFloor){icon.style.display='none';return}
         icon.style.display='grid';icon.style.left=`${point.x*100}%`;icon.style.top=`${point.y*100}%`;icon.style.transform=`translate(-50%,-50%) rotate(${90-player.yaw}deg)`
       })
@@ -882,7 +933,7 @@ function App() {
     updateMarkers()
     const timer=window.setInterval(updateMarkers,1000/30)
     return()=>window.clearInterval(timer)
-  },[playing,activeRound,replay,hudPlayerId])
+  },[playing,activeRound,replaySummary,hudPlayerId])
   const renderRosterPlayer=(p:HudPlayerState,side:'left'|'right')=>{
     const kd=roundKda.get(p.steamId)??{kills:0,deaths:0}
     const health=p.alive?Math.max(0,Math.min(100,p.health)):0
@@ -910,19 +961,19 @@ function App() {
   }
   const sideAtTick=(steamId:string|null|undefined,tick:number):'CT'|'T'|undefined=>{
     if(!steamId)return undefined
-    return latestAtOrBefore(playerHistory.get(steamId),tick)?.state.side??replay?.players.find(player=>player.steamId===steamId)?.startSide
+    return latestAtOrBefore(playerHistory.get(steamId),tick)?.state.side??replaySummary?.players.find(player=>player.steamId===steamId)?.startSide
   }
   const recentKills=(activeRound?.events.filter((e):e is KillEvent=>e.type==='kill'&&e.t<=time&&e.t>=time-7)??[]).map(event=>({kind:'kill' as const,id:`kill:${event.tick}:${event.attackerSteamId??''}:${event.victimSteamId}`,t:event.t,event}))
-  const recentDisconnects=(replay?.connections??[]).filter(event=>!event.connected&&activeRound&&event.tick>=activeRound.freezeStartTick&&event.tick<=currentDemoTick&&event.tick>=currentDemoTick-(replay?.demoTickRate??64)*7).map(event=>({kind:'disconnect' as const,id:`disconnect:${event.tick}:${event.steamId}`,t:(event.tick-(activeRound?.freezeStartTick??0))/(replay?.demoTickRate??64),steamId:event.steamId,tick:event.tick}))
+  const recentDisconnects=(replaySummary?.connections??[]).filter(event=>!event.connected&&activeRound&&event.tick>=activeRound.freezeStartTick&&event.tick<=currentDemoTick&&event.tick>=currentDemoTick-(replaySummary?.demoTickRate??64)*7).map(event=>({kind:'disconnect' as const,id:`disconnect:${event.tick}:${event.steamId}`,t:(event.tick-(activeRound?.freezeStartTick??0))/(replaySummary?.demoTickRate??64),steamId:event.steamId,tick:event.tick}))
   const recentFeed=[...recentKills,...recentDisconnects].filter(item=>item.t<=time&&item.t>=time-7).sort((a,b)=>b.t-a.t).slice(0,4).map(item=>({...item,opacity:Math.max(0,Math.min(1,(7-(time-item.t))/1.35))}))
   const killfeedSignature=recentFeed.map(item=>item.id).join('|')
   useLayoutEffect(()=>{
     const feed=frameRef.current?.querySelector<HTMLElement>('.killfeed')
     if(!feed)return
-    if(killfeedContext.current.replay!==replay||killfeedContext.current.round!==activeRound){
+    if(killfeedContext.current.replaySummary!==replaySummary||killfeedContext.current.round!==activeRound){
       killfeedPositions.current.clear()
       killfeedMounted.current=false
-      killfeedContext.current={replay,round:activeRound}
+      killfeedContext.current={replaySummary,round:activeRound}
     }
     const entries=Array.from(feed.querySelectorAll<HTMLElement>('[data-kill-id]'))
     const nextPositions=new Map<string,number>()
@@ -943,13 +994,26 @@ function App() {
     }
     killfeedPositions.current=nextPositions
     killfeedMounted.current=true
-  },[killfeedSignature,replay,activeRound])
+  },[killfeedSignature,replaySummary,activeRound])
   function stepFrame(direction:number) { const frames=activeRound?.frames ?? [];const t=timeRef.current;const ix=frames.findIndex(f=>f.t>t+.001);const index=direction>0?(ix<0?frames.length-1:ix):frames.filter(f=>f.t<t-.001).length-1;if(frames[index])seekTo(frames[index].t) }
-  function gotoRound(next:number) { if(!replay)return; next=Math.min(replay.rounds.length-1,Math.max(0,next)); setRoundIndex(next);const r=replay.rounds[next];const row=throws.find(x=>x.round.number===r.number);setSelected(row??null);seekTo(r.frames[0]?.t??0);setPlaying(false);if(row){setFollowId(row.path.throwerSteamId??'');setCameraMode('pov')}else{const firstAlive=r.frames.flatMap(frame=>frame.players).find(player=>player.alive);setFollowId(firstAlive?.steamId??replay.players[0]?.steamId??'');setCameraMode('pov')} }
+  async function gotoRound(next:number) {
+    if(!replaySummary)return
+    next=Math.min(replaySummary.rounds.length-1,Math.max(0,next))
+    setRoundIndex(next)
+    const meta=replaySummary.rounds[next]
+    const row=throws.find(x=>x.meta.number===meta.number)
+    setSelected(row??null)
+    setPlaying(false)
+    const round = await fetchRound(next)
+    if(!round){ seekTo(0); return }
+    seekTo(round.frames[0]?.t??0)
+    if(row){ setFollowId(row.path.throwerSteamId??''); setCameraMode('pov') }
+    else { const firstAlive=round.frames.flatMap(frame=>frame.players).find(player=>player.alive); setFollowId(firstAlive?.steamId??replaySummary.players[0]?.steamId??''); setCameraMode('pov') }
+  }
   function changeRound(direction:number) { gotoRound(roundIndex+direction) }
   async function toggleFullscreen(){const target=viewerRef.current;if(!target)return;if(document.fullscreenElement)await document.exitFullscreen();else await target.requestFullscreen()}
 
-  useEffect(()=>{const handler=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;const tag=target?.tagName;const isTextEntry=tag==='INPUT'||tag==='TEXTAREA'||target?.isContentEditable;if(isTextEntry)return;const key=event.key.toLowerCase();if(event.code==='Space'||key===' '){event.preventDefault();if(!event.repeat)togglePlayback();return}if(key==='f'){event.preventDefault();if(!event.repeat)void toggleFullscreen();return}if(cameraMode==='free'&&['w','a','s','d','shift'].includes(key)){movementKeys.current.add(key);event.preventDefault();return}if(key==='arrowup'||key==='arrowdown'){event.preventDefault();const rt=runtimeRef.current;const list=(replay?.players??[]).filter(p=>samplePlayers(rt.round,rt.timeRef.current).find(s=>s.steamId===p.steamId)?.alive);if(list.length){const cur=list.findIndex(p=>p.steamId===followId);const next=cur<0?0:(cur+(key==='arrowup'?1:-1)+list.length)%list.length;setFollowId(list[next].steamId);if(cameraMode!=='pov')setCameraMode('pov')}}else if(key==='arrowleft'||key==='arrowright'){event.preventDefault();if(event.shiftKey)changeRound(key==='arrowleft'?-1:1);else seekTo(Math.max(0,Math.min(roundEnd,timeRef.current+(key==='arrowleft'?-5:5))))}else if(key===',')stepFrame(-1);else if(key==='.')stepFrame(1);else if(key==='-'||key==='_')setSpeed(value=>Math.max(.25,value/2));else if(key==='='||key==='+')setSpeed(value=>Math.min(8,value*2));else if(key==='v')setCameraMode('pov');else if(key==='c')setCameraMode('free');else if(key>='1'&&key<='9'){const player=replay?.players[Number(key)-1];if(player){setFollowId(player.steamId);setCameraMode('pov')}}};const release=()=>movementKeys.current.clear();const up=(event:KeyboardEvent)=>movementKeys.current.delete(event.key.toLowerCase());window.addEventListener('keydown',handler,true);window.addEventListener('keyup',up);window.addEventListener('blur',release);return()=>{window.removeEventListener('keydown',handler,true);window.removeEventListener('keyup',up);window.removeEventListener('blur',release)}},[replay,roundEnd,cameraMode,togglePlayback,followId])
+  useEffect(()=>{const handler=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;const tag=target?.tagName;const isTextEntry=tag==='INPUT'||tag==='TEXTAREA'||target?.isContentEditable;if(isTextEntry)return;const key=event.key.toLowerCase();if(event.code==='Space'||key===' '){event.preventDefault();if(!event.repeat)togglePlayback();return}if(key==='f'){event.preventDefault();if(!event.repeat)void toggleFullscreen();return}if(cameraMode==='free'&&['w','a','s','d','shift'].includes(key)){movementKeys.current.add(key);event.preventDefault();return}if(key==='arrowup'||key==='arrowdown'){event.preventDefault();const rt=runtimeRef.current;const list=(replaySummary?.players??[]).filter(p=>samplePlayers(rt.round,rt.timeRef.current).find(s=>s.steamId===p.steamId)?.alive);if(list.length){const cur=list.findIndex(p=>p.steamId===followId);const next=cur<0?0:(cur+(key==='arrowup'?1:-1)+list.length)%list.length;setFollowId(list[next].steamId);if(cameraMode!=='pov')setCameraMode('pov')}}else if(key==='arrowleft'||key==='arrowright'){event.preventDefault();if(event.shiftKey)changeRound(key==='arrowleft'?-1:1);else seekTo(Math.max(0,Math.min(roundEnd,timeRef.current+(key==='arrowleft'?-5:5))))}else if(key===',')stepFrame(-1);else if(key==='.')stepFrame(1);else if(key==='-'||key==='_')setSpeed(value=>Math.max(.25,value/2));else if(key==='='||key==='+')setSpeed(value=>Math.min(8,value*2));else if(key==='v')setCameraMode('pov');else if(key==='c')setCameraMode('free');else if(key>='1'&&key<='9'){const player=replaySummary?.players[Number(key)-1];if(player){setFollowId(player.steamId);setCameraMode('pov')}}};const release=()=>movementKeys.current.clear();const up=(event:KeyboardEvent)=>movementKeys.current.delete(event.key.toLowerCase());window.addEventListener('keydown',handler,true);window.addEventListener('keyup',up);window.addEventListener('blur',release);return()=>{window.removeEventListener('keydown',handler,true);window.removeEventListener('keyup',up);window.removeEventListener('blur',release)}},[replaySummary,roundEnd,cameraMode,togglePlayback,followId])
 
   useEffect(() => {
     if (!canvasRef.current) return
@@ -1092,20 +1156,20 @@ function App() {
     return () => { cancelAnimationFrame(api.raf);api.viewmodel?.dispose(camera);observer.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointercancel',onUp);controls.dispose();renderer.dispose();envTex.dispose();pmrem.dispose();host.removeChild(renderer.domElement);sceneApi.current=null }
   }, [])
 
-  // Refill the per-player viewmodel settings whenever a replay loads.
+  // Refill the per-player viewmodel settings whenever a replaySummary loads.
   useEffect(() => {
     vmPlayerSettings.clear()
-    for (const p of replay?.players ?? []) {
+    for (const p of replaySummary?.players ?? []) {
       if (p.viewmodelFov && p.viewmodelOffset) vmPlayerSettings.set(p.steamId, { fov: p.viewmodelFov, offset: p.viewmodelOffset })
     }
-  }, [replay])
+  }, [replaySummary])
 
   useEffect(() => {
     const api = sceneApi.current
-    if (!api || !replay) return
+    if (!api || !replaySummary) return
     if (api.mesh) { const old=api.mesh;api.scene.remove(old);if((old as THREE.Mesh).isMesh){(old as THREE.Mesh).geometry.dispose();((old as THREE.Mesh).material as THREE.Material).dispose()}api.mesh = null }
     let cancelled = false
-    const src = `/maps/${replay.map}.mesh.bin.gz`
+    const src = `/maps/${replaySummary.map}.mesh.bin.gz`
     void fetch(src).then(async response => {
       if (!response.ok) throw new Error('No 3D map asset')
       let buffer = await response.arrayBuffer()
@@ -1128,7 +1192,7 @@ function App() {
       if (!cancelled) { api.scene.add(map); api.mesh=map;api.invalidate() } else {geometry.dispose();(map.material as THREE.Material).dispose()}
     }).catch(() => { /* Keep a navigable scene and the 2D minimap if no geometry exists for this map. */ })
     return () => { cancelled=true }
-  }, [replay])
+  }, [replaySummary])
 
   useEffect(() => {
     const api=sceneApi.current;if(!api)return
@@ -1154,9 +1218,9 @@ function App() {
     const roundPlayers=new Map<string,PlayerState>()
     for(const frame of activeRound?.frames??[])for(const state of frame.players)if(!roundPlayers.has(state.steamId))roundPlayers.set(state.steamId,state)
     const live=new Set(roundPlayers.keys())
-    for(const state of roundPlayers.values()){let mesh=api.playerMeshes.get(state.steamId);if(!mesh){const material=new THREE.MeshStandardMaterial({color:state.side==='CT'?'#75a9e7':'#e9a05e',roughness:.75});mesh=new THREE.Mesh(new THREE.CapsuleGeometry(10,38,4,8),material);mesh.visible=false;mesh.userData.side=state.side;const head=new THREE.Mesh(new THREE.SphereGeometry(8,12,8),material);head.position.set(0,35,0);mesh.add(head);const heading=new THREE.Mesh(new THREE.BoxGeometry(15,3,5),material);heading.position.set(15,7,0);mesh.add(heading);api.playerMeshes.set(state.steamId,mesh);api.playerGroup.add(mesh)}const name=replay?.players.find(p=>p.steamId===state.steamId)?.name??'Player';const oldTag=mesh.children.find(child=>child.userData.isNameTag) as THREE.Sprite|undefined;if(!oldTag||oldTag.userData.name!==name||oldTag.userData.side!==state.side){if(oldTag){mesh.remove(oldTag);(oldTag.material as THREE.SpriteMaterial).map?.dispose();oldTag.material.dispose()}const tag=makeNameTag(name,state.side);tag.userData.isNameTag=true;tag.userData.name=name;tag.userData.side=state.side;mesh.add(tag)}}
+    for(const state of roundPlayers.values()){let mesh=api.playerMeshes.get(state.steamId);if(!mesh){const material=new THREE.MeshStandardMaterial({color:state.side==='CT'?'#75a9e7':'#e9a05e',roughness:.75});mesh=new THREE.Mesh(new THREE.CapsuleGeometry(10,38,4,8),material);mesh.visible=false;mesh.userData.side=state.side;const head=new THREE.Mesh(new THREE.SphereGeometry(8,12,8),material);head.position.set(0,35,0);mesh.add(head);const heading=new THREE.Mesh(new THREE.BoxGeometry(15,3,5),material);heading.position.set(15,7,0);mesh.add(heading);api.playerMeshes.set(state.steamId,mesh);api.playerGroup.add(mesh)}const name=replaySummary?.players.find(p=>p.steamId===state.steamId)?.name??'Player';const oldTag=mesh.children.find(child=>child.userData.isNameTag) as THREE.Sprite|undefined;if(!oldTag||oldTag.userData.name!==name||oldTag.userData.side!==state.side){if(oldTag){mesh.remove(oldTag);(oldTag.material as THREE.SpriteMaterial).map?.dispose();oldTag.material.dispose()}const tag=makeNameTag(name,state.side);tag.userData.isNameTag=true;tag.userData.name=name;tag.userData.side=state.side;mesh.add(tag)}}
     for(const[id,mesh]of api.playerMeshes)if(!live.has(id)){api.playerGroup.remove(mesh);mesh.geometry.dispose();(mesh.material as THREE.Material).dispose();for(const child of mesh.children){if((child as THREE.Sprite).isSprite){const sprite=child as THREE.Sprite;(sprite.material as THREE.SpriteMaterial).map?.dispose();sprite.material.dispose()}else if((child as THREE.Mesh).isMesh){(child as THREE.Mesh).geometry.dispose()}}api.playerMeshes.delete(id)}
-  },[replay,activeRound,roundIndex])
+  },[replaySummary,activeRound,roundIndex])
 
   useEffect(() => {
     if(!playing||!activeRound)return
@@ -1256,7 +1320,7 @@ function App() {
     const gpu=gl?(debugInfo?String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)):String(gl.getParameter(gl.RENDERER))):'unavailable'
     const lines=[
       'CS2 Demo Viewer FPS Log',
-      `Map: ${replay?.map??'No demo loaded'}`,
+      `Map: ${replaySummary?.map??'No demo loaded'}`,
       `Average FPS: ${average.toFixed(2)}`,
       `Current FPS: ${stats.current.toFixed(2)}`,
       `Min / max sampled FPS: ${Number.isFinite(stats.min)?stats.min.toFixed(2):'--'} / ${stats.max?stats.max.toFixed(2):'--'}`,
@@ -1264,7 +1328,7 @@ function App() {
       `Measurement duration: ${(elapsedMs/1000).toFixed(2)} s`,
       `Playback average FPS: ${stats.playingMs? (stats.playingFrames*1000/stats.playingMs).toFixed(2):'--'} (${stats.playingFrames} frames, ${(stats.playingMs/1000).toFixed(2)} s)`,
       `Playback clock updates seen by renderer: ${stats.playingMs?(stats.playbackClockAdvances*1000/stats.playingMs).toFixed(2):'--'} per second; same-time renders ${stats.playingFrames?((stats.playbackClockSameRenders/stats.playingFrames)*100).toFixed(1):'0.0'}%; timeline rate ${stats.playingMs?(stats.playbackTimelineDelta/(stats.playingMs/1000)).toFixed(3):'--'}x`,
-      `Parsed motion samples (active round): ${motion.length} frames over ${motionSpan.toFixed(2)} s (${motionRate.toFixed(2)} samples/s; ${uniqueMotionTimes} unique timestamps at ${uniqueMotionTimeRate.toFixed(2)}/s; ${motion.length-uniqueMotionTimes} duplicate timestamps; average gap ${motionTickGap.toFixed(2)} demo ticks; demo tick rate ${replay?.demoTickRate??'--'} Hz)`,
+      `Parsed motion samples (active round): ${motion.length} frames over ${motionSpan.toFixed(2)} s (${motionRate.toFixed(2)} samples/s; ${uniqueMotionTimes} unique timestamps at ${uniqueMotionTimeRate.toFixed(2)}/s; ${motion.length-uniqueMotionTimes} duplicate timestamps; average gap ${motionTickGap.toFixed(2)} demo ticks; demo tick rate ${replaySummary?.demoTickRate??'--'} Hz)`,
       `Followed-player changes in parsed motion: ${sourceTransformChanges} across ${followedMotion.length} samples (${sourceTransformRate.toFixed(2)} changes/s)`,
       `Playback motion ticks presented: ${stats.playingMs?(stats.motionTickTransitions*1000/stats.playingMs).toFixed(2):'--'} per second (${stats.motionTickTransitions} distinct ticks)`,
       `Playback repeated pose renders: ${stats.repeatedPoseFrames} (${stats.playingFrames?((stats.repeatedPoseFrames/stats.playingFrames)*100).toFixed(1):'0.0'}% of playback frames)`,
@@ -1278,36 +1342,36 @@ function App() {
     ].join('\n')
     void copy(lines,button)
   }
-  const playerMeta = useCallback((steamId: string | null) => replay?.players.find(p=>p.steamId===steamId)?.name ??'--',[replay])
+  const playerMeta = useCallback((steamId: string | null) => replaySummary?.players.find(p=>p.steamId===steamId)?.name ??'--',[replaySummary])
   const throwPos = selected?.path.throw
   const copyPos = throwPos ?? (hudPlayer ? {x:hudPlayer.x,y:hudPlayer.y,z:hudPlayer.z,pitch:hudPlayer.pitch??0,yaw:hudPlayer.yaw} : undefined)
   const setposCommand=copyPos?`setpos ${copyPos.x.toFixed(6)} ${copyPos.y.toFixed(6)} ${copyPos.z.toFixed(6)};setang ${copyPos.pitch.toFixed(6)} ${copyPos.yaw.toFixed(6)} 0`:''
 
-  return <main className={`app-shell${replay ? ' has-replay' : ' empty-app'}`} onDragEnter={e=>{e.preventDefault();dropDepth.current++;setIsDropping(true)}} onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect='copy'}} onDragLeave={e=>{e.preventDefault();dropDepth.current=Math.max(0,dropDepth.current-1);if(!dropDepth.current)setIsDropping(false)}} onDrop={e=>{e.preventDefault();dropDepth.current=0;setIsDropping(false);const file=Array.from(e.dataTransfer.files).find(f=>f.name.toLowerCase().endsWith('.dem'));if(file)void loadFile(file);else{const dropped=e.dataTransfer.files[0];reportError('Drop a Counter-Strike 2 .dem file here.',{fileName:dropped?.name??'(unknown)',fileSize:dropped?.size??null,fileLastModified:dropped?.lastModified?new Date(dropped.lastModified).toISOString():'(not available)',stage:'Dropped file validation',progressPercent:0,errorName:'InvalidFileType',errorStack:''})}}}>
+  return <main className={`app-shell${replaySummary ? ' has-replaySummary' : ' empty-app'}`} onDragEnter={e=>{e.preventDefault();dropDepth.current++;setIsDropping(true)}} onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect='copy'}} onDragLeave={e=>{e.preventDefault();dropDepth.current=Math.max(0,dropDepth.current-1);if(!dropDepth.current)setIsDropping(false)}} onDrop={e=>{e.preventDefault();dropDepth.current=0;setIsDropping(false);const file=Array.from(e.dataTransfer.files).find(f=>f.name.toLowerCase().endsWith('.dem'));if(file)void loadFile(file);else{const dropped=e.dataTransfer.files[0];reportError('Drop a Counter-Strike 2 .dem file here.',{fileName:dropped?.name??'(unknown)',fileSize:dropped?.size??null,fileLastModified:dropped?.lastModified?new Date(dropped.lastModified).toISOString():'(not available)',stage:'Dropped file validation',progressPercent:0,errorName:'InvalidFileType',errorStack:''})}}}>
     {isDropping&&<div className="drop-overlay"><div><strong>Drop CS2 demo to open</strong><span>Files are read locally in your browser.</span></div></div>}
     {vmPreload&&<div className="drop-overlay vm-preload" style={{pointerEvents:'auto'}}><div className="parsing-state"><h2>Preparing weapon models</h2><div className="parse-track"><div style={{width:`${Math.round(vmPreload.done/Math.max(1,vmPreload.total)*100)}%`}}/></div><span>{vmPreload.done} / {vmPreload.total} loaded</span></div></div>}
     <header className="topbar"><div className="brand"><span className="brand-wordmark">CS2</span><span className="brand-title">Demo Viewer</span></div><input ref={inputRef} type="file" accept=".dem" hidden onChange={e=>{void loadFile(e.currentTarget.files?.[0]);e.currentTarget.value=""}}/></header>
     <section className="body-grid">
       <aside className="sidebar"><div className="nav-item active">Demo Viewer</div></aside>
-      <section className="content"><div className="page-head"><div><div className="eyebrow">MATCH ANALYSIS / {replay?.map?.toUpperCase() ??'--'}</div><h1>{replay ? `${replay.finalCtName || 'CT'} vs ${replay.finalTName || 'T'}` : 'Review every throw in 3D.'}</h1><p>{replay ? `Final score ${replay.finalScoreCt} : ${replay.finalScoreT} / ${replay.players.length} players` : 'Open a CS2 .dem file to inspect player POV, grenade paths and lineups.'}</p></div></div>
+      <section className="content"><div className="page-head"><div><div className="eyebrow">MATCH ANALYSIS / {replaySummary?.map?.toUpperCase() ??'--'}</div><h1>{replaySummary ? `${replaySummary.finalCtName || 'CT'} vs ${replaySummary.finalTName || 'T'}` : 'Review every throw in 3D.'}</h1><p>{replaySummary ? `Final score ${replaySummary.finalScoreCt} : ${replaySummary.finalScoreT} / ${replaySummary.players.length} players` : 'Open a CS2 .dem file to inspect player POV, grenade paths and lineups.'}</p></div></div>
         {error && <div className="error-banner"><span>{error}</span><button type="button" className="error-log-copy" onClick={e=>void copyErrorLog(e.currentTarget)}>COPY ERROR LOG</button></div>}
         <div className="viewer-grid">
           <div className={`viewer-column${topChromeVisible?'':' top-chrome-hidden'}${bottomChromeVisible?'':' bottom-chrome-hidden'}`} ref={viewerRef} onPointerMove={handleViewerPointerMove}>
-            <div className="replay-tools">
+            <div className="replaySummary-tools">
               <select aria-label="Camera mode" value={cameraMode} onChange={e=>setCameraMode(e.target.value as typeof cameraMode)}><option value="pov">Player POV</option><option value="follow">Third-Person</option><option value="tactical">Top-Down</option><option value="free">Free camera</option></select>
               <span className="camera-hint">{cameraMode==='pov'?'Recorded aim':'Free camera to move'}</span>
-              {replay&&<details className="fps-menu"><summary>{fpsEnabled?`FPS ${fpsDisplay.current.toFixed(0)}`:'FPS'}</summary><div className="fps-menu-panel"><strong>Frame rate monitor</strong><span>Live {fpsDisplay.current.toFixed(1)} FPS · Average {fpsDisplay.average.toFixed(1)} FPS</span><button type="button" className={fpsEnabled?'active':''} aria-pressed={fpsEnabled} onClick={toggleFpsMonitor}>{fpsEnabled?'Stop monitoring':'Start monitoring'}</button><button type="button" disabled={!fpsStatsRef.current.frames} onClick={e=>copyFpsLog(e.currentTarget)}>Copy FPS log</button></div></details>}
-              {replay&&<div className="trajectory-legend" aria-label="Grenade trajectory colors"><span><i style={{backgroundColor:kindColor.smoke}}/>Smoke</span><span><i style={{backgroundColor:kindColor.fire}}/>Fire</span><span><i style={{backgroundColor:kindColor.he}}/>HE</span><span><i style={{backgroundColor:kindColor.flash}}/>Flash</span><span><i style={{backgroundColor:kindColor.decoy}}/>Decoy</span></div>}
-              {replay&&<button type="button" className={`sound-toggle${audioEnabled?' active':''}`} aria-pressed={audioEnabled} title="Play recorded gunfire and grenade sounds in sync with the demo" onClick={()=>{const next=!audioEnabled;setAudioEnabled(next);if(next)void audioEngine.current?.resume().catch(error=>console.warn('[demo-audio] Could not start audio context',error))}}>{audioEnabled?'SOUND ON':'SOUND OFF'}</button>}
-              {replay&&<input type="range" className="master-volume" min={0} max={1} step={0.01} value={masterVolume} aria-label="Master volume" title={`Master volume: ${(masterVolume*100).toFixed(0)}%`} style={{accentColor:'#52ddbc',width:90}} onChange={event=>setMasterVolume(Number(event.target.value))} onDoubleClick={()=>setMasterVolume(1)} />}
-              <div className="copy-actions toolbar-copy-actions"><button disabled={!copyPos} data-preview={setposCommand} title="Copies position and view-angle commands: setpos + setang" onClick={e=>copyPos&&void copy(setposCommand,e.currentTarget)}>COPY SETPOS</button>{(replay||busy)&&<button type="button" className="stop-replay-btn" onClick={stopReplay}>{busy?'CANCEL LOAD':'STOP REPLAY'}</button>}</div>
+              {replaySummary&&<details className="fps-menu"><summary>{fpsEnabled?`FPS ${fpsDisplay.current.toFixed(0)}`:'FPS'}</summary><div className="fps-menu-panel"><strong>Frame rate monitor</strong><span>Live {fpsDisplay.current.toFixed(1)} FPS · Average {fpsDisplay.average.toFixed(1)} FPS</span><button type="button" className={fpsEnabled?'active':''} aria-pressed={fpsEnabled} onClick={toggleFpsMonitor}>{fpsEnabled?'Stop monitoring':'Start monitoring'}</button><button type="button" disabled={!fpsStatsRef.current.frames} onClick={e=>copyFpsLog(e.currentTarget)}>Copy FPS log</button></div></details>}
+              {replaySummary&&<div className="trajectory-legend" aria-label="Grenade trajectory colors"><span><i style={{backgroundColor:kindColor.smoke}}/>Smoke</span><span><i style={{backgroundColor:kindColor.fire}}/>Fire</span><span><i style={{backgroundColor:kindColor.he}}/>HE</span><span><i style={{backgroundColor:kindColor.flash}}/>Flash</span><span><i style={{backgroundColor:kindColor.decoy}}/>Decoy</span></div>}
+              {replaySummary&&<button type="button" className={`sound-toggle${audioEnabled?' active':''}`} aria-pressed={audioEnabled} title="Play recorded gunfire and grenade sounds in sync with the demo" onClick={()=>{const next=!audioEnabled;setAudioEnabled(next);if(next)void audioEngine.current?.resume().catch(error=>console.warn('[demo-audio] Could not start audio context',error))}}>{audioEnabled?'SOUND ON':'SOUND OFF'}</button>}
+              {replaySummary&&<input type="range" className="master-volume" min={0} max={1} step={0.01} value={masterVolume} aria-label="Master volume" title={`Master volume: ${(masterVolume*100).toFixed(0)}%`} style={{accentColor:'#52ddbc',width:90}} onChange={event=>setMasterVolume(Number(event.target.value))} onDoubleClick={()=>setMasterVolume(1)} />}
+              <div className="copy-actions toolbar-copy-actions"><button disabled={!copyPos} data-preview={setposCommand} title="Copies position and view-angle commands: setpos + setang" onClick={e=>copyPos&&void copy(setposCommand,e.currentTarget)}>COPY SETPOS</button>{(replaySummary||busy)&&<button type="button" className="stop-replaySummary-btn" onClick={stopReplay}>{busy?'CANCEL LOAD':'STOP REPLAY'}</button>}</div>
             </div>
             
             <div className="viewer-frame" ref={frameRef}><div ref={canvasRef} className="scene-host"/>
             <div className="hud-space">
-              {replay&&activeRadar&&<div className="mini-radar"><div className="mini-radar-head"><div className="mini-radar-map-title"><img className="mini-radar-map-icon" src={`/map_icons/map_icon_${replay.map}.svg`} alt="" aria-hidden="true" onError={e=>{e.currentTarget.style.display='none'}}/><span>{replay.map.replace('de_','').toUpperCase()}</span></div>{radarCal?.lower&&<span>{radarLower?'LOWER':'UPPER'}</span>}</div><div className="mini-radar-map" ref={radarMapRef}><img src={activeRadar} alt={`${replay.map} radar`} draggable={false}/><svg className="radar-trails" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Utility trajectories">{(activeRound?.grenadePaths??[]).map((path,index)=>{const trail=activeRound?radarTrail(path,time,replay.map,radarLower,activeRound):null;if(!trail)return null;const color=kindColor[path.kind]??'#fff';return <g key={`${path.kind}-${index}`}>{trail.lineVisible&&<><polyline points={trail.projected.map(p=>`${p.x*100},${p.y*100}`).join(' ')} fill="none" stroke={color} strokeWidth=".85" strokeLinejoin="round" strokeLinecap="round"/><circle cx={trail.start.x*100} cy={trail.start.y*100} r="1.3" fill={color}/></>}{trail.landingVisible?<><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="3.1" fill="none" stroke={color} strokeWidth=".7"/><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="1.7" fill={color}/></>:<circle cx={trail.current.x*100} cy={trail.current.y*100} r="1.2" fill={color}/>}</g>})}</svg>{livePlayers.filter(p=>p.alive).map(p=>{const point=radarPoint(replay.map,p.x,p.y);const isOtherFloor=!!(radarCal?.lower&&(p.z<radarCal.lower.maxZ)!==radarLower);if(!point||point.x<0||point.x>1||point.y<0||point.y>1||isOtherFloor)return null;const color=p.side==='CT'?'#78b9ed':'#f0ae69';return <span key={p.steamId} className="radar-player" data-player-id={p.steamId} title={`${playerMeta(p.steamId)} · ${p.side}`} style={{left:`${point.x*100}%`,top:`${point.y*100}%`,borderColor:color,color:color,transform:`translate(-50%,-50%) rotate(${90-p.yaw}deg)`}}><i style={{backgroundColor:color}}/></span>})}</div></div>}
+              {replaySummary&&activeRadar&&<div className="mini-radar"><div className="mini-radar-head"><div className="mini-radar-map-title"><img className="mini-radar-map-icon" src={`/map_icons/map_icon_${replaySummary.map}.svg`} alt="" aria-hidden="true" onError={e=>{e.currentTarget.style.display='none'}}/><span>{replaySummary.map.replace('de_','').toUpperCase()}</span></div>{radarCal?.lower&&<span>{radarLower?'LOWER':'UPPER'}</span>}</div><div className="mini-radar-map" ref={radarMapRef}><img src={activeRadar} alt={`${replaySummary.map} radar`} draggable={false}/><svg className="radar-trails" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Utility trajectories">{(activeRound?.grenadePaths??[]).map((path,index)=>{const trail=activeRound?radarTrail(path,time,replaySummary.map,radarLower,activeRound):null;if(!trail)return null;const color=kindColor[path.kind]??'#fff';return <g key={`${path.kind}-${index}`}>{trail.lineVisible&&<><polyline points={trail.projected.map(p=>`${p.x*100},${p.y*100}`).join(' ')} fill="none" stroke={color} strokeWidth=".85" strokeLinejoin="round" strokeLinecap="round"/><circle cx={trail.start.x*100} cy={trail.start.y*100} r="1.3" fill={color}/></>}{trail.landingVisible?<><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="3.1" fill="none" stroke={color} strokeWidth=".7"/><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="1.7" fill={color}/></>:<circle cx={trail.current.x*100} cy={trail.current.y*100} r="1.2" fill={color}/>}</g>})}</svg>{livePlayers.filter(p=>p.alive).map(p=>{const point=radarPoint(replaySummary.map,p.x,p.y);const isOtherFloor=!!(radarCal?.lower&&(p.z<radarCal.lower.maxZ)!==radarLower);if(!point||point.x<0||point.x>1||point.y<0||point.y>1||isOtherFloor)return null;const color=p.side==='CT'?'#78b9ed':'#f0ae69';return <span key={p.steamId} className="radar-player" data-player-id={p.steamId} title={`${playerMeta(p.steamId)} · ${p.side}`} style={{left:`${point.x*100}%`,top:`${point.y*100}%`,borderColor:color,color:color,transform:`translate(-50%,-50%) rotate(${90-p.yaw}deg)`}}><i style={{backgroundColor:color}}/></span>})}</div></div>}
               {cameraMode==='pov'&&<RecordedCrosshair code={crosshairCode}/>}
-              {replay&&<><div className="cs-hud"><div className="broadcast-team"><span className="team-name">{activeRound?.ctName||'CT'}</span><b>{activeRound?.scoreCt??'--'}</b></div><div className="round-clock"><strong>{clockText}</strong><span className={`phase-tag ${clockPhase.toLowerCase().replace(' ','-')}`}>{clockPhase}</span><small>ROUND {activeRound?.number??'--'}</small></div>{(bombActive||bombDefused)&&<div className={`bomb-status${bombDefused?' defused':''}`}><div className={`bomb-progress${bombDefused?' defused':''}`} aria-label={bombDefused?'Bomb defused':`Bomb time remaining ${formatClock(clockSeconds)}`}><i style={{width:`${bombProgress}%`}}/></div>{bombDefused&&<div className="bomb-defused-label">BOMB DEFUSED</div>}</div>}<div className="broadcast-team right"><b>{activeRound?.scoreT??'--'}</b><span className="team-name">{activeRound?.tName||'T'}</span></div></div>
+              {replaySummary&&<><div className="cs-hud"><div className="broadcast-team"><span className="team-name">{activeRound?.ctName||'CT'}</span><b>{activeRound?.scoreCt??'--'}</b></div><div className="round-clock"><strong>{clockText}</strong><span className={`phase-tag ${clockPhase.toLowerCase().replace(' ','-')}`}>{clockPhase}</span><small>ROUND {activeRound?.number??'--'}</small></div>{(bombActive||bombDefused)&&<div className={`bomb-status${bombDefused?' defused':''}`}><div className={`bomb-progress${bombDefused?' defused':''}`} aria-label={bombDefused?'Bomb defused':`Bomb time remaining ${formatClock(clockSeconds)}`}><i style={{width:`${bombProgress}%`}}/></div>{bombDefused&&<div className="bomb-defused-label">BOMB DEFUSED</div>}</div>}<div className="broadcast-team right"><b>{activeRound?.scoreT??'--'}</b><span className="team-name">{activeRound?.tName||'T'}</span></div></div>
                 <div className="broadcast-rosters"><div className="roster-side ct-roster"><div className="roster-title">{activeRound?.ctName||'CT'}</div>{ctRoster.map(p=>renderRosterPlayer(p,'left'))}</div><div className="roster-side t-roster"><div className="roster-title">{activeRound?.tName||'T'}</div>{tRoster.map(p=>renderRosterPlayer(p,'right'))}</div></div>
                 <div className="killfeed">{recentFeed.map(item=>{
                   if(item.kind==='disconnect')return <div key={item.id} data-kill-id={item.id} style={{opacity:item.opacity}}><span style={{'--feed-team-color':sideAtTick(item.steamId,item.tick)==='CT'?'#6f9ce6':'#eabe54'} as React.CSSProperties}>{playerMeta(item.steamId)}</span><b className="killfeed-weapon"><img src="/icons/cs2/disconnect.svg" alt="Disconnected" title="Disconnected"/></b></div>
@@ -1327,11 +1391,11 @@ function App() {
                 {hudPlayer&&<div className="spectator-player-card"><div className="focus-player"><small>Spectating:</small><strong>{playerMeta(hudPlayerId)}</strong><span className="spectator-weapon" title="Held weapon and carried equipment">{equipmentIcon(rosterWeapon(hudPlayer))&&<img className="spectator-active-weapon" src={equipmentIcon(rosterWeapon(hudPlayer))!} alt={rosterWeapon(hudPlayer)}/>}{hudPlayer.helmet&&<img className="spectator-item-icon" src="/icons/cs2/armor_helmet.svg" alt="Helmet" title="Helmet"/>}{hudPlayer.defuser&&<img className="spectator-item-icon" src="/icons/cs2/defuser.svg" alt="Defuse kit" title="Defuse kit"/>}{bombState?.state==='carried'&&bombState.carrierSteamId===hudPlayerId&&<img className="spectator-item-icon" src="/icons/cs2/c4.svg" alt="Bomb" title="Bomb"/>}</span></div><div><small>HEALTH</small><strong>{hudPlayer.health}</strong></div><div><small>AMMO</small><strong>{hudPlayer.ammo??'--'}/{hudPlayer.reserve??'--'}</strong></div></div>}
               </>}
             </div>
-              {!replay&&<div className="empty-state">{busy?<div className="parsing-state"><h2>Parsing demo</h2><p>{progress||'Reading demo file'}</p><div className={`parse-track${progressPercent?'':' indeterminate'}`}><div style={progressPercent?{width:`${progressPercent}%`}:undefined}/></div><span>{progressPercent?`${progressPercent}%`:'working…'}</span></div>:<button className="load-btn" onClick={()=>{if(nativeReady)void nativePick();else inputRef.current?.click()}}>Choose .dem file</button>}</div>}
+              {!replaySummary&&<div className="empty-state">{busy?<div className="parsing-state"><h2>Parsing demo</h2><p>{progress||'Reading demo file'}</p><div className={`parse-track${progressPercent?'':' indeterminate'}`}><div style={progressPercent?{width:`${progressPercent}%`}:undefined}/></div><span>{progressPercent?`${progressPercent}%`:'working…'}</span></div>:<button className="load-btn" onClick={()=>{if(nativeReady)void nativePick();else inputRef.current?.click()}}>Choose .dem file</button>}</div>}
             </div>
-            <div className="transport">{replay&&<button className="skip-freeze" disabled={time>=freezeDuration} title="Skip the remaining freezetime" onClick={()=>seekTo(freezeDuration)}>SKIP FREEZE</button>}<button title="Back five seconds" aria-label="Back five seconds" onClick={()=>seekTo(Math.max(0,timeRef.current-5))}>&#8592;</button><button className="play-control" aria-label={playing?'Pause':'Play'} onClick={togglePlayback}>{playing?<span aria-hidden="true">&#x23F8;</span>:<span aria-hidden="true">&#x25B6;</span>}</button><button title="Forward five seconds" aria-label="Forward five seconds" onClick={()=>seekTo(Math.min(roundEnd,timeRef.current+5))}>&#8594;</button><div className="seek"><input type="range" min={activeRound?.frames[0]?.t??0} max={roundEnd} step=".01" value={Math.min(time,roundEnd)} onChange={e=>seekTo(Number(e.target.value))}/></div><span className="timecode" title="Round clock. Timeline position is in seconds since freeze time started.">{formatClock(time)} / {formatClock(roundEnd)}</span><select aria-label="Playback speed" value={speed} onChange={e=>setSpeed(Number(e.target.value))}>{[.25,.5,1,1.5,2,4,8].map(v=><option key={v} value={v}>{v}x</option>)}</select>{replay&&<div className="round-transport-controls"><button title="Previous round" aria-label="Previous round" onClick={()=>changeRound(-1)}>◀</button><button className="round-picker-toggle" title="Pick a round" aria-expanded={roundPickerOpen} onClick={()=>setRoundPickerOpen(o=>!o)}>R{activeRound?.number??'--'} / {replay.rounds.length}</button><button title="Next round" aria-label="Next round" onClick={()=>changeRound(1)}>▶</button>{roundPickerOpen&&<div className="round-picker" role="menu" aria-label="Select a round">{replay.rounds.map((r,i)=>(<button key={r.number} role="menuitem" className={i===roundIndex?'active':''} title={`Round ${r.number}`} onClick={()=>{setRoundPickerOpen(false);gotoRound(i)}}>R{r.number}</button>))}</div>}</div>}<button className="fullscreen-btn" title="Fullscreen" aria-label="Fullscreen" onClick={()=>void toggleFullscreen()}>⛶</button></div>
+            <div className="transport">{replaySummary&&<button className="skip-freeze" disabled={time>=freezeDuration} title="Skip the remaining freezetime" onClick={()=>seekTo(freezeDuration)}>SKIP FREEZE</button>}<button title="Back five seconds" aria-label="Back five seconds" onClick={()=>seekTo(Math.max(0,timeRef.current-5))}>&#8592;</button><button className="play-control" aria-label={playing?'Pause':'Play'} onClick={togglePlayback}>{playing?<span aria-hidden="true">&#x23F8;</span>:<span aria-hidden="true">&#x25B6;</span>}</button><button title="Forward five seconds" aria-label="Forward five seconds" onClick={()=>seekTo(Math.min(roundEnd,timeRef.current+5))}>&#8594;</button><div className="seek"><input type="range" min={activeRound?.frames[0]?.t??0} max={roundEnd} step=".01" value={Math.min(time,roundEnd)} onChange={e=>seekTo(Number(e.target.value))}/></div><span className="timecode" title="Round clock. Timeline position is in seconds since freeze time started.">{formatClock(time)} / {formatClock(roundEnd)}</span><select aria-label="Playback speed" value={speed} onChange={e=>setSpeed(Number(e.target.value))}>{[.25,.5,1,1.5,2,4,8].map(v=><option key={v} value={v}>{v}x</option>)}</select>{replaySummary&&<div className="round-transport-controls"><button title="Previous round" aria-label="Previous round" onClick={()=>changeRound(-1)}>◀</button><button className="round-picker-toggle" title="Pick a round" aria-expanded={roundPickerOpen} onClick={()=>setRoundPickerOpen(o=>!o)}>R{activeRound?.number??'--'} / {replaySummary.rounds.length}</button><button title="Next round" aria-label="Next round" onClick={()=>changeRound(1)}>▶</button>{roundPickerOpen&&<div className="round-picker" role="menu" aria-label="Select a round">{replaySummary.rounds.map((r,i)=>(<button key={r.number} role="menuitem" className={i===roundIndex?'active':''} title={`Round ${r.number}`} onClick={()=>{setRoundPickerOpen(false);gotoRound(i)}}>R{r.number}</button>))}</div>}</div>}<button className="fullscreen-btn" title="Fullscreen" aria-label="Fullscreen" onClick={()=>void toggleFullscreen()}>⛶</button></div>
           </div>
-          <UtilityPanel visibleThrows={visibleThrows} selected={selected} onWatch={watch} playerMeta={playerMeta} filter={filter} setFilter={setFilter} roundFilter={roundFilter} setRoundFilter={setRoundFilter} replay={replay}/>
+          <UtilityPanel visibleThrows={visibleThrows} selected={selected} onWatch={watch} playerMeta={playerMeta} filter={filter} setFilter={setFilter} roundFilter={roundFilter} setRoundFilter={setRoundFilter} replaySummary={replaySummary}/>
         </div>
       </section>
     </section>

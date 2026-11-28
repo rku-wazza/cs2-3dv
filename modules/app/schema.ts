@@ -49,6 +49,42 @@ export interface Replay {
   generatedBy: string
 }
 
+/** Per-round metadata included in the split summary (no heavy per-tick data). */
+export interface RoundMeta {
+  number: number
+  freezeStartTick: number
+  startTick: number
+  decidedTick: number
+  endTick: number
+  postEndTick: number
+  winner: RoundWinner
+  reason: string
+  scoreCt: number
+  scoreT: number
+  ctName: string
+  tName: string
+}
+
+/** Per-player KDA delta for one round, used to build cumulative K/D without scanning events. */
+export interface RoundKdaDelta {
+  kills: number
+  deaths: number
+}
+
+/** Pre-indexed throw row from the summary; round detail is fetched on demand. */
+export interface ThrowIndexEntry {
+  roundIndex: number
+  roundNumber: number
+  path: GrenadePath
+}
+
+/** Metadata-first replay summary: everything except heavy round detail/audio/anim blobs. */
+export type ReplaySummary = Omit<Replay, 'rounds' | 'sosSounds' | 'animSamples'> & {
+  rounds: RoundMeta[]
+  roundKda: Record<string, RoundKdaDelta>[]
+  throws: ThrowIndexEntry[]
+}
+
 export interface PlayerConnectionEvent {
   tick: number
   steamId: string

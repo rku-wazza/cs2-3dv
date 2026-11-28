@@ -17,7 +17,7 @@ mod props;
 mod schema;
 mod weapons;
 
-use assemble::{build_replay, build_voice_blob};
+use assemble::{build_replay, build_summary, build_voice_blob};
 use collector::Collector;
 
 const DEMO_TICK_RATE: f64 = 64.0;
@@ -95,6 +95,53 @@ pub fn parse_all_with<F: FnMut(u32, u32, u32) + 'static>(
     };
     let voice = build_voice_blob(&c);
     Ok((bin, voice))
+}
+
+pub struct SplitReplayBytes {
+    pub summary: Vec<u8>,
+    pub rounds: Vec<Vec<u8>>, // one rmp_serde::to_vec_named(&round) per Round
+    pub voice: Vec<u8>,
+}
+
+pub fn parse_replay_split<F: FnMut(u32, u32, u32) + 'static>(
+    bytes: &[u8],
+    frame_rate: u32,
+    on_progress: F,
+) -> Result<SplitReplayBytes, String> {
+    let frame_rate = frame_rate.max(1);
+    let tick_step = ((DEMO_TICK_RATE as f32) / (frame_rate as f32)).round().max(1.0) as u32;
+    let mut parser = Parser::from_slice(bytes).map_err(|e| format!("{e}"))?;
+    let total_ticks = parser.replay_info().playback_ticks() as u32;
+    let collector: Rc<RefCell<Collector>> = parser.register_observer::<Collector>();
+    {
+        let mut c = collector.borrow_mut();
+        c.tick_step = tick_step;
+        c.total_ticks = total_ticks;
+        c.progress = Some(Box::new(on_progress));
+    }
+    parser.run_to_end().map_err(|e| format!("{e}"))?;
+
+    let mut progress = collector.borrow_mut().progress.take();
+    let mut report = |stage: u32| {
+        if let Some(cb) = progress.as_mut() {
+            cb(stage, 0, 0);
+        }
+    };
+    report(1); // building the replay
+    let c = collector.borrow();
+    let replay = build_replay(&c);
+    let voice = build_voice_blob(&c);
+    drop(c);
+    drop(collector);
+
+    report(2); // splitting into summary + rounds
+    let summary_replay = build_summary(&replay);
+    let summary = rmp_serde::to_vec_named(&summary_replay).map_err(|e| format!("{e}"))?;
+    let mut rounds = Vec::with_capacity(replay.rounds.len());
+    for round in &replay.rounds {
+        rounds.push(rmp_serde::to_vec_named(round).map_err(|e| format!("{e}"))?);
+    }
+    Ok(SplitReplayBytes { summary, rounds, voice })
 }
 
 // --------------------------------------------------------------- wasm api ----

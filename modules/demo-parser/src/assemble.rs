@@ -1167,6 +1167,87 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
     }
 }
 
+pub(crate) fn build_summary(replay: &Replay) -> ReplaySummary {
+    let rounds: Vec<RoundMeta> = replay
+        .rounds
+        .iter()
+        .map(|r| RoundMeta {
+            number: r.number,
+            freeze_start_tick: r.freeze_start_tick,
+            start_tick: r.start_tick,
+            decided_tick: r.decided_tick,
+            end_tick: r.end_tick,
+            post_end_tick: r.post_end_tick,
+            winner: r.winner.clone(),
+            reason: r.reason.clone(),
+            score_ct: r.score_ct,
+            score_t: r.score_t,
+            ct_name: r.ct_name.clone(),
+            t_name: r.t_name.clone(),
+        })
+        .collect();
+
+    let round_kda: Vec<HashMap<String, RoundKdaDelta>> = replay
+        .rounds
+        .iter()
+        .map(|r| {
+            let mut kda: HashMap<String, RoundKdaDelta> = HashMap::new();
+            for ev in &r.events {
+                if let Event::Kill {
+                    attacker_steam_id,
+                    victim_steam_id,
+                    ..
+                } = ev
+                {
+                    if let Some(attacker) = attacker_steam_id {
+                        let entry = kda.entry(attacker.clone()).or_insert(RoundKdaDelta {
+                            kills: 0,
+                            deaths: 0,
+                        });
+                        entry.kills += 1;
+                    }
+                    let victim_entry =
+                        kda.entry(victim_steam_id.clone())
+                            .or_insert(RoundKdaDelta {
+                                kills: 0,
+                                deaths: 0,
+                            });
+                    victim_entry.deaths += 1;
+                }
+            }
+            kda
+        })
+        .collect();
+
+    let mut throws: Vec<ThrowIndexEntry> = Vec::new();
+    for (round_index, r) in replay.rounds.iter().enumerate() {
+        for path in &r.grenade_paths {
+            throws.push(ThrowIndexEntry {
+                round_index,
+                round_number: r.number,
+                path: path.clone(),
+            });
+        }
+    }
+
+    ReplaySummary {
+        map: replay.map.clone(),
+        demo_tick_rate: replay.demo_tick_rate,
+        frame_rate: replay.frame_rate,
+        players: replay.players.clone(),
+        connections: replay.connections.clone(),
+        final_score_ct: replay.final_score_ct,
+        final_score_t: replay.final_score_t,
+        final_ct_name: replay.final_ct_name.clone(),
+        final_t_name: replay.final_t_name.clone(),
+        pauses: replay.pauses.clone(),
+        generated_by: replay.generated_by.clone(),
+        rounds,
+        round_kda,
+        throws,
+    }
+}
+
 // --------------------------------------------------------- voice / blob --
 
 /// Voice container magic. Version 2 (adds voice_level per packet).

@@ -15,15 +15,20 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 
+struct SplitParseResult {
+    summary: Vec<u8>,
+    rounds: Vec<Vec<u8>>,
+}
+
 struct ParseJob {
     stage: u32,
     tick: u32,
     total: u32,
     done: bool,
-    // Cancellation: parse_cancel drops the sender, which makes parse_wait's
+    // Cancellation: parse_cancel drops the sender, which makes parse_summary_wait's
     // recv return Disconnected, and sets the flag the parse thread checks.
-    rx: Option<Receiver<Result<(Vec<u8>, Vec<u8>), String>>>,
-    _tx: Option<Sender<Result<(Vec<u8>, Vec<u8>), String>>>,
+    rx: Option<Receiver<Result<SplitParseResult, String>>>,
+    _tx: Option<Sender<Result<SplitParseResult, String>>>,
     cancel_flag: Option<Arc<AtomicBool>>,
 }
 
@@ -33,6 +38,32 @@ fn parse_jobs() -> &'static Mutex<HashMap<u32, ParseJob>> {
 }
 
 static NEXT_JOB: AtomicU32 = AtomicU32::new(0);
+
+// In-memory fallback: only when split disk cache writes fail. Max 1-2 recent splits.
+struct FallbackSplit {
+    cache_key: String,
+    rounds: Vec<Vec<u8>>,
+}
+
+fn fallback_splits() -> &'static Mutex<Vec<FallbackSplit>> {
+    static FALLBACK: OnceLock<Mutex<Vec<FallbackSplit>>> = OnceLock::new();
+    FALLBACK.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn fallback_store(cache_key: String, rounds: Vec<Vec<u8>>) {
+    let mut m = fallback_splits().lock().unwrap();
+    m.retain(|e| e.cache_key != cache_key);
+    m.push(FallbackSplit { cache_key, rounds });
+    while m.len() > 2 {
+        m.remove(0);
+    }
+}
+
+fn fallback_get_round(cache_key: &str, round_index: usize) -> Option<Vec<u8>> {
+    let m = fallback_splits().lock().unwrap();
+    let entry = m.iter().find(|e| e.cache_key == cache_key)?;
+    entry.rounds.get(round_index).cloned()
+}
 
 /// Native file picker (GTK dialog). Returns the metadata the frontend needs:
 /// absolute path + size + modified time (ms since epoch) for the cache key.
@@ -109,35 +140,30 @@ fn demo_file_info(path: String) -> Option<serde_json::Value> {
 /// Starts a native parse job for a demo file on disk. The file is read inside
 /// the worker thread so the GTK main loop never blocks.
 #[tauri::command]
-fn parse_demo_path(path: String) -> Result<u32, String> {
+fn parse_demo_path(path: String, cache_key: String) -> Result<u32, String> {
     if !path.to_ascii_lowercase().ends_with(".dem") {
         return Err("Not a .dem file".into());
     }
     let job = NEXT_JOB.fetch_add(1, Ordering::Relaxed) + 1;
-    log_line(&format!("native parse: job {} start {}", job, path));
-    if let Ok(mi) = std::fs::read_to_string("/proc/meminfo") {
-        if let Some(av) = mi.lines().find(|l| l.starts_with("MemAvailable")) {
-            log_line(&format!("native parse: {} ", av.trim()));
-        }
-    }
+    log_line(&format!("native parse: job {} path={}", job, path));
     let (tx, rx) = std::sync::mpsc::channel();
     let cancel_flag = Arc::new(AtomicBool::new(false));
     let job_flag = cancel_flag.clone();
     parse_jobs().lock().unwrap().insert(
         job,
-        ParseJob { stage: 0, tick: 0, total: 0, done: false, rx: Some(rx), _tx: Some(tx), cancel_flag: Some(cancel_flag.clone()) },
+        ParseJob { stage: 0, tick: 0, total: 0, done: false, rx: Some(rx), _tx: Some(tx), cancel_flag: Some(cancel_flag) },
     );
     let registry = parse_jobs();
     std::thread::spawn(move || {
+        log_line(&format!("native parse: job {} thread started", job));
         let bytes = match std::fs::read(&path) {
             Ok(b) => b,
             Err(e) => {
-                if let Ok(mut m) = registry.lock() {
-                    if let Some(j) = m.get_mut(&job) {
-                        j.done = true;
-                        if let Some(tx) = j._tx.take() {
-                            let _ = tx.send(Err(format!("Could not read demo file: {e}")));
-                        }
+                let mut m = registry.lock().unwrap();
+                if let Some(j) = m.get_mut(&job) {
+                    j.done = true;
+                    if let Some(tx) = j._tx.take() {
+                        let _ = tx.send(Err(format!("Could not read demo file: {e}")));
                     }
                 }
                 return;
@@ -146,9 +172,8 @@ fn parse_demo_path(path: String) -> Result<u32, String> {
         log_line(&format!("native parse: job {} file read ({} bytes)", job, bytes.len()));
         let started = std::time::Instant::now();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            cs2_demo_parser::parse_all_with(&bytes, 30, move |stage, tick, total| {
+            cs2_demo_parser::parse_replay_split(&bytes, 30, move |stage, tick, total| {
                 if job_flag.load(Ordering::Relaxed) {
-                    // Cancellation requested: abort the parse promptly.
                     panic!("parse cancelled");
                 }
                 if let Ok(mut m) = registry.lock() {
@@ -158,28 +183,37 @@ fn parse_demo_path(path: String) -> Result<u32, String> {
                         j.total = total;
                     }
                 }
-            }, true)
+            })
         }));
         let result = match result {
             Ok(r) => r,
             Err(_) => Err("parse cancelled".to_string()),
         };
         match &result {
-            Ok((replay, voice)) => log_line(&format!("native parse: job {} finished in {:.1}s (replay {} bytes, voice {} bytes)", job, started.elapsed().as_secs_f32(), replay.len(), voice.len())),
+            Ok(split) => log_line(&format!("native parse: job {} finished in {:.1}s (summary {} bytes, {} rounds, voice {} bytes)", job, started.elapsed().as_secs_f32(), split.summary.len(), split.rounds.len(), split.voice.len())),
             Err(e) => log_line(&format!("native parse: job {} FAILED: {}", job, e)),
         }
+        let send_result = match result {
+            Ok(split) => {
+                if let Err(e) = write_demo_cache(&cache_key, &split.summary, &split.rounds, &split.voice) {
+                    log_line(&format!("cache: write failed for {}: {}", cache_key, e));
+                    fallback_store(cache_key.clone(), split.rounds.clone());
+                }
+                Ok(SplitParseResult { summary: split.summary, rounds: split.rounds })
+            }
+            Err(e) => Err(e),
+        };
         if let Ok(mut m) = registry.lock() {
             if let Some(j) = m.get_mut(&job) {
                 j.done = true;
                 if let Some(tx) = j._tx.take() {
-                    let _ = tx.send(result);
+                    let _ = tx.send(send_result);
                 }
             }
         }
     });
     Ok(job)
 }
-
 
 #[tauri::command]
 fn parse_progress(job: u32) -> (u32, u32, u32, bool) {
@@ -210,31 +244,26 @@ fn parse_cancel(job: u32) -> bool {
 async fn parse_wait(job: u32) -> Result<tauri::ipc::Response, String> {
     tauri::async_runtime::spawn_blocking(move || {
         // CRITICAL: never block while holding the registry mutex — it is also
-        // locked by parse_progress, which runs on the GTK main thread. The
-        // previous version called recv_timeout INSIDE the lock, starving the
-        // whole window ("Not Responding" then force-quit). Take the receiver
-        // out under a quick lock, then wait with no lock held.
+        // locked by parse_progress, which runs on every poll tick.
         let rx = {
             let mut m = parse_jobs().lock().unwrap();
             match m.get_mut(&job) {
                 Some(j) => j.rx.take(),
-                None => return Err("unknown parse job".into()),
+                None => return Err("unknown job id".to_string()),
             }
         };
-        let Some(rx) = rx else { return Err("Demo loading cancelled".into()) };
+        let Some(rx) = rx else {
+            return Err("parse_wait already called for this job".to_string());
+        };
         loop {
             match rx.recv_timeout(std::time::Duration::from_millis(200)) {
                 Ok(result) => {
-                    let (replay, voice) = result?;
-                    log_line(&format!("native parse: job {} done, serving blob ({}+{} bytes)", job, replay.len(), voice.len()));
-                    let mut blob = Vec::with_capacity(4 + replay.len() + voice.len());
-                    blob.extend_from_slice(&(replay.len() as u32).to_le_bytes());
-                    blob.extend_from_slice(&replay);
-                    blob.extend_from_slice(&voice);
+                    let split = result?;
+                    log_line(&format!("native parse: job {} done, serving summary ({} bytes)", job, split.summary.len()));
                     if let Ok(mut m) = parse_jobs().lock() {
                         m.remove(&job);
                     }
-                    return Ok(tauri::ipc::Response::new(blob));
+                    return Ok(tauri::ipc::Response::new(split.summary));
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(_) => return Err("Demo loading cancelled".into()),
@@ -244,7 +273,7 @@ async fn parse_wait(job: u32) -> Result<tauri::ipc::Response, String> {
     .await
     .map_err(|e| format!("{e}"))?
 }
-// ------------------------------------------------------------- parse jobs ---
+
 
 // ---------------------------------------------------------------- run log ---
 // Every launch appends a diagnostic section to this file so we can see what
@@ -351,119 +380,77 @@ fn split_cache_payload(bytes: &[u8]) -> Option<(String, &[u8])> {
     if bytes.len() < 4 {
         return None;
     }
-    let key_len = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
-    if key_len > 1024 || bytes.len() < 4 + key_len {
+    let key_len = u32::from_le_bytes(bytes[0..4].try_into().ok()?) as usize;
+    if bytes.len() < 4 + key_len {
         return None;
     }
     let key = String::from_utf8(bytes[4..4 + key_len].to_vec()).ok()?;
     Some((key, &bytes[4 + key_len..]))
 }
 
-// ASYNC on purpose: a sync command's 281 MB raw response is delivered on
-// the GTK main thread and never reaches the webview (the app hung at the
-// cache-read step). async commands deliver exactly like parse_wait, which
-// is proven to work at this size. The raw bytes are cloned out of the
-// request first (async commands may not hold references across awaits).
-#[tauri::command]
-async fn cache_read(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
-    let raw: Option<Vec<u8>> = match request.body() {
-        tauri::ipc::InvokeBody::Raw(bytes) => Some(bytes.to_vec()),
-        _ => None,
-    };
-    Ok(tauri::async_runtime::spawn_blocking(move || cache_read_impl(raw))
-        .await
-        .map_err(|e| format!("{e}"))?)
+fn demo_cache_dir(key: &str) -> Option<std::path::PathBuf> {
+    Some(cache_dir()?.join("demos").join(cache_key_id(key)))
 }
 
-fn cache_read_impl(raw: Option<Vec<u8>>) -> tauri::ipc::Response {
-    let parsed = match raw.as_deref() {
-        Some(bytes) => split_cache_payload(bytes).and_then(|(key, _)| {
-            let dir = cache_dir()?;
-            match std::fs::read(dir.join(format!("{}.bin", cache_key_id(&key)))) {
-                Ok(b) => Some((key, b)),
-                Err(e) => {
-                    log_line(&format!("cache: READ ERROR {}: {}", cache_key_id(&key), e));
-                    None
-                }
-            }
-        }),
-        None => {
-            // The frontend sends an ArrayBuffer, which maps to a raw body — if
-            // that ever changes (silent cache misses), say so in the log.
-            log_line("cache: READ SKIPPED (invoke body was not raw bytes)");
-            None
-        }
-    };
-    match parsed {
-        Some((key, blob)) => {
-            log_line(&format!("cache: HIT {} ({} bytes)", key, blob.len()));
-            tauri::ipc::Response::new(blob)
-        }
-        None => {
-            if let Some(bytes) = raw {
-                if let Some((key, _)) = split_cache_payload(&bytes) {
-                    log_line(&format!("cache: MISS {}", key));
-                }
-            }
-            tauri::ipc::Response::new(Vec::new())
-        }
+fn write_demo_cache(key: &str, summary: &[u8], rounds: &[Vec<u8>], voice: &[u8]) -> Result<(), String> {
+    let dir = demo_cache_dir(key).ok_or("No cache dir")?;
+    let tmp = dir.with_extension("tmp");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| format!("{e}"))?;
+    std::fs::write(tmp.join("summary.msgpack"), summary).map_err(|e| format!("{e}"))?;
+    for (i, round) in rounds.iter().enumerate() {
+        std::fs::write(tmp.join(format!("round-{}.msgpack", i)), round).map_err(|e| format!("{e}"))?;
     }
+    if !voice.is_empty() {
+        std::fs::write(tmp.join("voice.bin"), voice).map_err(|e| format!("{e}"))?;
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::rename(&tmp, &dir).map_err(|e| format!("{e}"))?;
+    log_line(&format!("cache: WROTE {} (summary {} bytes, {} rounds, voice {} bytes)", key, summary.len(), rounds.len(), voice.len()));
+    Ok(())
+}
+
+// ASYNC on purpose: a sync command's raw response can be delivered on
+// the GTK main thread and never reach the webview for large payloads.
+// The key is cloned out of the request first (async commands may not
+// hold references across awaits).
+#[tauri::command]
+async fn cache_read_summary(key: String) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(dir) = demo_cache_dir(&key) else {
+            return tauri::ipc::Response::new(Vec::new());
+        };
+        match std::fs::read(dir.join("summary.msgpack")) {
+            Ok(bytes) => {
+                log_line(&format!("cache: HIT summary {} ({} bytes)", key, bytes.len()));
+                tauri::ipc::Response::new(bytes)
+            }
+            Err(_) => {
+                log_line(&format!("cache: MISS summary {}", key));
+                tauri::ipc::Response::new(Vec::new())
+            }
+        }
+    })
+    .await
+    .map_err(|e| format!("{e}"))
 }
 
 #[tauri::command]
-async fn cache_write(request: tauri::ipc::Request<'_>) -> Result<bool, String> {
-    let raw: Option<Vec<u8>> = match request.body() {
-        tauri::ipc::InvokeBody::Raw(bytes) => Some(bytes.to_vec()),
-        _ => None,
-    };
-    tauri::async_runtime::spawn_blocking(move || cache_write_impl(raw))
-        .await
-        .map_err(|e| format!("{e}"))
-}
-
-/// Keep the cache bounded (~280 MB per demo adds up fast): if the
-/// directory exceeds 4 GB, evict the oldest files until under 3 GB.
-fn evict_cache_dir(dir: &std::path::Path) {
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        let mut files: Vec<(std::time::SystemTime, u64, std::path::PathBuf)> = entries
-            .flatten()
-            .filter_map(|e| {
-                let md = e.metadata().ok()?;
-                if !md.is_file() { return None }
-                Some((md.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH), md.len(), e.path()))
-            })
-            .collect();
-        let mut total: u64 = files.iter().map(|f| f.1).sum();
-        if total > 4_000_000_000 {
-            files.sort();
-            for (_, size, path) in files {
-                if total <= 3_000_000_000 { break }
-                if std::fs::remove_file(&path).is_ok() { total -= size; }
+async fn cache_read_round(key: String, round_index: u32) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(dir) = demo_cache_dir(&key) {
+            if let Ok(bytes) = std::fs::read(dir.join(format!("round-{}.msgpack", round_index))) {
+                return tauri::ipc::Response::new(bytes);
             }
         }
-    }
-}
-
-fn cache_write_impl(raw: Option<Vec<u8>>) -> bool {
-    let parsed = raw.as_deref().and_then(split_cache_payload);
-    let Some((key, blob)) = parsed else { return false };
-    if blob.is_empty() {
-        return false;
-    }
-    let Some(dir) = cache_dir() else { return false };
-    let _ = std::fs::create_dir_all(&dir);
-    let path = dir.join(format!("{}.bin", cache_key_id(&key)));
-    match std::fs::write(&path, blob) {
-        Ok(_) => {
-            log_line(&format!("cache: STORED {} ({} bytes)", key, blob.len()));
-            evict_cache_dir(&dir);
-            true
+        if let Some(bytes) = fallback_get_round(&key, round_index as usize) {
+            return tauri::ipc::Response::new(bytes);
         }
-        Err(_) => false,
-    }
+        tauri::ipc::Response::new(Vec::new())
+    })
+    .await
+    .map_err(|e| format!("{e}"))
 }
-
-// ---------------------------------------------------------------- parse cache ---
 
 #[tauri::command]
 fn audio_log(line: String) {
@@ -655,7 +642,7 @@ fn main() {
     capture_stderr_into_run_log();
 
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![audio_log, cache_read, cache_write, demo_cache_key, pick_demo_file, demo_file_info, parse_demo_path, parse_progress, parse_cancel, parse_wait])
+        .invoke_handler(tauri::generate_handler![audio_log, cache_read_summary, cache_read_round, demo_cache_key, pick_demo_file, demo_file_info, parse_demo_path, parse_progress, parse_cancel, parse_wait])
         .register_uri_scheme_protocol("web", |_ctx, request| {
             serve_web_file(request.uri().path())
         })

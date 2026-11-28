@@ -317,9 +317,10 @@ export class WeaponViewmodel {
       const loader = makeGltfLoader()
       const cached = glbBytes.get(config.file)
       const gltf = cached
-        ? await new Promise<{ scene: THREE.Object3D; animations: THREE.AnimationClip[] }>((res, rej) =>
-            loader.parse(cached, '', g => res(g as never), rej))
-        : await loader.loadAsync(`/models/${config.file}`)
+      ? await new Promise<{ scene: THREE.Object3D; animations: THREE.AnimationClip[] }>((res, rej) =>
+      loader.parse(cached, '', g => res(g as never), rej))
+      : await loader.loadAsync(`/models/${config.file}`)
+      glbBytes.delete(config.file)
       return new WeaponViewmodel(config, gltf.scene, gltf.animations, arms)
     } catch (e) {
       vmLog('load-fail', `${config.label}: ${(e as Error)?.message ?? e}`)
@@ -398,7 +399,12 @@ export class WeaponViewmodel {
       this.arms.root.scale.setScalar(viewmodelRuntime.scale)
       this.arms.root.rotation.copy(viewmodelRuntime.rotation)
     }
-    if (t < this.lastT) this.queueIdx = this.queue.findIndex(e => e.t > t) // seeked backwards: play events from here forward
+    if (t < this.lastT) { // seeked backwards: play events from here forward
+      const at = this.queue.findIndex(e => e.t > t)
+      // No event after the seek point -> everything already fired: clamp to
+      // the end (findIndex's -1 would read queue[-1] and crash below).
+      this.queueIdx = at < 0 ? this.queue.length : at
+    }
     while (this.queueIdx < this.queue.length && this.queue[this.queueIdx].t <= t) {
       const ev = this.queue[this.queueIdx++]
       if (ev.kind === 'shot') {
@@ -560,6 +566,7 @@ vmLogStart()
 
 export class ViewmodelManager {
   private loaded = new Map<string, Promise<WeaponViewmodel | null>>()
+  private ready = new Map<string, WeaponViewmodel>()
   private camera: THREE.Camera | null = null
   private lastKey = ''
   private lastWeapon: string | null = null
@@ -613,7 +620,8 @@ export class ViewmodelManager {
           vm.attach(this.camera)
           vm.setHidden()
         }
-        return vm
+        if (vm) this.ready.set(key, vm)
+          return vm
       }).catch(e => {
         // A rejected load promise used to poison everything that awaited it:
         // the per-frame hide loop aborted (later weapons never hidden), the
@@ -739,49 +747,48 @@ export class ViewmodelManager {
     return out
   }
 
-  async update(t: number, dt: number, opts: { mode: string; weapon: string | undefined; alive: boolean; round: Round | undefined; followId: string; side?: 'CT' | 'T' }) {
+  update(
+    t: number,
+    dt: number,
+    opts: { mode: string; weapon: string | undefined; alive: boolean; round: Round | undefined; followId: string; side?: 'CT' | 'T'; onReady?: () => void }
+  ) {
     const config = opts.mode === 'pov' && opts.alive && opts.weapon ? WEAPON_VIEWMODELS[opts.weapon] : undefined
-    // Hide every other viewmodel first. NEVER await the load promises here:
-    // an in-flight load (KTX2 decode, seconds) blocked the whole per-frame
-    // update behind it — the freshly-switched-away weapon stayed visible for
-    // as long as the SLOWEST pending load took (the AK-47 ghost window in
-    // run.log: shown 23:20:33, hidden only 23:20:47 after the user had
-    // already switched back). Fire-and-forget: each weapon hides itself the
-    // moment its load resolves.
-    // The active instance's cache key is computable synchronously ("Faca"
-    // T/CT share a label but are two instances, so the comparison is by key).
     const activeFile = opts.side === 'CT' && config?.sideFiles?.CT ? config.sideFiles.CT : config?.file
     const activeKey = config && activeFile === config.file ? config.label : `${config?.label}@${activeFile}`
-    for (const [label, p] of this.loaded) {
-      if (label === activeKey) continue
-      void p.then(vm => vm?.update(t, dt, false, opts.side))
+
+    for (const [label, vm] of this.ready) {
+      if (label !== activeKey) vm.update(t, dt, false, opts.side)
     }
+    for (const [label, p] of this.loaded) {
+      if (label === activeKey || this.ready.has(label)) continue
+        void p.then(vm => vm?.update(t, dt, false, opts.side))
+    }
+
     if (!config) {
-      // No viewmodel to show (third-person / dead / knife): hide the shared
-      // arms too. Record the weapon-less state in lastKey so switching BACK
-      // to a weapon (knife -> AK) counts as a change and triggers the draw
-      // animation — without this the switch after a knife looked like no
-      // change at all and the weapon just popped in.
       if (this.arms) this.arms.root.visible = false
-      this.lastKey = `${opts.round?.number ?? -1}|${opts.followId}|`
-      return
+        this.lastKey = `${opts.round?.number ?? -1}|${opts.followId}|`
+        return
     }
     if (this.arms) this.arms.root.visible = true
-    const vm = await this.ensure(config, opts.side)
-    if (!vm) return
-    // Rebuild the queue when the round / followed player / weapon changes.
-    const key = `${opts.round?.number ?? -1}|${opts.followId}|${config.label}`
-    if (key !== this.lastKey) {
-      this.lastKey = key
-      vmLog('queue', `rebuild: round ${opts.round?.number ?? -1}, follow ${opts.followId}, weapon ${config.label}`)
-      vm.setEvents(ViewmodelManager.events(opts.round, opts.followId, config), t)
-      // The game re-deploys (draw animation) on spawn and every weapon
-      // switch — the viewmodel currently just pops in at the idle pose.
-      vm.drawOnce()
-      vmLog('draw', `${config.label}: deploy triggered on spawn/switch`)
-    }
-    vm.update(t, dt, true, opts.side)
-    this.sweepArmsGhost(vm)
+
+      const vm = this.ready.get(activeKey)
+      if (!vm) {
+        void this.ensure(config, opts.side).then(loaded => { if (loaded) opts.onReady?.() })
+        return
+      }
+
+      const key = `${opts.round?.number ?? -1}|${opts.followId}|${config.label}`
+      if (key !== this.lastKey) {
+        this.lastKey = key
+        vmLog('queue', `rebuild: round ${opts.round?.number ?? -1}, follow ${opts.followId}, weapon ${config.label}`)
+        vm.setEvents(ViewmodelManager.events(opts.round, opts.followId, config), t)
+        if (dt > 0) {
+          vm.drawOnce()
+          vmLog('draw', `${config.label}: deploy triggered on spawn/switch`)
+        }
+      }
+      vm.update(t, dt, true, opts.side)
+      this.sweepArmsGhost(vm)
   }
 
   attach(camera: THREE.Camera) {
