@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { crosshairDrawing, decodeCrosshair, fitCrosshair } from '@setposgg/cs2-crosshair'
 import { crosshairToCanvas } from '@setposgg/cs2-crosshair/renderers'
-import type { Replay, ReplaySummary, Round, RoundMeta, GrenadePath, PlayerState, PlayerConnectionEvent, KillEvent, MotionFrame, GameEvent, ThrowIndexEntry } from './schema'
+import type { Replay, ReplaySummary, Round, RoundMeta, GrenadePath, PlayerState, PlayerConnectionEvent, KillEvent, MotionFrame, GameEvent, ThrowIndexEntry, BombKeyframe } from './schema'
 import { radarCalibration, radarPoint } from './mapCalibration'
 import { decodeMsgpack } from './msgpack'
 import { ViewmodelManager, viewmodelRuntime, WEAPON_VIEWMODELS, VIEWMODEL_CAMERA_FOV } from './viewmodel'
@@ -52,7 +52,39 @@ function equipmentIcon(label:string) {
 const typeName: Record<string, string> = { smoke: 'Smoke', fire: 'Molotov / Incendiary', he: 'HE grenade', flash: 'Flashbang', decoy: 'Decoy' }
 const kindColor: Record<string, string> = { smoke: '#8fa6b3', fire: '#ff7449', he: '#e8b552', flash: '#f0e58b', decoy: '#ab83df' }
 function KillfeedIcon({file,label}:{file:string;label:string}) { return <img className="killfeed-icon" src={`/icons/cs2/${file}.svg`} alt={label} title={label}/> }
-const tagWorldPosition = new THREE.Vector3()
+const XRAY_CT_COLOR = '#5cb2ff'
+const XRAY_T_COLOR = '#f5a638'
+function makeXrayMaterial(side: 'CT' | 'T') {
+  const color = side === 'CT' ? XRAY_CT_COLOR : XRAY_T_COLOR
+  return new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(color) } },
+    vertexShader: `
+      varying vec3 vNormal;
+      varying vec3 vWorldPos;
+      void main(){
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      varying vec3 vNormal;
+      varying vec3 vWorldPos;
+      void main(){
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float rim = pow(1.0 - abs(dot(normalize(vNormal), viewDir)), 2.2);
+        float a = mix(0.18, 0.85, rim);
+        gl_FragColor = vec4(uColor * a, a);
+      }
+    `,
+    depthTest: true,
+    depthFunc: THREE.GreaterDepth,
+    depthWrite: false,
+    transparent: true,
+  })
+}
 type ThrowRow = { roundIndex: number; meta: RoundMeta; path: GrenadePath; index: number }
 type HudPlayerState = PlayerState & { disconnected?: boolean }
 type SmokeCloud = { mesh: THREE.Mesh; start: number; end: number }
@@ -63,8 +95,8 @@ type FpsStats = { enabled:boolean; startedAt:number; endedAt:number; sampleStart
 // a replaySummary loads; the render loop applies the followed player's own framing.
 const vmPlayerSettings = new Map<string, { fov: number; offset: [number, number, number] }>()
 
-type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera }
-type SceneRuntime = { round?: Round; row?: ThrowRow; timeRef: React.MutableRefObject<number>; cameraMode: string; followId: string; playing: boolean; fpsEnabled:boolean; lookOffset:React.MutableRefObject<{yaw:number;pitch:number}>; movementKeys:React.MutableRefObject<Set<string>>; connectionHistory:Map<string,PlayerConnectionEvent[]>; demoTickRate:number }
+type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined }
+type SceneRuntime = { round?: Round; row?: ThrowRow; timeRef: React.MutableRefObject<number>; cameraMode: string; followId: string; playing: boolean; speed:number; fpsEnabled:boolean; xrayEnabled:boolean; lookOffset:React.MutableRefObject<{yaw:number;pitch:number}>; movementKeys:React.MutableRefObject<Set<string>>; connectionHistory:Map<string,PlayerConnectionEvent[]>; demoTickRate:number }
 
 const RecordedCrosshair=memo(function RecordedCrosshair({code}:{code?:string}) {
   const ref=useRef<HTMLCanvasElement>(null)
@@ -91,25 +123,155 @@ const radarImpactCache = new WeakMap<Round, WeakMap<GrenadePath, GrenadeImpact |
 function formatClock(seconds:number){const n=Math.max(0,Math.floor(seconds));return`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`}
 function roundGameClock(meta:Pick<RoundMeta,'startTick'|'freezeStartTick'>,t:number,demoTickRate:number){const rate=demoTickRate||64,freeze=Math.max(0,(meta.startTick-meta.freezeStartTick)/rate);return formatClock(t<freeze?freeze-t:115-(t-freeze))}
 
-function makeNameTag(name: string, side: 'CT' | 'T') {
-  const text = name || 'Player'
-  const font = '700 62px Arial, sans-serif'
-  const measureCanvas = document.createElement('canvas')
-  const measureContext = measureCanvas.getContext('2d')!
-  measureContext.font = font
-  const width = Math.min(512, Math.max(112, Math.ceil(measureContext.measureText(text).width + 52)))
-  const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = 112
-  const ctx = canvas.getContext('2d')!
-  const boxWidth = width - 12
-  ctx.fillStyle = 'rgba(8, 13, 19, 0.88)'; ctx.beginPath(); ctx.roundRect(6, 13, boxWidth, 82, 16); ctx.fill()
-  ctx.strokeStyle = side === 'CT' ? '#78b9ed' : '#f0ae69'; ctx.lineWidth = 5; ctx.beginPath(); ctx.roundRect(6, 13, boxWidth, 82, 16); ctx.stroke()
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = font; ctx.fillStyle = '#fff'; ctx.fillText(text, width / 2, 55, boxWidth - 36)
-  const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false }))
-  const baseWidth = .044 * width / canvas.height
-  sprite.scale.set(baseWidth, .044, 1); sprite.position.set(0, 48, 0); sprite.renderOrder = 10
-  sprite.userData.baseWidth = baseWidth
-  return sprite
+// 2D label scratch objects (reused every frame, zero allocations)
+const labelWorld = new THREE.Vector3()
+const labelTarget = new THREE.Vector3()
+const labelDir = new THREE.Vector3()
+const labelRaycaster = new THREE.Raycaster()
+const labelHits: THREE.Intersection[] = []
+
+// CS2 competitive teammate colors (schema: 0 green, 1 yellow, 2 orange, 3 purple, 4 blue)
+const COMP_COLORS = ['#5cd675', '#f0d848', '#f09438', '#b86ef0', '#62a8ff']
+const LABEL_CT_COLOR = '#74b8ff'
+const LABEL_T_COLOR = '#eb9c42'
+
+// One shared <img> per icon src; the 2D label pass draws them onto the canvas.
+// The on-disk SVGs already fill with white, so drawImage yields crisp icons.
+const labelIconCache = new Map<string, HTMLImageElement>()
+function getLabelIcon(src: string, onLoad?: () => void) {
+  let img = labelIconCache.get(src)
+  if (!img) {
+    img = new Image()
+    if (onLoad) img.onload = () => { onLoad() }
+    img.src = src
+    labelIconCache.set(src, img)
+  }
+  return img.complete && img.naturalWidth > 0 ? img : null
+}
+
+function drawPlayerLabels(api: SceneApi, canvas: HTMLCanvasElement, runtime: SceneRuntime) {
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  const dpr = window.devicePixelRatio || 1
+  const w = canvas.clientWidth, h = canvas.clientHeight
+  if (!w || !h) return
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.clearRect(0, 0, w, h)
+
+  const mode = runtime.cameraMode
+  const followedId = api.labelFollowId
+  const followedSide = api.labelFollowedSide
+  const cam = api.camera
+  const bombCarrierId = api.bombCarrierId
+
+  for (const state of api.labelPlayers) {
+    if (!state.alive) continue
+    if (mode === 'pov' && state.steamId === followedId) continue
+
+    // Head anchor in world space; reused for projection and distance scale.
+    labelTarget.set(state.x, state.z + 75, -state.y)
+    const dist = cam.position.distanceTo(labelTarget)
+    labelWorld.copy(labelTarget).project(cam)
+    if (labelWorld.z > 1 || labelWorld.z < -1) continue
+    const sx = (labelWorld.x * 0.5 + 0.5) * w
+    const sy = (-labelWorld.y * 0.5 + 0.5) * h
+    if (sx < -120 || sx > w + 120 || sy < -120 || sy > h + 120) continue
+
+    // CS2 visibility rule: occluded labels are hidden unless x-ray is on.
+    if (!runtime.xrayEnabled && api.mesh && (mode !== 'pov' || state.side !== followedSide)) {
+      labelTarget.set(state.x, state.z + 56, -state.y)
+      labelDir.copy(labelTarget).sub(cam.position)
+      const rayDist = labelDir.length()
+      if (rayDist > 0.001) {
+        labelDir.multiplyScalar(1 / rayDist)
+        labelRaycaster.set(cam.position, labelDir)
+        labelRaycaster.far = rayDist - 12
+        labelHits.length = 0
+        const hits = labelRaycaster.intersectObject(api.mesh, true, labelHits)
+        labelRaycaster.far = Infinity
+        if (hits.length > 0 && hits[0].distance < rayDist - 12) continue
+      }
+    }
+
+    const meta = api.labelNames.get(state.steamId)
+    const name = meta?.name ?? 'Player'
+    const teamColor = state.side === 'CT' ? LABEL_CT_COLOR : LABEL_T_COLOR
+    const comp = meta?.compColor
+    // compColor labels teammates (or everyone outside POV); enemies keep the
+    // plain team color, exactly like the CS2 spectator overlay.
+    const color = comp !== undefined && comp >= 0 && comp < COMP_COLORS.length && (mode !== 'pov' || state.side === followedSide) ? COMP_COLORS[comp] : teamColor
+
+    const scale = THREE.MathUtils.clamp(1.15 - (dist - 200) / 2200 * 0.55, 0.55, 1.15)
+    ctx.save()
+    ctx.translate(sx, sy)
+    ctx.scale(scale, scale)
+    ctx.lineJoin = 'round'
+    ctx.textAlign = 'center'
+
+    // Row 4 — ▼ marker, tip touching the head anchor.
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.lineTo(-4.5, -6)
+    ctx.lineTo(4.5, -6)
+    ctx.closePath()
+    ctx.lineWidth = 1
+    ctx.strokeStyle = 'rgba(0,0,0,0.85)'
+    ctx.stroke()
+    ctx.fillStyle = color
+    ctx.fill()
+
+    // Row 3 — health percentage.
+    const hp = Math.max(0, Math.min(100, Math.round(state.health)))
+    ctx.font = '700 11px Arial, sans-serif'
+    ctx.textBaseline = 'bottom'
+    ctx.shadowColor = 'rgba(0,0,0,0.85)'
+    ctx.shadowBlur = 3
+    ctx.lineWidth = 2.5
+    ctx.strokeStyle = 'rgba(0,0,0,0.85)'
+    ctx.strokeText(`${hp}%`, 0, -9)
+    ctx.fillStyle = hp <= 25 ? '#ff4d4d' : '#d6e6f5'
+    ctx.fillText(`${hp}%`, 0, -9)
+    ctx.shadowBlur = 0
+
+    // Row 2 — player name.
+    ctx.font = '700 13px Arial, sans-serif'
+    ctx.lineWidth = 3
+    ctx.shadowColor = 'rgba(0,0,0,0.85)'
+    ctx.shadowBlur = 3
+    ctx.strokeText(name, 0, -22)
+    ctx.fillStyle = color
+    ctx.fillText(name, 0, -22)
+    ctx.shadowBlur = 0
+
+    // Row 1 — equipment icon strip (defuser/C4 · grenades · main gun).
+    const icons: { img: HTMLImageElement; h: number; w: number }[] = []
+    const push = (src: string, h: number) => {
+      const img = getLabelIcon(src, () => api.invalidate())
+      if (img) icons.push({ img, h, w: 0 })
+    }
+    if (state.side === 'CT' && state.defuser) push('/icons/cs2/defuser.svg', 12)
+    else if (state.steamId === bombCarrierId || state.weapon === 'C4') push('/icons/cs2/c4.svg', 12)
+    for (const g of state.grenades ?? []) { const src = equipmentIcon(g); if (src) push(src, 12) }
+    const gun = rosterGun(state)
+    if (gun !== '--') { const src = equipmentIcon(gun); if (src) push(src, 14) }
+    if (icons.length) {
+      let totalWidth = 0
+      for (const icon of icons) { icon.w = icon.h * (icon.img.naturalWidth / icon.img.naturalHeight); totalWidth += icon.w }
+      totalWidth += 3 * (icons.length - 1)
+      let x = -totalWidth / 2
+      ctx.shadowColor = 'rgba(0,0,0,0.85)'
+      ctx.shadowBlur = 2.5
+      ctx.shadowOffsetY = 1
+      for (const icon of icons) {
+        ctx.drawImage(icon.img, x, -36 - icon.h, icon.w, icon.h)
+        x += icon.w + 3
+      }
+      ctx.shadowColor = 'transparent'
+      ctx.shadowBlur = 0
+      ctx.shadowOffsetY = 0
+    }
+    ctx.restore()
+  }
 }
 
 function firstPointAtOrAfter<T extends {t:number}>(points: readonly T[], time: number) {
@@ -215,13 +377,21 @@ function ensureProjectileModel(api: SceneApi, kind: string) {
   projectileModelLoads.set(kind, load)
 }
 
-function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number) {
+function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=dt) {
   const t=runtime.timeRef.current,players=samplePlayers(runtime.round,t)
   const demoTick=Math.floor((runtime.round?.freezeStartTick??0)+t*runtime.demoTickRate)
-  for(const mesh of api.playerMeshes.values())mesh.visible=false
-  for(const state of players){const mesh=api.playerMeshes.get(state.steamId);if(mesh){const connection=latestAtOrBefore(runtime.connectionHistory.get(state.steamId),demoTick);if(connection?.connected===false)continue;mesh.visible=state.alive;if(mesh.userData.side!==state.side){(mesh.material as THREE.MeshStandardMaterial).color.set(state.side==='CT'?'#75a9e7':'#e9a05e');mesh.userData.side=state.side}mesh.position.set(state.x,state.z+29,-state.y);mesh.rotation.y=THREE.MathUtils.degToRad(state.yaw)}}
-  for(const object of api.trajectories.children){const line=object as THREE.Line;line.visible=t>=line.userData.startTime&&t<=line.userData.endTime+4}
   const row=runtime.row
+  const id=runtime.followId||row?.path.throwerSteamId||'',followed=players.find(p=>p.steamId===id),mode=runtime.cameraMode
+  api.labelPlayers=players; api.labelFollowId=id; api.labelFollowedSide=followed?.side??null
+  // Latest C4 keyframe at or before t: 'carried' exposes the carrier for the
+  // 2D label icon row (the demo never lists C4 in grenades). Keyframes are
+  // in tick order, so a single forward scan picks the newest one.
+  let bombFrame: BombKeyframe|undefined
+  for(const frame of runtime.round?.bomb??[]) if(frame.t<=t) bombFrame=frame
+  api.bombCarrierId=bombFrame?.state==='carried'?bombFrame.carrierSteamId:undefined
+  for(const mesh of api.playerMeshes.values()){mesh.visible=false;const xg=mesh.children.find(c=>c.userData.isXray) as THREE.Group|undefined;if(xg)xg.visible=false}
+  for(const state of players){const mesh=api.playerMeshes.get(state.steamId);if(!mesh)continue;const connection=latestAtOrBefore(runtime.connectionHistory.get(state.steamId),demoTick);if(connection?.connected===false)continue;mesh.visible=state.alive;if(mode==='pov'&&state.steamId===id)mesh.visible=false;if(mesh.userData.side!==state.side){(mesh.material as THREE.MeshStandardMaterial).color.set(state.side==='CT'?'#75a9e7':'#e9a05e');mesh.userData.side=state.side;const xg2=mesh.children.find(c=>c.userData.isXray) as THREE.Group|undefined;const xmat=xg2?.userData.material as THREE.ShaderMaterial|undefined;xmat?.uniforms.uColor.value.set(state.side==='CT'?XRAY_CT_COLOR:XRAY_T_COLOR)}const xrayGroup=mesh.children.find(c=>c.userData.isXray) as THREE.Group|undefined; if(xrayGroup) xrayGroup.visible=runtime.xrayEnabled&&mesh.visible;mesh.position.set(state.x,state.z+29,-state.y);mesh.rotation.y=THREE.MathUtils.degToRad(state.yaw)}
+  for(const object of api.trajectories.children){const line=object as THREE.Line;line.visible=t>=line.userData.startTime&&t<=line.userData.endTime+4}
   for(const smoke of api.smokes){const age=t-smoke.start,remaining=smoke.end-t;smoke.mesh.visible=age>=0&&remaining>0;if(smoke.mesh.visible)smoke.mesh.scale.setScalar(Math.min(1,Math.max(.01,age/1.1)))}
   let flight: { x:number;y:number;z:number } | null = null
   if(row&&row.path.points.length){const points=row.path.points,first=points[0],last=points[points.length-1];if(t>=first.t&&t<last.t){let next=firstPointAtOrAfter(points,t);if(next>=points.length)next=points.length-1;const a=points[Math.max(0,next-1)],b=points[next],f=THREE.MathUtils.clamp((t-a.t)/Math.max(.0001,b.t-a.t),0,1);flight={x:THREE.MathUtils.lerp(a.x,b.x,f),y:THREE.MathUtils.lerp(a.z,b.z,f),z:-THREE.MathUtils.lerp(a.y,b.y,f)}}}
@@ -244,7 +414,6 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number) {
     api.projectile.visible = false
     for (const mesh of api.projectileModels.values()) mesh.visible = false
   }
-  const id=runtime.followId||row?.path.throwerSteamId||'',followed=players.find(p=>p.steamId===id),mode=runtime.cameraMode
   api.controls.enabled=mode==='free'
   if(mode==='pov'&&followed){const origin=new THREE.Vector3(followed.x,followed.z+64,-followed.y),exact=row?.path.throwerSteamId===id&&row.path.throw&&row.path.points[0]&&Math.abs(t-row.path.points[0].t)<.12?row.path.throw:undefined,pitch=THREE.MathUtils.clamp(THREE.MathUtils.degToRad(exact?.pitch??followed.pitch??0),-1.48,1.48),yaw=THREE.MathUtils.degToRad(exact?.yaw??followed.yaw),dir=new THREE.Vector3(Math.cos(pitch)*Math.cos(yaw),-Math.sin(pitch),-Math.cos(pitch)*Math.sin(yaw));api.camera.position.copy(origin);api.camera.lookAt(origin.clone().add(dir));api.controls.target.copy(origin.clone().add(dir.multiplyScalar(128)))}
   if(mode==='follow'&&followed){const yaw=THREE.MathUtils.degToRad(followed.yaw),target=new THREE.Vector3(followed.x,followed.z+34,-followed.y);api.camera.position.set(followed.x-Math.cos(yaw)*170,followed.z+125,-followed.y+Math.sin(yaw)*170);api.camera.lookAt(target);api.controls.target.copy(target)}
@@ -253,7 +422,8 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number) {
   if(mode==='free'){const forward=api.camera.getWorldDirection(new THREE.Vector3()).normalize();const right=forward.clone().cross(new THREE.Vector3(0,1,0)).normalize(),move=new THREE.Vector3();const keys=runtime.movementKeys.current;if(keys.has('w'))move.add(forward);if(keys.has('s'))move.sub(forward);if(keys.has('d'))move.add(right);if(keys.has('a'))move.sub(right);if(move.lengthSq()){move.normalize().multiplyScalar((keys.has('shift')?900:360)*dt);api.camera.position.add(move);api.controls.target.add(move)}}
   // First-person weapon viewmodels. The manager decides which registered
   // weapon (if any) the followed player is holding and drives its clips.
-  api.viewmodel?.update(t,dt,{mode,weapon:followed?.weapon,alive:!!followed?.alive,round:runtime.round,followId:runtime.followId||runtime.row?.path.throwerSteamId||'',side:followed?.side})
+  // Use demoDt so animations freeze when paused and follow playback speed.
+  api.viewmodel?.update(t,demoDt,{mode,weapon:followed?.weapon,alive:!!followed?.alive,round:runtime.round,followId:runtime.followId||runtime.row?.path.throwerSteamId||'',side:followed?.side,onReady:()=>api.invalidate()})
   // Render with the followed player's OWN viewmodel settings (the game
   // replicates viewmodel_fov + offsets on the pawn). Baseline = the Classic
   // preset (fov 68, offset 2.5/0/-1.5) which the rig's shipped transform is
@@ -273,17 +443,14 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number) {
       rt.position.set(px, py, pz)
     }
   }
-  for(const mesh of api.playerMeshes.values()){if(!mesh.visible)continue;const tag=mesh.children.find(child=>child.userData.isNameTag) as THREE.Sprite|undefined;if(!tag)continue;mesh.getWorldPosition(tagWorldPosition);const distance=api.camera.position.distanceTo(tagWorldPosition),factor=THREE.MathUtils.clamp(.72+(distance-180)/1900*.55,.72,1.27);tag.scale.set((Number(tag.userData.baseWidth)||.2)*factor,.044*factor,1)}
   api.lastMode=mode
 }
 
-const UtilityPanel=memo(function UtilityPanel({visibleThrows,selected,onWatch,playerMeta,filter,setFilter,roundFilter,setRoundFilter,replaySummary}: {visibleThrows:ThrowRow[];selected:ThrowRow|null;onWatch:(row:ThrowRow)=>void;playerMeta:(id:string|null)=>string;filter:string;setFilter:(v:string)=>void;roundFilter:string;setRoundFilter:(v:string)=>void;replaySummary:ReplaySummary|null}) {
+const UtilityPanel=memo(function UtilityPanel({visibleThrows,selected,onWatch,playerMeta,filter,setFilter,roundFilter,setRoundFilter,replaySummary}: {visibleThrows:ThrowRow[];selected:ThrowRow|null;onWatch:(row:ThrowRow)=>void;playerMeta:(id:string|null)=>string;filter:string;setFilter:(value:string)=>void;roundFilter:string;setRoundFilter:(value:string)=>void;replaySummary:ReplaySummary|null}) {
   const demoTickRate=replaySummary?.demoTickRate??64
   return <aside className="utility-panel">
-    <div className="utility-header"><span>Utility focus</span><strong>{visibleThrows.length} throws</strong></div>
-    <div className="filter-row"><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All utility</option>{Object.keys(typeName).map(k=><option key={k} value={k}>{typeName[k]}</option>)}</select><select value={roundFilter} onChange={e=>setRoundFilter(e.target.value)}><option value="all">All rounds</option>{replaySummary?.rounds.map(r=><option key={r.number} value={String(r.number)}>Round {r.number}</option>)}</select></div>
-    <div className="utility-list">{visibleThrows.length?visibleThrows.map(row=><button key={`${row.meta.number}-${row.index}`} className={`throw-row ${selected===row?'selected':''}`} onClick={()=>onWatch(row)}><span className={`throw-type ${row.path.kind}`}>{typeName[row.path.kind]??row.path.kind}</span><div><strong>{playerMeta(row.path.throwerSteamId)}</strong><span>R{row.meta.number} · {roundGameClock(row.meta, row.path.points[0]?.t ?? 0, demoTickRate)} · {typeName[row.path.kind] ?? row.path.kind}{row.path.throw?.jump ? ' · jump throw' : ''}</span></div></button>):<div className="empty">No utility throws found. Parse a demo with HE, molotov, smoke, or flashbang throws.</div>}</div>
-    <div className="utility-detail">{selected?<><span>{typeName[selected.path.kind] ?? selected.path.kind} · {playerMeta(selected.path.throwerSteamId)} · {selected.path.points.length} trajectory samples</span><button onClick={()=>onWatch(selected)}>WATCH THROW POV</button></>:<span>Choose a utility throw to inspect its recorded release view.</span>}</div>
+      <div className="panel-head"><h2>Utility throws</h2></div>
+      <div className="filter-row"><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All utility</option>{Object.keys(typeName).map(k=><option key={k} value={k}>{typeName[k]}</option>)}</select><select value={roundFilter} disabled={!replaySummary} onChange={e=>setRoundFilter(e.target.value)}><option value="all">All rounds</option>{replaySummary?.rounds.map(r=><option key={r.number} value={String(r.number)}>Round {r.number}</option>)}</select></div><div className="throw-list">{visibleThrows.map((row,i)=><button key={`${row.meta.number}-${row.index}-${i}`} className={`throw-card ${selected===row?'chosen':''}`} onClick={()=>onWatch(row)}><span className="throw-icon">*</span><span className="throw-main"><strong>{typeName[row.path.kind] ?? row.path.kind}</strong><small>{playerMeta(row.path.throwerSteamId)} · R{row.meta.number}</small></span><span className="throw-time">{row.path.points[0]?roundGameClock(row.meta,row.path.points[0].t,demoTickRate):'--:--'}</span></button>)}{!visibleThrows.length&&<div className="list-empty">{replaySummary?'No throws for this filter.':'Load a demo to populate throws.'}</div>}</div><div className="selected-summary"><div className="eyebrow">SELECTED THROW</div>{selected?<><strong>{typeName[selected.path.kind]} · Round {selected.meta.number}</strong><span>{playerMeta(selected.path.throwerSteamId)} · {selected.path.points.length} trajectory samples</span><button onClick={()=>onWatch(selected)}>WATCH THROW POV</button></>:<span>Choose a utility throw to inspect its recorded release view.</span>}</div>
   </aside>
 })
 
@@ -293,6 +460,18 @@ function App() {
   const roundCacheRef = useRef<Map<number, Round>>(new Map())
   const cacheKeyRef = useRef('')
   const roundFetchGen = useRef(0)
+  const activeRoundIndexRef = useRef(0)
+  const inFlightRoundRef = useRef(new Map<number, Promise<Round | null>>())
+  const cacheRound = (idx: number, round: Round) => {
+    const cache = roundCacheRef.current
+    if (cache.has(idx)) cache.delete(idx)
+    cache.set(idx, round)
+    while (cache.size > 4) {
+      const evict = [...cache.keys()].find(k => k !== idx && k !== activeRoundIndexRef.current)
+      if (evict === undefined) break
+      cache.delete(evict)
+    }
+  }
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
@@ -377,6 +556,7 @@ function App() {
   const [fpsDisplay,setFpsDisplay]=useState({current:0,average:0})
   const fpsStatsRef=useRef<FpsStats>({enabled:false,startedAt:0,endedAt:0,sampleStart:0,sampleFrames:0,frames:0,current:0,average:0,min:Infinity,max:0,playingFrames:0,playingMs:0,pausedFrames:0,pausedMs:0,motionTickTransitions:0,repeatedPoseFrames:0,skippedMotionTicks:0,followedTransformChanges:0,playbackClockAdvances:0,playbackClockSameRenders:0,playbackTimelineDelta:0,lastClockTime:null,lastMotionRound:null,lastMotionTick:null,lastFollowId:"",lastFollowTransform:null})
   const [cameraMode, setCameraMode] = useState<'pov'|'follow'|'tactical'|'free'>('pov')
+  const [xrayEnabled, setXrayEnabled] = useState(true)
   const [topChromeVisible,setTopChromeVisible]=useState(true)
   const [bottomChromeVisible,setBottomChromeVisible]=useState(true)
   const topChromeTimer=useRef<number|undefined>(undefined)
@@ -411,6 +591,7 @@ function App() {
   },[])
   const inputRef = useRef<HTMLInputElement>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
+  const labelsCanvasRef = useRef<HTMLCanvasElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<HTMLDivElement>(null)
   const radarMapRef = useRef<HTMLDivElement>(null)
@@ -418,7 +599,7 @@ function App() {
   const killfeedMounted = useRef(false)
   const killfeedContext = useRef<{ replaySummary:ReplaySummary|null; round:Round|null }>({replaySummary:null,round:null})
   const sceneApi = useRef<SceneApi | null>(null)
-  const runtimeRef=useRef<SceneRuntime>({timeRef,cameraMode,followId,playing,fpsEnabled,lookOffset,movementKeys,connectionHistory:new Map(),demoTickRate:64})
+  const runtimeRef=useRef<SceneRuntime>({timeRef,cameraMode,followId,playing,speed,fpsEnabled,xrayEnabled,lookOffset,movementKeys,connectionHistory:new Map(),demoTickRate:64})
 
   const handleViewerPointerMove=(event:React.PointerEvent<HTMLDivElement>)=>{
     if(document.fullscreenElement!==viewerRef.current)return
@@ -456,15 +637,22 @@ function App() {
 
   const fetchRound=useCallback(async (roundIndex:number):Promise<Round|null>=>{
     const cached=roundCacheRef.current.get(roundIndex)
-    if(cached) return cached
+    if(cached){ cacheRound(roundIndex,cached); return cached }
+    const inflight=inFlightRoundRef.current.get(roundIndex)
+    if(inflight) return inflight
     const invoke=nativeApi.current
     const key=cacheKeyRef.current
     if(!invoke||!key) return null
-    const bytes=await invoke('cache_read_round',{key,roundIndex}) as ArrayBuffer|Uint8Array|number[]
-    const arr=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes as ArrayBuffer)
-    const round=decodeMsgpack(arr) as Round
-    roundCacheRef.current.set(roundIndex,round)
-    return round
+    const promise=(async()=>{
+      const bytes=await invoke('cache_read_round',{key,roundIndex}) as ArrayBuffer|Uint8Array|number[]
+      const arr=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes as ArrayBuffer)
+      if(arr.byteLength===0) return null
+      const round=decodeMsgpack(arr) as Round
+      cacheRound(roundIndex,round)
+      return round
+    })().finally(()=>{ inFlightRoundRef.current.delete(roundIndex) })
+    inFlightRoundRef.current.set(roundIndex,promise)
+    return promise
   },[])
 
   async function applySummary(summary:ReplaySummary,generation:number,cacheKey:string){
@@ -684,12 +872,17 @@ function App() {
   function seekTo(value:number){timeRef.current=value;setTime(value)}
 
   const activeRoundIndex = selected?.roundIndex ?? roundIndex
+  activeRoundIndexRef.current = activeRoundIndex
   useEffect(() => {
     if (!replaySummary) { setActiveRound(null); return }
     const idx = activeRoundIndex
     if (idx < 0 || idx >= replaySummary.rounds.length) { setActiveRound(null); return }
+    const prefetchNext = () => {
+      const next = idx + 1
+      if (next < replaySummary.rounds.length && !roundCacheRef.current.has(next)) setTimeout(() => { void fetchRound(next) }, 150)
+    }
     const cached = roundCacheRef.current.get(idx)
-    if (cached) { setActiveRound(cached); return }
+    if (cached) { cacheRound(idx,cached); setActiveRound(cached); prefetchNext(); return }
     const gen = ++roundFetchGen.current
     const invoke = nativeApi.current
     const key = cacheKeyRef.current
@@ -700,14 +893,15 @@ function App() {
         if (roundFetchGen.current !== gen) return
         const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes as ArrayBuffer)
         const round = decodeMsgpack(arr) as Round
-        roundCacheRef.current.set(idx, round)
+        cacheRound(idx, round)
         setActiveRound(round)
+        prefetchNext()
       } catch {
         if (roundFetchGen.current !== gen) return
         setActiveRound(null)
       }
     })()
-  }, [replaySummary, activeRoundIndex])
+  }, [replaySummary, activeRoundIndex, fetchRound])
   const soundCues=useMemo(()=>{
     if(!activeRound)return []
     const cues=activeRound.events.flatMap(event=>{
@@ -838,7 +1032,14 @@ function App() {
       markers.splice(i,1)
     }
   }
-  useEffect(()=>{sceneApi.current?.invalidate()},[replaySummary,activeRound,selected,time,cameraMode,followId,playing,fpsEnabled])
+  useEffect(()=>{sceneApi.current?.invalidate()},[replaySummary,activeRound,selected,time,cameraMode,followId,playing,fpsEnabled,xrayEnabled])
+  useEffect(()=>{
+    const api=sceneApi.current
+    if(!api) return
+    const names=new Map<string,{name:string;compColor?:number}>()
+    for(const p of replaySummary?.players??[]) names.set(p.steamId,{name:p.name??'Player',compColor:p.compColor})
+    api.labelNames=names
+  },[replaySummary])
   const roundEnd=activeRound?.frames.at(-1)?.t ?? activeRound?.postEndTick ?? 1
   const freezeDuration=activeRound&&replaySummary?Math.max(0,(activeRound.startTick-activeRound.freezeStartTick)/replaySummary.demoTickRate):15
   const liveElapsed=Math.max(0,time-freezeDuration)
@@ -866,7 +1067,7 @@ function App() {
   const currentDemoTick=Math.floor((activeRound?.freezeStartTick??0)+time*(replaySummary?.demoTickRate??64))
   const playerHistory=useMemo(()=>{const history=new Map<string,{tick:number;state:PlayerState}[]>();for(const frame of activeRound?.frames??[])for(const state of frame.players){const samples=history.get(state.steamId)??[];samples.push({tick:frame.tick,state});history.set(state.steamId,samples)}return history},[activeRound])
   const connectionHistory=useMemo(()=>{const history=new Map<string,PlayerConnectionEvent[]>();for(const event of replaySummary?.connections??[]){const events=history.get(event.steamId)??[];events.push(event);history.set(event.steamId,events)}for(const events of history.values())events.sort((a,b)=>a.tick-b.tick);return history},[replaySummary])
-  runtimeRef.current={round:activeRound??undefined,row:selected??undefined,timeRef,cameraMode,followId,playing,fpsEnabled,lookOffset,movementKeys,connectionHistory,demoTickRate:replaySummary?.demoTickRate??64}
+  runtimeRef.current={round:activeRound??undefined,row:selected??undefined,timeRef,cameraMode,followId,playing,speed,fpsEnabled,xrayEnabled,lookOffset,movementKeys,connectionHistory,demoTickRate:replaySummary?.demoTickRate??64}
   const currentSideByTeamStart=useMemo(()=>{
     const counts:Record<'CT'|'T',{CT:number;T:number}>={CT:{CT:0,T:0},T:{CT:0,T:0}}
     for(const state of livePlayers){
@@ -1013,7 +1214,7 @@ function App() {
   function changeRound(direction:number) { gotoRound(roundIndex+direction) }
   async function toggleFullscreen(){const target=viewerRef.current;if(!target)return;if(document.fullscreenElement)await document.exitFullscreen();else await target.requestFullscreen()}
 
-  useEffect(()=>{const handler=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;const tag=target?.tagName;const isTextEntry=tag==='INPUT'||tag==='TEXTAREA'||target?.isContentEditable;if(isTextEntry)return;const key=event.key.toLowerCase();if(event.code==='Space'||key===' '){event.preventDefault();if(!event.repeat)togglePlayback();return}if(key==='f'){event.preventDefault();if(!event.repeat)void toggleFullscreen();return}if(cameraMode==='free'&&['w','a','s','d','shift'].includes(key)){movementKeys.current.add(key);event.preventDefault();return}if(key==='arrowup'||key==='arrowdown'){event.preventDefault();const rt=runtimeRef.current;const list=(replaySummary?.players??[]).filter(p=>samplePlayers(rt.round,rt.timeRef.current).find(s=>s.steamId===p.steamId)?.alive);if(list.length){const cur=list.findIndex(p=>p.steamId===followId);const next=cur<0?0:(cur+(key==='arrowup'?1:-1)+list.length)%list.length;setFollowId(list[next].steamId);if(cameraMode!=='pov')setCameraMode('pov')}}else if(key==='arrowleft'||key==='arrowright'){event.preventDefault();if(event.shiftKey)changeRound(key==='arrowleft'?-1:1);else seekTo(Math.max(0,Math.min(roundEnd,timeRef.current+(key==='arrowleft'?-5:5))))}else if(key===',')stepFrame(-1);else if(key==='.')stepFrame(1);else if(key==='-'||key==='_')setSpeed(value=>Math.max(.25,value/2));else if(key==='='||key==='+')setSpeed(value=>Math.min(8,value*2));else if(key==='v')setCameraMode('pov');else if(key==='c')setCameraMode('free');else if(key>='1'&&key<='9'){const player=replaySummary?.players[Number(key)-1];if(player){setFollowId(player.steamId);setCameraMode('pov')}}};const release=()=>movementKeys.current.clear();const up=(event:KeyboardEvent)=>movementKeys.current.delete(event.key.toLowerCase());window.addEventListener('keydown',handler,true);window.addEventListener('keyup',up);window.addEventListener('blur',release);return()=>{window.removeEventListener('keydown',handler,true);window.removeEventListener('keyup',up);window.removeEventListener('blur',release)}},[replaySummary,roundEnd,cameraMode,togglePlayback,followId])
+  useEffect(()=>{const handler=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;const tag=target?.tagName;const isTextEntry=tag==='INPUT'||tag==='TEXTAREA'||target?.isContentEditable;if(isTextEntry)return;const key=event.key.toLowerCase();if(event.code==='Space'||key===' '){event.preventDefault();if(!event.repeat)togglePlayback();return}if(key==='f'){event.preventDefault();if(!event.repeat)void toggleFullscreen();return}if(key==='x'){event.preventDefault();if(!event.repeat)setXrayEnabled(v=>!v);return}if(cameraMode==='free'&&['w','a','s','d','shift'].includes(key)){movementKeys.current.add(key);event.preventDefault();return}if(key==='arrowup'||key==='arrowdown'){event.preventDefault();const rt=runtimeRef.current;const list=(replaySummary?.players??[]).filter(p=>samplePlayers(rt.round,rt.timeRef.current).find(s=>s.steamId===p.steamId)?.alive);if(list.length){const cur=list.findIndex(p=>p.steamId===followId);const next=cur<0?0:(cur+(key==='arrowup'?1:-1)+list.length)%list.length;setFollowId(list[next].steamId);if(cameraMode!=='pov')setCameraMode('pov')}}else if(key==='arrowleft'||key==='arrowright'){event.preventDefault();if(event.shiftKey)changeRound(key==='arrowleft'?-1:1);else seekTo(Math.max(0,Math.min(roundEnd,timeRef.current+(key==='arrowleft'?-5:5))))}else if(key===',')stepFrame(-1);else if(key==='.')stepFrame(1);else if(key==='-'||key==='_')setSpeed(value=>Math.max(.25,value/2));else if(key==='='||key==='+')setSpeed(value=>Math.min(8,value*2));else if(key==='v')setCameraMode('pov');else if(key==='c')setCameraMode('free');else if(key>='1'&&key<='9'){const player=replaySummary?.players[Number(key)-1];if(player){setFollowId(player.steamId);setCameraMode('pov')}}};const release=()=>movementKeys.current.clear();const up=(event:KeyboardEvent)=>movementKeys.current.delete(event.key.toLowerCase());window.addEventListener('keydown',handler,true);window.addEventListener('keyup',up);window.addEventListener('blur',release);return()=>{window.removeEventListener('keydown',handler,true);window.removeEventListener('keyup',up);window.removeEventListener('blur',release)}},[replaySummary,roundEnd,cameraMode,togglePlayback,followId])
 
   useEffect(() => {
     if (!canvasRef.current) return
@@ -1033,7 +1234,7 @@ function App() {
     scene.add(vmCamera)
     const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', alpha: false })
     renderer.autoClear = false
-    const controls=new OrbitControls(camera,renderer.domElement);controls.enabled=false;controls.enableDamping=true;controls.dampingFactor=.08
+    const controls=new OrbitControls(camera,renderer.domElement);controls.enabled=false;controls.enableDamping=true;controls.dampingFactor=.08;controls.addEventListener('change',()=>{if(controls.enabled)api.invalidate()})
     renderer.setPixelRatio(1); renderer.outputColorSpace = THREE.SRGBColorSpace
     host.appendChild(renderer.domElement)
     const hemi = new THREE.HemisphereLight(0xcce4ff, 0x35302a, 2.1)
@@ -1052,10 +1253,25 @@ function App() {
     const playerMeshes=new Map<string,THREE.Mesh>()
     const projectile = new THREE.Mesh(new THREE.SphereGeometry(7,12,8),new THREE.MeshStandardMaterial({color:'#f0c56e',roughness:.55,emissive:'#5c3512'})); projectile.visible=false; scene.add(projectile)
     const projectileModels=new Map<string,THREE.Mesh>()
-    function resize() { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; renderer.setSize(w,h,false); camera.aspect = w/h; camera.updateProjectionMatrix(); vmCamera.aspect = w/h; vmCamera.updateProjectionMatrix(); sceneApi.current?.invalidate() }
+    function resize() {
+      const w = host.clientWidth, h = host.clientHeight
+      if (!w || !h) return
+      renderer.setSize(w, h, false)
+      camera.aspect = w / h; camera.updateProjectionMatrix()
+      vmCamera.aspect = w / h; vmCamera.updateProjectionMatrix()
+      const lc = labelsCanvasRef.current
+      if (lc) {
+        const dpr = window.devicePixelRatio || 1
+        const lw = Math.round(w * dpr), lh = Math.round(h * dpr)
+      lc.style.width = w+'px'
+      lc.style.height = h+'px'
+        if (lc.width !== lw || lc.height !== lh) { lc.width = lw; lc.height = lh }
+      }
+      sceneApi.current?.invalidate()
+    }
     const observer = new ResizeObserver(resize); observer.observe(host); resize()
     const trajectories=new THREE.Group();scene.add(trajectories)
-    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera }
+    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined }
     sceneApi.current = api
     // Weapon viewmodels: the manager attaches loaded models to the camera
     // itself (camera must be in the scene graph for children to render).
@@ -1079,14 +1295,14 @@ function App() {
     // 8 GB machines cannot hold every built viewmodel + a loaded demo:
     // warm only the priority set there, everything on fast machines.
     const lowRam=((navigator as Navigator&{deviceMemory?:number}).deviceMemory??8)<=8
-    const loadTotal=Object.keys(WEAPON_VIEWMODELS).length
-    const warmTotal=lowRam?5:loadTotal
+    const loadTotal=lowRam ? 8 : Object.keys(WEAPON_VIEWMODELS).length
+    const warmTotal=lowRam?8:loadTotal
     const grandTotal=loadTotal+warmTotal
     emitEvent('vm-preload-progress',{done:0,total:grandTotal,phase:'load'})
     void viewmodels.preloadAll((d) => {
       setVmPreload({ done: d, total: grandTotal })
       emitEvent('vm-preload-progress',{done:d,total:grandTotal,phase:'load'})
-    }).then(() => {
+    }, lowRam).then(() => {
       // Bytes are in RAM; now actually parse/build each viewmodel, still
       // behind the splash. Throttled in warmupAll so the UI stays live.
       return viewmodels.warmupAll((d) => {
@@ -1107,7 +1323,9 @@ function App() {
       api.raf=0
       const now=performance.now(),dt=Math.min(.05,(now-api.lastFrameAt)/1000),runtime=runtimeRef.current
       const frameMs=Math.max(0,now-api.lastFrameAt)
-      api.lastFrameAt=now;updateSceneFrame(api,runtime,dt);if(controls.enabled)controls.update()
+      api.lastFrameAt=now
+      const demoDt=runtime.playing?dt*runtime.speed:0
+      updateSceneFrame(api,runtime,dt,demoDt);if(controls.enabled)controls.update()
       // Dual pass: world, then depth-cleared viewmodel pass. The viewmodel
       // camera rides the world camera's pose (the rig is parented to it);
       // the viewmodel meshes mark themselves onto layer 1 at load time.
@@ -1144,16 +1362,15 @@ function App() {
         else if(transform&&stats.lastFollowTransform&&transform!==stats.lastFollowTransform)stats.followedTransformChanges++
         stats.lastFollowTransform=transform
       }
-      // Keep rendering while a demo is loaded even when PAUSED: the render
-      // loop drives api.viewmodel.update, and pausing used to freeze the
-      // viewmodel on whatever was last active (the "ghost AK-47" screenshots:
-      // HUD moved to round 1/miracle/USP while the 3D view still showed the
-      // round-2 AK frame). With dt=0 while paused this costs little.
-      if(runtime.playing||runtime.round||runtime.cameraMode==='free'||runtime.fpsEnabled)api.raf=requestAnimationFrame(render)
+      const lc = labelsCanvasRef.current
+      if (lc) drawPlayerLabels(api, lc, runtime)
+
+      const freeMoving = runtime.cameraMode === 'free' && runtime.movementKeys.current.size > 0
+      if (runtime.playing || freeMoving || runtime.fpsEnabled) api.raf = requestAnimationFrame(render)
     }
     api.invalidate=()=>{if(!api.raf)api.raf=requestAnimationFrame(render)}
     api.invalidate()
-    return () => { cancelAnimationFrame(api.raf);api.viewmodel?.dispose(camera);observer.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointercancel',onUp);controls.dispose();renderer.dispose();envTex.dispose();pmrem.dispose();host.removeChild(renderer.domElement);sceneApi.current=null }
+    return () => { cancelAnimationFrame(api.raf);api.viewmodel?.dispose(camera);observer.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointercancel',onUp);controls.dispose();renderer.dispose();envTex.dispose();pmrem.dispose();if(labelsCanvasRef.current){labelsCanvasRef.current.remove();labelsCanvasRef.current=null}host.removeChild(renderer.domElement);sceneApi.current=null }
   }, [])
 
   // Refill the per-player viewmodel settings whenever a replaySummary loads.
@@ -1218,8 +1435,45 @@ function App() {
     const roundPlayers=new Map<string,PlayerState>()
     for(const frame of activeRound?.frames??[])for(const state of frame.players)if(!roundPlayers.has(state.steamId))roundPlayers.set(state.steamId,state)
     const live=new Set(roundPlayers.keys())
-    for(const state of roundPlayers.values()){let mesh=api.playerMeshes.get(state.steamId);if(!mesh){const material=new THREE.MeshStandardMaterial({color:state.side==='CT'?'#75a9e7':'#e9a05e',roughness:.75});mesh=new THREE.Mesh(new THREE.CapsuleGeometry(10,38,4,8),material);mesh.visible=false;mesh.userData.side=state.side;const head=new THREE.Mesh(new THREE.SphereGeometry(8,12,8),material);head.position.set(0,35,0);mesh.add(head);const heading=new THREE.Mesh(new THREE.BoxGeometry(15,3,5),material);heading.position.set(15,7,0);mesh.add(heading);api.playerMeshes.set(state.steamId,mesh);api.playerGroup.add(mesh)}const name=replaySummary?.players.find(p=>p.steamId===state.steamId)?.name??'Player';const oldTag=mesh.children.find(child=>child.userData.isNameTag) as THREE.Sprite|undefined;if(!oldTag||oldTag.userData.name!==name||oldTag.userData.side!==state.side){if(oldTag){mesh.remove(oldTag);(oldTag.material as THREE.SpriteMaterial).map?.dispose();oldTag.material.dispose()}const tag=makeNameTag(name,state.side);tag.userData.isNameTag=true;tag.userData.name=name;tag.userData.side=state.side;mesh.add(tag)}}
-    for(const[id,mesh]of api.playerMeshes)if(!live.has(id)){api.playerGroup.remove(mesh);mesh.geometry.dispose();(mesh.material as THREE.Material).dispose();for(const child of mesh.children){if((child as THREE.Sprite).isSprite){const sprite=child as THREE.Sprite;(sprite.material as THREE.SpriteMaterial).map?.dispose();sprite.material.dispose()}else if((child as THREE.Mesh).isMesh){(child as THREE.Mesh).geometry.dispose()}}api.playerMeshes.delete(id)}
+    for(const state of roundPlayers.values()){
+      let mesh=api.playerMeshes.get(state.steamId)
+      if(!mesh){
+        const material=new THREE.MeshStandardMaterial({color:state.side==='CT'?'#75a9e7':'#e9a05e',roughness:.75})
+        const bodyGeo=new THREE.CapsuleGeometry(10,38,4,8)
+        const headGeo=new THREE.SphereGeometry(8,12,8)
+        const headingGeo=new THREE.BoxGeometry(15,3,5)
+        mesh=new THREE.Mesh(bodyGeo,material); mesh.visible=false; mesh.userData.side=state.side
+        const head=new THREE.Mesh(headGeo,material); head.position.set(0,35,0); mesh.add(head)
+        const heading=new THREE.Mesh(headingGeo,material); heading.position.set(15,7,0); mesh.add(heading)
+        const xrayMat=makeXrayMaterial(state.side)
+        const xrayGroup=new THREE.Group(); xrayGroup.userData.isXray=true; xrayGroup.userData.material=xrayMat
+        const xBody=new THREE.Mesh(bodyGeo,xrayMat); xBody.userData.isXrayMesh=true; xBody.renderOrder=6; xrayGroup.add(xBody)
+        const xHead=new THREE.Mesh(headGeo,xrayMat); xHead.position.set(0,35,0); xHead.userData.isXrayMesh=true; xHead.renderOrder=6; xrayGroup.add(xHead)
+        const xHeading=new THREE.Mesh(headingGeo,xrayMat); xHeading.position.set(15,7,0); xHeading.userData.isXrayMesh=true; xHeading.renderOrder=6; xrayGroup.add(xHeading)
+        mesh.add(xrayGroup)
+        api.playerMeshes.set(state.steamId,mesh); api.playerGroup.add(mesh)
+      }
+      if(mesh.userData.side!==state.side){
+        mesh.userData.side=state.side
+        ;(mesh.material as THREE.MeshStandardMaterial).color.set(state.side==='CT'?'#75a9e7':'#e9a05e')
+        const xrayGroup=mesh.children.find(c=>c.userData.isXray) as THREE.Group|undefined
+        const xrayMat=xrayGroup?.userData.material as THREE.ShaderMaterial|undefined
+        xrayMat?.uniforms.uColor.value.set(state.side==='CT'?XRAY_CT_COLOR:XRAY_T_COLOR)
+      }
+    }
+    for(const[id,mesh]of api.playerMeshes)if(!live.has(id)){
+      api.playerGroup.remove(mesh)
+      mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose()
+      for(const child of mesh.children){
+        if((child as THREE.Group).isGroup && child.userData.isXray){
+          const xrayMat=(child as THREE.Group).userData.material as THREE.Material|undefined
+          xrayMat?.dispose()
+        } else if((child as THREE.Mesh).isMesh){
+          (child as THREE.Mesh).geometry.dispose()
+        }
+      }
+      api.playerMeshes.delete(id)
+    }
   },[replaySummary,activeRound,roundIndex])
 
   useEffect(() => {
@@ -1347,7 +1601,7 @@ function App() {
   const copyPos = throwPos ?? (hudPlayer ? {x:hudPlayer.x,y:hudPlayer.y,z:hudPlayer.z,pitch:hudPlayer.pitch??0,yaw:hudPlayer.yaw} : undefined)
   const setposCommand=copyPos?`setpos ${copyPos.x.toFixed(6)} ${copyPos.y.toFixed(6)} ${copyPos.z.toFixed(6)};setang ${copyPos.pitch.toFixed(6)} ${copyPos.yaw.toFixed(6)} 0`:''
 
-  return <main className={`app-shell${replaySummary ? ' has-replaySummary' : ' empty-app'}`} onDragEnter={e=>{e.preventDefault();dropDepth.current++;setIsDropping(true)}} onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect='copy'}} onDragLeave={e=>{e.preventDefault();dropDepth.current=Math.max(0,dropDepth.current-1);if(!dropDepth.current)setIsDropping(false)}} onDrop={e=>{e.preventDefault();dropDepth.current=0;setIsDropping(false);const file=Array.from(e.dataTransfer.files).find(f=>f.name.toLowerCase().endsWith('.dem'));if(file)void loadFile(file);else{const dropped=e.dataTransfer.files[0];reportError('Drop a Counter-Strike 2 .dem file here.',{fileName:dropped?.name??'(unknown)',fileSize:dropped?.size??null,fileLastModified:dropped?.lastModified?new Date(dropped.lastModified).toISOString():'(not available)',stage:'Dropped file validation',progressPercent:0,errorName:'InvalidFileType',errorStack:''})}}}>
+  return <main className={`app-shell${replaySummary ? ' has-replay' : ' empty-app'}`} onDragEnter={e=>{e.preventDefault();dropDepth.current++;setIsDropping(true)}} onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect='copy'}} onDragLeave={e=>{e.preventDefault();dropDepth.current=Math.max(0,dropDepth.current-1);if(!dropDepth.current)setIsDropping(false)}} onDrop={e=>{e.preventDefault();dropDepth.current=0;setIsDropping(false);const file=Array.from(e.dataTransfer.files).find(f=>f.name.toLowerCase().endsWith('.dem'));if(file)void loadFile(file);else{const dropped=e.dataTransfer.files[0];reportError('Drop a Counter-Strike 2 .dem file here.',{fileName:dropped?.name??'(unknown)',fileSize:dropped?.size??null,fileLastModified:dropped?.lastModified?new Date(dropped.lastModified).toISOString():'(not available)',stage:'Dropped file validation',progressPercent:0,errorName:'InvalidFileType',errorStack:''})}}}>
     {isDropping&&<div className="drop-overlay"><div><strong>Drop CS2 demo to open</strong><span>Files are read locally in your browser.</span></div></div>}
     {vmPreload&&<div className="drop-overlay vm-preload" style={{pointerEvents:'auto'}}><div className="parsing-state"><h2>Preparing weapon models</h2><div className="parse-track"><div style={{width:`${Math.round(vmPreload.done/Math.max(1,vmPreload.total)*100)}%`}}/></div><span>{vmPreload.done} / {vmPreload.total} loaded</span></div></div>}
     <header className="topbar"><div className="brand"><span className="brand-wordmark">CS2</span><span className="brand-title">Demo Viewer</span></div><input ref={inputRef} type="file" accept=".dem" hidden onChange={e=>{void loadFile(e.currentTarget.files?.[0]);e.currentTarget.value=""}}/></header>
@@ -1357,17 +1611,17 @@ function App() {
         {error && <div className="error-banner"><span>{error}</span><button type="button" className="error-log-copy" onClick={e=>void copyErrorLog(e.currentTarget)}>COPY ERROR LOG</button></div>}
         <div className="viewer-grid">
           <div className={`viewer-column${topChromeVisible?'':' top-chrome-hidden'}${bottomChromeVisible?'':' bottom-chrome-hidden'}`} ref={viewerRef} onPointerMove={handleViewerPointerMove}>
-            <div className="replaySummary-tools">
+            <div className="replay-tools">
               <select aria-label="Camera mode" value={cameraMode} onChange={e=>setCameraMode(e.target.value as typeof cameraMode)}><option value="pov">Player POV</option><option value="follow">Third-Person</option><option value="tactical">Top-Down</option><option value="free">Free camera</option></select>
               <span className="camera-hint">{cameraMode==='pov'?'Recorded aim':'Free camera to move'}</span>
               {replaySummary&&<details className="fps-menu"><summary>{fpsEnabled?`FPS ${fpsDisplay.current.toFixed(0)}`:'FPS'}</summary><div className="fps-menu-panel"><strong>Frame rate monitor</strong><span>Live {fpsDisplay.current.toFixed(1)} FPS · Average {fpsDisplay.average.toFixed(1)} FPS</span><button type="button" className={fpsEnabled?'active':''} aria-pressed={fpsEnabled} onClick={toggleFpsMonitor}>{fpsEnabled?'Stop monitoring':'Start monitoring'}</button><button type="button" disabled={!fpsStatsRef.current.frames} onClick={e=>copyFpsLog(e.currentTarget)}>Copy FPS log</button></div></details>}
               {replaySummary&&<div className="trajectory-legend" aria-label="Grenade trajectory colors"><span><i style={{backgroundColor:kindColor.smoke}}/>Smoke</span><span><i style={{backgroundColor:kindColor.fire}}/>Fire</span><span><i style={{backgroundColor:kindColor.he}}/>HE</span><span><i style={{backgroundColor:kindColor.flash}}/>Flash</span><span><i style={{backgroundColor:kindColor.decoy}}/>Decoy</span></div>}
               {replaySummary&&<button type="button" className={`sound-toggle${audioEnabled?' active':''}`} aria-pressed={audioEnabled} title="Play recorded gunfire and grenade sounds in sync with the demo" onClick={()=>{const next=!audioEnabled;setAudioEnabled(next);if(next)void audioEngine.current?.resume().catch(error=>console.warn('[demo-audio] Could not start audio context',error))}}>{audioEnabled?'SOUND ON':'SOUND OFF'}</button>}
               {replaySummary&&<input type="range" className="master-volume" min={0} max={1} step={0.01} value={masterVolume} aria-label="Master volume" title={`Master volume: ${(masterVolume*100).toFixed(0)}%`} style={{accentColor:'#52ddbc',width:90}} onChange={event=>setMasterVolume(Number(event.target.value))} onDoubleClick={()=>setMasterVolume(1)} />}
-              <div className="copy-actions toolbar-copy-actions"><button disabled={!copyPos} data-preview={setposCommand} title="Copies position and view-angle commands: setpos + setang" onClick={e=>copyPos&&void copy(setposCommand,e.currentTarget)}>COPY SETPOS</button>{(replaySummary||busy)&&<button type="button" className="stop-replaySummary-btn" onClick={stopReplay}>{busy?'CANCEL LOAD':'STOP REPLAY'}</button>}</div>
+              <div className="copy-actions toolbar-copy-actions"><button disabled={!copyPos} data-preview={setposCommand} title="Copies position and view-angle commands: setpos + setang" onClick={e=>copyPos&&void copy(setposCommand,e.currentTarget)}>COPY SETPOS</button>{(replaySummary||busy)&&<button type="button" className="stop-replay-btn" onClick={stopReplay}>{busy?'CANCEL LOAD':'STOP REPLAY'}</button>}</div>
             </div>
             
-            <div className="viewer-frame" ref={frameRef}><div ref={canvasRef} className="scene-host"/>
+            <div className="viewer-frame" ref={frameRef}><div ref={canvasRef} className="scene-host"><canvas ref={labelsCanvasRef} className="player-labels-canvas"/></div>
             <div className="hud-space">
               {replaySummary&&activeRadar&&<div className="mini-radar"><div className="mini-radar-head"><div className="mini-radar-map-title"><img className="mini-radar-map-icon" src={`/map_icons/map_icon_${replaySummary.map}.svg`} alt="" aria-hidden="true" onError={e=>{e.currentTarget.style.display='none'}}/><span>{replaySummary.map.replace('de_','').toUpperCase()}</span></div>{radarCal?.lower&&<span>{radarLower?'LOWER':'UPPER'}</span>}</div><div className="mini-radar-map" ref={radarMapRef}><img src={activeRadar} alt={`${replaySummary.map} radar`} draggable={false}/><svg className="radar-trails" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Utility trajectories">{(activeRound?.grenadePaths??[]).map((path,index)=>{const trail=activeRound?radarTrail(path,time,replaySummary.map,radarLower,activeRound):null;if(!trail)return null;const color=kindColor[path.kind]??'#fff';return <g key={`${path.kind}-${index}`}>{trail.lineVisible&&<><polyline points={trail.projected.map(p=>`${p.x*100},${p.y*100}`).join(' ')} fill="none" stroke={color} strokeWidth=".85" strokeLinejoin="round" strokeLinecap="round"/><circle cx={trail.start.x*100} cy={trail.start.y*100} r="1.3" fill={color}/></>}{trail.landingVisible?<><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="3.1" fill="none" stroke={color} strokeWidth=".7"/><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="1.7" fill={color}/></>:<circle cx={trail.current.x*100} cy={trail.current.y*100} r="1.2" fill={color}/>}</g>})}</svg>{livePlayers.filter(p=>p.alive).map(p=>{const point=radarPoint(replaySummary.map,p.x,p.y);const isOtherFloor=!!(radarCal?.lower&&(p.z<radarCal.lower.maxZ)!==radarLower);if(!point||point.x<0||point.x>1||point.y<0||point.y>1||isOtherFloor)return null;const color=p.side==='CT'?'#78b9ed':'#f0ae69';return <span key={p.steamId} className="radar-player" data-player-id={p.steamId} title={`${playerMeta(p.steamId)} · ${p.side}`} style={{left:`${point.x*100}%`,top:`${point.y*100}%`,borderColor:color,color:color,transform:`translate(-50%,-50%) rotate(${90-p.yaw}deg)`}}><i style={{backgroundColor:color}}/></span>})}</div></div>}
               {cameraMode==='pov'&&<RecordedCrosshair code={crosshairCode}/>}

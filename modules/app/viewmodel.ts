@@ -677,19 +677,21 @@ export class ViewmodelManager {
     }
   }
 
-  async preloadAll(onProgress?: (done: number, total: number) => void): Promise<void> {
+  async preloadAll(onProgress?: (done: number, total: number) => void, priorityOnly = false): Promise<void> {
     if (this.preloading) return
     this.preloading = true
     // Warm the shared arms model first (one decode, used by every weapon).
     await this.ensureArms()
     const configs = Object.values(WEAPON_VIEWMODELS)
-    const total = configs.length
+    const priority = new Set(['USP-S', 'Glock-18', 'Faca', 'AK-47', 'M4A4', 'AWP', 'HE', 'C4'])
+    const selected = priorityOnly ? configs.filter(c => priority.has(c.label)) : configs
+    const total = selected.length
     let done = 0
     let next = 0
     const CONCURRENCY = 4
     const worker = async () => {
-      while (next < configs.length) {
-        const config = configs[next++]!
+      while (next < selected.length) {
+        const config = selected[next++]!
         try {
           if (!glbBytes.has(config.file)) {
             const buf = await fetch(`/models/${config.file}`).then(r => {

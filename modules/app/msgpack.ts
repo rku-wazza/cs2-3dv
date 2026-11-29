@@ -3,6 +3,7 @@
 // numbers), float32/float64, fix/str8/16/32 strings, bin8/16/32 (voice), and
 // fix/map16/map32 + fix/arr16/arr32 containers. Streaming decode into plain
 // JS objects — several times cheaper than JSON.parse for our data.
+const utf8 = new TextDecoder('utf-8')
 export function decodeMsgpack(buf: Uint8Array): unknown {
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
   let pos = 0
@@ -14,7 +15,18 @@ export function decodeMsgpack(buf: Uint8Array): unknown {
   }
   function str(len: number): string {
     const start = take(len)
-    return new TextDecoder('utf-8').decode(buf.subarray(start, start + len))
+    if (len <= 32) {
+      let ascii = true
+      for (let i = 0; i < len; i++) {
+        if (buf[start + i]! >= 0x80) { ascii = false; break }
+      }
+      if (ascii) {
+        let s = ''
+        for (let i = 0; i < len; i++) s += String.fromCharCode(buf[start + i]!)
+        return s
+      }
+    }
+    return utf8.decode(buf.subarray(start, start + len))
   }
   function bin(len: number): Uint8Array {
     const start = take(len)
