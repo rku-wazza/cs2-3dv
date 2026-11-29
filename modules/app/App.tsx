@@ -9,6 +9,7 @@ import { radarCalibration, radarPoint } from './mapCalibration'
 import { decodeMsgpack } from './msgpack'
 import { ViewmodelManager, viewmodelRuntime, WEAPON_VIEWMODELS, VIEWMODEL_CAMERA_FOV } from './viewmodel'
 import { initKTX2, makeGltfLoader } from './viewmodelArms'
+import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
 
 // ---- parse cache (Tauri) ----------------------------------------------------
 // The parsed replaySummary (MessagePack) + voice blob live on disk keyed by the demo
@@ -20,7 +21,9 @@ type TauriInvoke=(cmd:string,args?:unknown)=>Promise<unknown>
 import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, handlingCues, c4PlantCue, c4BeepSchedule, c4DefuseCue, c4ExplosionCue } from './demoAudio'
 
 const KNIFE_ACTIVE = new Set(['Faca','Bayonet Knife','Bowie Knife','Butterfly Knife','Classic Knife','Falchion Knife','Flip Knife','Gut Knife','Huntsman Knife','Karambit','Kukri Knife','M9 Bayonet','Navaja Knife','Nomad Knife','Paracord Knife','Shadow Daggers','Skeleton Knife','Stiletto Knife','Survival Knife','Talon Knife','Ursus Knife'])
-function rosterWeapon(player: PlayerState) { return KNIFE_ACTIVE.has(player.weapon)?'Knife':(player.weapon||player.primary||'--') }
+// Spectator card weapon label: keep specific knife names so each knife gets
+// its own icon (the team rosters use rosterGun, which still flattens knives).
+function rosterWeapon(player: PlayerState) { if(player.weapon==='Faca') return player.side==='T'?'knife_t':'knife'; return player.weapon||player.primary||'--' }
 function rosterGun(player: PlayerState) { const active=player.weapon||''; return player.primary || ((['Smoke','Flash','HE','Molotov','Incendiary','Decoy','C4','Knife','Zeus'].includes(active)||KNIFE_ACTIVE.has(active))?'--':active||'--') }
 function equipmentIcon(label:string) {
   const value=label.toLowerCase().replace(/^weapon[_-]?/,'').replace(/[^a-z0-9]+/g,'')
@@ -38,7 +41,7 @@ function equipmentIcon(label:string) {
     'knifecss':'knife_css','knifecanis':'knife_canis','knifeoutdoor':'knife_outdoor',
     'knifem9bayonet':'knife_m9_bayonet','knifeflicflac':'knife_flip',
     'survivalbowie':'knife_survival_bowie','gypsyjackknife':'knife_gypsy_jackknife',
-    'widowmaker':'knife_skeleton',
+    'talonknife':'knife_widowmaker','widowmaker':'knife_widowmaker',
     'knifeursus':'knife_ursus','knifestiletto':'knife_stiletto',
     'knifeskeleton':'knife_skeleton','knifepush':'knife_push','knifecord':'knife_cord',
     'knifekarambit':'knife_karambit','knifekukri':'knife_kukri','knifegypsyjackknife':'knife_gypsy_jackknife',
@@ -128,12 +131,12 @@ const labelWorld = new THREE.Vector3()
 const labelTarget = new THREE.Vector3()
 const labelDir = new THREE.Vector3()
 const labelRaycaster = new THREE.Raycaster()
+labelRaycaster.firstHitOnly = true
 const labelHits: THREE.Intersection[] = []
 
-// CS2 competitive teammate colors (schema: 0 green, 1 yellow, 2 orange, 3 purple, 4 blue)
-const COMP_COLORS = ['#5cd675', '#f0d848', '#f09438', '#b86ef0', '#62a8ff']
+// CS2 spectator overlay team colors
 const LABEL_CT_COLOR = '#74b8ff'
-const LABEL_T_COLOR = '#eb9c42'
+const LABEL_T_COLOR = '#f2c94c'
 
 // One shared <img> per icon src; the 2D label pass draws them onto the canvas.
 // The on-disk SVGs already fill with white, so drawImage yields crisp icons.
@@ -195,11 +198,7 @@ function drawPlayerLabels(api: SceneApi, canvas: HTMLCanvasElement, runtime: Sce
 
     const meta = api.labelNames.get(state.steamId)
     const name = meta?.name ?? 'Player'
-    const teamColor = state.side === 'CT' ? LABEL_CT_COLOR : LABEL_T_COLOR
-    const comp = meta?.compColor
-    // compColor labels teammates (or everyone outside POV); enemies keep the
-    // plain team color, exactly like the CS2 spectator overlay.
-    const color = comp !== undefined && comp >= 0 && comp < COMP_COLORS.length && (mode !== 'pov' || state.side === followedSide) ? COMP_COLORS[comp] : teamColor
+    const color = state.side === 'CT' ? LABEL_CT_COLOR : LABEL_T_COLOR
 
     const scale = THREE.MathUtils.clamp(1.15 - (dist - 200) / 2200 * 0.55, 0.55, 1.15)
     ctx.save()
@@ -222,26 +221,21 @@ function drawPlayerLabels(api: SceneApi, canvas: HTMLCanvasElement, runtime: Sce
 
     // Row 3 — health percentage.
     const hp = Math.max(0, Math.min(100, Math.round(state.health)))
-    ctx.font = '700 11px Arial, sans-serif'
+    ctx.font = '500 11px Arial, sans-serif'
     ctx.textBaseline = 'bottom'
-    ctx.shadowColor = 'rgba(0,0,0,0.85)'
-    ctx.shadowBlur = 3
-    ctx.lineWidth = 2.5
+    ctx.lineWidth = 0.5
     ctx.strokeStyle = 'rgba(0,0,0,0.85)'
     ctx.strokeText(`${hp}%`, 0, -9)
     ctx.fillStyle = hp <= 25 ? '#ff4d4d' : '#d6e6f5'
     ctx.fillText(`${hp}%`, 0, -9)
-    ctx.shadowBlur = 0
 
     // Row 2 — player name.
-    ctx.font = '700 13px Arial, sans-serif'
-    ctx.lineWidth = 3
-    ctx.shadowColor = 'rgba(0,0,0,0.85)'
-    ctx.shadowBlur = 3
+    ctx.font = '500 13px Arial, sans-serif'
+    ctx.lineWidth = 1
+    ctx.strokeStyle = 'rgba(0,0,0,0.85)'
     ctx.strokeText(name, 0, -22)
     ctx.fillStyle = color
     ctx.fillText(name, 0, -22)
-    ctx.shadowBlur = 0
 
     // Row 1 — equipment icon strip (defuser/C4 · grenades · main gun).
     const icons: { img: HTMLImageElement; h: number; w: number }[] = []
@@ -259,16 +253,10 @@ function drawPlayerLabels(api: SceneApi, canvas: HTMLCanvasElement, runtime: Sce
       for (const icon of icons) { icon.w = icon.h * (icon.img.naturalWidth / icon.img.naturalHeight); totalWidth += icon.w }
       totalWidth += 3 * (icons.length - 1)
       let x = -totalWidth / 2
-      ctx.shadowColor = 'rgba(0,0,0,0.85)'
-      ctx.shadowBlur = 2.5
-      ctx.shadowOffsetY = 1
       for (const icon of icons) {
         ctx.drawImage(icon.img, x, -36 - icon.h, icon.w, icon.h)
         x += icon.w + 3
       }
-      ctx.shadowColor = 'transparent'
-      ctx.shadowBlur = 0
-      ctx.shadowOffsetY = 0
     }
     ctx.restore()
   }
@@ -1384,7 +1372,7 @@ function App() {
   useEffect(() => {
     const api = sceneApi.current
     if (!api || !replaySummary) return
-    if (api.mesh) { const old=api.mesh;api.scene.remove(old);if((old as THREE.Mesh).isMesh){(old as THREE.Mesh).geometry.dispose();((old as THREE.Mesh).material as THREE.Material).dispose()}api.mesh = null }
+    if (api.mesh) { const old=api.mesh;api.scene.remove(old);if((old as THREE.Mesh).isMesh){((old as THREE.Mesh).geometry as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = undefined;(old as THREE.Mesh).geometry.dispose();((old as THREE.Mesh).material as THREE.Material).dispose()}api.mesh = null }
     let cancelled = false
     const src = `/maps/${replaySummary.map}.mesh.bin.gz`
     void fetch(src).then(async response => {
@@ -1405,7 +1393,12 @@ function App() {
       for (let i=0;i<header.nv;i++) { pos[i*3]=positions[i*3]; pos[i*3+1]=positions[i*3+2]; pos[i*3+2]=-positions[i*3+1]; for (let c=0;c<3;c++){const v=colors[i*3+c]/255;col[i*3+c]=v<=.04045?v/12.92:((v+.055)/1.055)**2.4} }
       // Restore the known-good whole-map geometry; keep the lightweight material.
       let geometry = new THREE.BufferGeometry(); geometry.setAttribute('position',new THREE.BufferAttribute(pos,3)); geometry.setAttribute('color',new THREE.BufferAttribute(col,3)); geometry.setIndex(new THREE.BufferAttribute(indices,1))
+      // BVH-accelerated raycast for the 2D label occlusion checks: without it
+      // every label raycast walks the whole triangle soup and the frame rate
+      // collapses when x-ray (which bypasses the raycast) is off.
+      ;(geometry as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(geometry)
       const map = new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})); map.frustumCulled=true
+      map.raycast = acceleratedRaycast
       if (!cancelled) { api.scene.add(map); api.mesh=map;api.invalidate() } else {geometry.dispose();(map.material as THREE.Material).dispose()}
     }).catch(() => { /* Keep a navigable scene and the 2D minimap if no geometry exists for this map. */ })
     return () => { cancelled=true }

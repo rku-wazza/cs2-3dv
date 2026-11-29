@@ -18,6 +18,7 @@
     "react": "latest",
     "react-dom": "latest",
     "three": "latest",
+    "three-mesh-bvh": "^0.10.0",
     "typescript": "latest",
     "vite": "latest"
   },
