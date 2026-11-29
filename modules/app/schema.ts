@@ -299,6 +299,8 @@ export interface PlayerMotion {
   yaw: number
   pitch: number
   alive: boolean
+  /** Crouch amount 0..1 (m_flDuckAmount); absent while standing. */
+  duck?: number
 }
 
 export interface PlayerState {
@@ -312,6 +314,8 @@ export interface PlayerState {
   yaw: number
   /** Recorded vertical view angle in degrees (negative looks up). */
   pitch?: number
+  /** Crouch amount 0..1 (m_flDuckAmount); absent while standing. */
+  duck?: number
   health: number
   alive: boolean
   side: Side

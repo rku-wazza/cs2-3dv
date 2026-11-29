@@ -403,6 +403,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                     z: p.z,
                     yaw: p.yaw,
                     pitch: p.pitch,
+                    duck: p.duck,
                     health: p.health,
                     alive: p.alive,
                     side: p.side.clone(),
@@ -439,7 +440,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                 t: (mf.tick as f64 - start as f64) / DEMO_TICK_RATE,
                 players: mf.players.iter().map(|p| PlayerMotion {
                     steam_id: p.steam_id.clone(), x: p.x, y: p.y, z: p.z,
-                    yaw: p.yaw, pitch: p.pitch, alive: p.alive,
+                    yaw: p.yaw, pitch: p.pitch, alive: p.alive, duck: p.duck,
                 }).collect(),
             });
         }

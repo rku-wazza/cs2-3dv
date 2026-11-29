@@ -573,7 +573,13 @@ impl Collector {
             let x = round1(world_coord(pawn, "CBodyComponent.m_cellX", "CBodyComponent.m_vecX"));
             let y = round1(world_coord(pawn, "CBodyComponent.m_cellY", "CBodyComponent.m_vecY"));
             let z = round1(world_coord(pawn, "CBodyComponent.m_cellZ", "CBodyComponent.m_vecZ"));
-            motion_players.push(PlayerMotion { steam_id: steam_id.clone(), x, y, z, yaw: round1(yaw), pitch: round1(pitch), alive: prop_i32(pawn, "m_lifeState") == 0 });
+            // Crouch amount: the animated duck blend (0 standing, 1 fully
+            // crouched); fall back to the boolean duck state when the float
+            // property is absent from this demo's network schema.
+            let duck_raw = prop_f32(pawn, "m_pMovementServices.m_flDuckAmount");
+            let duck_val = if !duck_raw.is_nan() { (duck_raw as f64).clamp(0.0, 1.0) } else if prop_bool(pawn, "m_pMovementServices.m_bDucked") { 1.0 } else { 0.0 };
+            let duck = if duck_val > 0.01 { Some((duck_val * 100.0).round() / 100.0) } else { None };
+            motion_players.push(PlayerMotion { steam_id: steam_id.clone(), x, y, z, yaw: round1(yaw), pitch: round1(pitch), alive: prop_i32(pawn, "m_lifeState") == 0, duck });
             if !capture_full { continue; }
 
             // Metadata (name + starting side) the first time we see the player.
@@ -632,6 +638,7 @@ impl Collector {
                 z,
                 yaw: round1(yaw),
                 pitch: round1(pitch),
+                duck,
                 health: prop_i32(pawn, "m_iHealth"),
                 alive: prop_i32(pawn, "m_lifeState") == 0,
                 side: side.into(),

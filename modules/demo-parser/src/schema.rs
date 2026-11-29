@@ -236,6 +236,9 @@ pub(crate) struct PlayerMotion {
     pub(crate) yaw: f64,
     pub(crate) pitch: f64,
     pub(crate) alive: bool,
+    /// Crouch amount 0..1 (m_flDuckAmount), omitted while standing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) duck: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -254,6 +257,9 @@ pub(crate) struct PlayerState {
     pub(crate) yaw: f64,
     /// Player view pitch in degrees (negative looks up), sampled from eye angles.
     pub(crate) pitch: f64,
+    /// Crouch amount 0..1 (m_flDuckAmount), omitted while standing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) duck: Option<f64>,
     pub(crate) health: i32,
     pub(crate) alive: bool,
     pub(crate) side: String,

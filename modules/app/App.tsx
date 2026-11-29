@@ -15,7 +15,7 @@ import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
 // The parsed replaySummary (MessagePack) + voice blob live on disk keyed by the demo
 // file's identity; re-opening the same demo skips parsing entirely. Bump
 // SCHEMA_TAG whenever the Replay format changes so stale entries stop matching.
-const SCHEMA_TAG='replay2-msgpack-4'
+const SCHEMA_TAG='replay2-msgpack-5'
 const cacheKeyFor=(name:string,size:number,modified:number)=>`${SCHEMA_TAG}|${name}|${size}|${modified}`
 type TauriInvoke=(cmd:string,args?:unknown)=>Promise<unknown>
 import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, handlingCues, c4PlantCue, c4BeepSchedule, c4DefuseCue, c4ExplosionCue, weaponSoundevent, killSoundCue } from './demoAudio'
@@ -180,7 +180,8 @@ function drawPlayerLabels(api: SceneApi, canvas: HTMLCanvasElement, runtime: Sce
     if (mode === 'pov' && state.steamId === followedId) continue
 
     // Head anchor in world space; reused for projection and distance scale.
-    labelTarget.set(state.x, state.z + 75, -state.y)
+    // Crouch-aware head anchor: 75u standing -> 57u fully crouched.
+    labelTarget.set(state.x, state.z + 75 - 18 * (state.duck ?? 0), -state.y)
     const dist = cam.position.distanceTo(labelTarget)
     labelWorld.copy(labelTarget).project(cam)
     if (labelWorld.z > 1 || labelWorld.z < -1) continue
@@ -190,7 +191,7 @@ function drawPlayerLabels(api: SceneApi, canvas: HTMLCanvasElement, runtime: Sce
 
     // CS2 visibility rule: occluded labels are hidden unless x-ray is on.
     if (!runtime.xrayEnabled && api.mesh && (mode !== 'pov' || state.side !== followedSide)) {
-      labelTarget.set(state.x, state.z + 56, -state.y)
+      labelTarget.set(state.x, state.z + 56 - 18 * (state.duck ?? 0), -state.y)
       labelDir.copy(labelTarget).sub(cam.position)
       const rayDist = labelDir.length()
       if (rayDist > 0.001) {
@@ -335,7 +336,7 @@ function samplePlayers(round: Round | undefined, t: number): PlayerState[] {
   const poses=motion[Math.max(0,lo-1)].players
   if(!poses.length)return states
   const byId=new Map(poses.map(p=>[p.steamId,p]))
-  return states.map(state=>{const pose=byId.get(state.steamId);return pose?{...state,x:pose.x,y:pose.y,z:pose.z,yaw:pose.yaw,pitch:pose.pitch,alive:pose.alive}:state})
+  return states.map(state=>{const pose=byId.get(state.steamId);return pose?{...state,x:pose.x,y:pose.y,z:pose.z,yaw:pose.yaw,pitch:pose.pitch,alive:pose.alive,duck:pose.duck}:state})
 }
 
 function motionFrameAt(round: Round | undefined, t: number): MotionFrame | undefined {
@@ -387,7 +388,7 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
   for(const frame of runtime.round?.bomb??[]) if(frame.t<=t) bombFrame=frame
   api.bombCarrierId=bombFrame?.state==='carried'?bombFrame.carrierSteamId:undefined
   for(const mesh of api.playerMeshes.values()){mesh.visible=false;const xg=mesh.children.find(c=>c.userData.isXray) as THREE.Group|undefined;if(xg)xg.visible=false}
-  for(const state of players){const mesh=api.playerMeshes.get(state.steamId);if(!mesh)continue;const connection=latestAtOrBefore(runtime.connectionHistory.get(state.steamId),demoTick);if(connection?.connected===false)continue;mesh.visible=state.alive;if(mode==='pov'&&state.steamId===id)mesh.visible=false;if(mesh.userData.side!==state.side){(mesh.material as THREE.MeshStandardMaterial).color.set(state.side==='CT'?'#75a9e7':'#e9a05e');mesh.userData.side=state.side;const xg2=mesh.children.find(c=>c.userData.isXray) as THREE.Group|undefined;const xmat=xg2?.userData.material as THREE.ShaderMaterial|undefined;xmat?.uniforms.uColor.value.set(state.side==='CT'?XRAY_CT_COLOR:XRAY_T_COLOR)}const xrayGroup=mesh.children.find(c=>c.userData.isXray) as THREE.Group|undefined; if(xrayGroup) xrayGroup.visible=runtime.xrayEnabled&&mesh.visible;mesh.position.set(state.x,state.z+29,-state.y);mesh.rotation.y=THREE.MathUtils.degToRad(state.yaw)}
+  for(const state of players){const mesh=api.playerMeshes.get(state.steamId);if(!mesh)continue;const connection=latestAtOrBefore(runtime.connectionHistory.get(state.steamId),demoTick);if(connection?.connected===false)continue;mesh.visible=state.alive;if(mode==='pov'&&state.steamId===id)mesh.visible=false;if(mesh.userData.side!==state.side){(mesh.material as THREE.MeshStandardMaterial).color.set(state.side==='CT'?'#75a9e7':'#e9a05e');mesh.userData.side=state.side;const xg2=mesh.children.find(c=>c.userData.isXray) as THREE.Group|undefined;const xmat=xg2?.userData.material as THREE.ShaderMaterial|undefined;xmat?.uniforms.uColor.value.set(state.side==='CT'?XRAY_CT_COLOR:XRAY_T_COLOR)}const xrayGroup=mesh.children.find(c=>c.userData.isXray) as THREE.Group|undefined; if(xrayGroup) xrayGroup.visible=runtime.xrayEnabled&&mesh.visible;const duck=state.duck??0;mesh.scale.y=1-0.25*duck;mesh.position.set(state.x,state.z+29*mesh.scale.y,-state.y);mesh.rotation.y=THREE.MathUtils.degToRad(state.yaw)}
   for(const object of api.trajectories.children){const line=object as THREE.Line;line.visible=t>=line.userData.startTime&&t<=line.userData.endTime+4}
   for(const smoke of api.smokes){const age=t-smoke.start,remaining=smoke.end-t;smoke.mesh.visible=age>=0&&remaining>0;if(smoke.mesh.visible)smoke.mesh.scale.setScalar(Math.min(1,Math.max(.01,age/1.1)))}
   let flight: { x:number;y:number;z:number } | null = null
@@ -412,7 +413,8 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
     for (const mesh of api.projectileModels.values()) mesh.visible = false
   }
   api.controls.enabled=mode==='free'
-  if(mode==='pov'&&followed){const origin=new THREE.Vector3(followed.x,followed.z+64,-followed.y),exact=row?.path.throwerSteamId===id&&row.path.throw&&row.path.points[0]&&Math.abs(t-row.path.points[0].t)<.12?row.path.throw:undefined,pitch=THREE.MathUtils.clamp(THREE.MathUtils.degToRad(exact?.pitch??followed.pitch??0),-1.48,1.48),yaw=THREE.MathUtils.degToRad(exact?.yaw??followed.yaw),dir=new THREE.Vector3(Math.cos(pitch)*Math.cos(yaw),-Math.sin(pitch),-Math.cos(pitch)*Math.sin(yaw));api.camera.position.copy(origin);api.camera.lookAt(origin.clone().add(dir));api.controls.target.copy(origin.clone().add(dir.multiplyScalar(128)))}
+  if(mode==='pov'&&followed){// Crouch-aware eye height: 64u standing -> 46u fully crouched.
+const eyeZ=64-18*(followed.duck??0),origin=new THREE.Vector3(followed.x,followed.z+eyeZ,-followed.y),exact=row?.path.throwerSteamId===id&&row.path.throw&&row.path.points[0]&&Math.abs(t-row.path.points[0].t)<.12?row.path.throw:undefined,pitch=THREE.MathUtils.clamp(THREE.MathUtils.degToRad(exact?.pitch??followed.pitch??0),-1.48,1.48),yaw=THREE.MathUtils.degToRad(exact?.yaw??followed.yaw),dir=new THREE.Vector3(Math.cos(pitch)*Math.cos(yaw),-Math.sin(pitch),-Math.cos(pitch)*Math.sin(yaw));api.camera.position.copy(origin);api.camera.lookAt(origin.clone().add(dir));api.controls.target.copy(origin.clone().add(dir.multiplyScalar(128)))}
   if(mode==='follow'&&followed){const yaw=THREE.MathUtils.degToRad(followed.yaw),target=new THREE.Vector3(followed.x,followed.z+34,-followed.y);api.camera.position.set(followed.x-Math.cos(yaw)*170,followed.z+125,-followed.y+Math.sin(yaw)*170);api.camera.lookAt(target);api.controls.target.copy(target)}
   if(mode==='tactical'){const target=followed?new THREE.Vector3(followed.x,0,-followed.y):new THREE.Vector3(0,0,0);api.camera.position.set(target.x+500,850,target.z+500);api.camera.lookAt(target);api.controls.target.copy(target)}
   if(mode==='free'&&api.lastMode!=='free'){api.camera.getWorldDirection(api.controls.target);api.controls.target.multiplyScalar(350).add(api.camera.position)}
@@ -1596,7 +1598,7 @@ function App() {
         let listener:{x:number;y:number;yaw:number;z?:number}|undefined
         if(cameraMode==='pov'){
           const listenerState=samplePlayers(activeRound,current).find(player=>player.steamId===followId)
-          listener=listenerState?{x:listenerState.x,y:listenerState.y,yaw:listenerState.yaw,z:listenerState.z+64}:undefined
+          listener=listenerState?{x:listenerState.x,y:listenerState.y,yaw:listenerState.yaw,z:listenerState.z+64-18*(listenerState.duck??0)}:undefined
         }else{
           const cam=sceneApi.current?.camera
           if(cam){
