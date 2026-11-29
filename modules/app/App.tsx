@@ -18,7 +18,9 @@ import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
 const SCHEMA_TAG='replay2-msgpack-5'
 const cacheKeyFor=(name:string,size:number,modified:number)=>`${SCHEMA_TAG}|${name}|${size}|${modified}`
 type TauriInvoke=(cmd:string,args?:unknown)=>Promise<unknown>
-import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, handlingCues, c4PlantCue, c4BeepSchedule, c4DefuseCue, c4ExplosionCue, weaponSoundevent, killSoundCue } from './demoAudio'
+import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, handlingCues, c4PlantCue, c4BeepSchedule, c4DefuseCue, c4ExplosionCue, weaponSoundevent, killSoundCue, setAudioMap } from './demoAudio'
+import type { Side } from './schema'
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
 
 const KNIFE_ACTIVE = new Set(['Faca','Bayonet Knife','Bowie Knife','Butterfly Knife','Classic Knife','Falchion Knife','Flip Knife','Gut Knife','Huntsman Knife','Karambit','Kukri Knife','M9 Bayonet','Navaja Knife','Nomad Knife','Paracord Knife','Shadow Daggers','Skeleton Knife','Stiletto Knife','Survival Knife','Talon Knife','Ursus Knife'])
 // Spectator card weapon label: keep specific knife names so each knife gets
@@ -903,6 +905,10 @@ function App() {
   }, [replaySummary, activeRoundIndex, fetchRound])
   const soundCues=useMemo(()=>{
     if(!activeRound)return []
+    // Side per player is constant within a round (halftime swaps happen
+    // between rounds); the surface footstep soundevents are per team.
+    const sides=new Map<string,Side>()
+    for(const f of activeRound.frames){for(const p of f.players){if(!sides.has(p.steamId))sides.set(p.steamId,p.side)}}
     const cues=activeRound.events.flatMap(event=>{
       if(event.type==='shot'){
         const cue=gunSoundCue(event.t,event.weapon,{x:event.x,y:event.y,z:event.z},event.steamId,event.item)
@@ -935,12 +941,13 @@ function App() {
       }
       if(event.type==='footstep'){
         const position={x:event.x,y:event.y,z:event.z}
+        const side=event.steamId?sides.get(event.steamId):undefined
         if(event.steamId&&event.steamId===followId){
           // In the game you hear your own footsteps, just quieter than other
           // players' — play the followed player's steps as a quieter self sound.
-          return [footstepCue(event.t,position,event.steamId,1.8)]
+          return [footstepCue(event.t,position,event.steamId,1.8,side)]
         }
-        return [footstepCue(event.t,position,event.steamId)]
+        return [footstepCue(event.t,position,event.steamId,undefined,side)]
       }
       if(event.type==='equip'){
         const local=!!event.steamId&&event.steamId===followId
@@ -1466,13 +1473,59 @@ function App() {
     }
   }, [replaySummary])
 
+  // Ground-surface footstep data follows the replay map.
+  useEffect(() => { setAudioMap(replaySummary?.map ?? null) }, [replaySummary])
+
   useEffect(() => {
     const api = sceneApi.current
     if (!api || !replaySummary) return
-    if (api.mesh) { const old=api.mesh;api.scene.remove(old);if((old as THREE.Mesh).isMesh){((old as THREE.Mesh).geometry as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = undefined;(old as THREE.Mesh).geometry.dispose();((old as THREE.Mesh).material as THREE.Material).dispose()}api.mesh = null }
+    // Dispose the whole map object recursively (the packed .glb is one
+    // merged mesh, the fallback geometry a single Mesh — handle both).
+    const disposeMap = (object: THREE.Object3D) => {
+      object.traverse(child => {
+        const mesh = child as THREE.Mesh
+        if (!mesh.isMesh) return
+        ;(mesh.geometry as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = undefined
+        mesh.geometry.dispose()
+        const mat = mesh.material as THREE.Material | THREE.Material[]
+        if (Array.isArray(mat)) mat.forEach(m => m.dispose())
+        else mat?.dispose()
+      })
+    }
+    if (api.mesh) { const old=api.mesh;api.scene.remove(old);disposeMap(old);api.mesh = null }
     let cancelled = false
-    const src = `/maps/${replaySummary.map}.mesh.bin.gz`
-    void fetch(src).then(async response => {
+    const finishMap = (object: THREE.Object3D) => {
+      if (cancelled) { disposeMap(object); return }
+      api.scene.add(object)
+      api.mesh = object
+      api.invalidate()
+    }
+    // Packed .glb first (scripts/pack-maps.mjs — viewer-space coordinates
+    // baked at pack time, game units × 39.3701 with axes verified against
+    // the mesh.bin.gz grid and demo player coordinates). Falls back to the
+    // colored mesh.bin.gz when the export GLB wasn't packed for this map.
+    const loadGlb = async (): Promise<THREE.Object3D> => {
+      const response = await fetch(`/maps/${replaySummary.map}.glb`)
+      if (!response.ok) throw new Error('no .glb map asset')
+      const buffer = await response.arrayBuffer()
+      const gltf = await new Promise<GLTF>((resolve, reject) =>
+        makeGltfLoader().parse(buffer, '', resolve, reject))
+      const object = gltf.scene
+      // The packed GLB carries no materials; render flat with vertex colors
+      // (baked sRGB->linear at pack time). BVH per mesh for the label and
+      // audio wall-occlusion raycasts.
+      object.traverse(child => {
+        const mesh = child as THREE.Mesh
+        if (!mesh.isMesh) return
+        mesh.material = new THREE.MeshBasicMaterial({ vertexColors: !!mesh.geometry.getAttribute('color'), side: THREE.DoubleSide })
+        ;(mesh.geometry as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(mesh.geometry)
+        mesh.raycast = acceleratedRaycast
+      })
+      return object
+    }
+    loadGlb().then(finishMap).catch(() => {
+      const src = `/maps/${replaySummary.map}.mesh.bin.gz`
+      void fetch(src).then(async response => {
       if (!response.ok) throw new Error('No 3D map asset')
       let buffer = await response.arrayBuffer()
       if (new Uint8Array(buffer,0,2)[0] === 0x1f) buffer = await new Response(new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
@@ -1496,8 +1549,9 @@ function App() {
       ;(geometry as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(geometry)
       const map = new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})); map.frustumCulled=true
       map.raycast = acceleratedRaycast
-      if (!cancelled) { api.scene.add(map); api.mesh=map;api.invalidate() } else {geometry.dispose();(map.material as THREE.Material).dispose()}
+      finishMap(map)
     }).catch(() => { /* Keep a navigable scene and the 2D minimap if no geometry exists for this map. */ })
+    })
     return () => { cancelled=true }
   }, [replaySummary])
 

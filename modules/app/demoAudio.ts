@@ -1,6 +1,112 @@
 type Point3 = { x: number; y: number; z?: number }
 type ListenerPose = { x: number; y: number; yaw: number; z?: number }
 
+type Side = 'CT' | 'T'
+
+// ---- ground-surface heightfield (scripts/extract-map-surfaces.py) ---------
+// 64u XY grid sampled at the cell centers from the map's world_physics
+// collision (Hammer units, same space as demo coordinates). Each non-empty
+// cell holds ascending (groundZ, surface) levels so stacked floors
+// (bridges, balconies) resolve correctly.
+type SurfaceLevel = { z: number; surf: number }
+type SurfaceCell = SurfaceLevel[]
+type SurfacesDb = {
+  names: string[]
+  minX: number
+  minY: number
+  cols: number
+  rows: number
+  cellSize: number
+  cells: Map<number, SurfaceCell>
+}
+let surfacesDb: SurfacesDb | null = null
+let surfacesMap: string | null = null
+let surfacesLoad: Promise<void> | null = null
+
+/** Switch the ground-surface data when the replay map changes. The .bin.gz
+ *  is fetched lazily; maps without a physics export simply keep the default
+ *  (concrete) footstep soundevents. */
+export function setAudioMap(map: string | null) {
+  if (surfacesMap === map) return
+  surfacesMap = map
+  surfacesDb = null
+  surfacesLoad = (async () => {
+    if (!map) return
+    try {
+      const res = await fetch(`/maps/${map}.surfaces.bin.gz`)
+      if (!res.ok) return
+      let buf = await res.arrayBuffer()
+      if (new Uint8Array(buf, 0, 2)[0] === 0x1f) {
+        buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+      }
+      const view = new DataView(buf)
+      const hlen = view.getUint32(4, true)
+      const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hlen))) as {
+        version: number; surfaces: string[]; cellSize: number; minX: number; minY: number; cols: number; rows: number
+      }
+      const cells = new Map<number, SurfaceCell>()
+      let off = 8 + hlen
+      const dv = new DataView(buf)
+      while (off < buf.byteLength) {
+        const key = dv.getUint16(off, true); off += 2
+        const n = dv.getUint16(off, true); off += 2
+        const lv: SurfaceCell = []
+        for (let k = 0; k < n; k++, off += 4) {
+          lv.push({ z: dv.getInt16(off, true), surf: dv.getUint16(off + 2, true) })
+        }
+        cells.set(key, lv)
+      }
+      surfacesDb = { names: header.surfaces, minX: header.minX, minY: header.minY, cols: header.cols, rows: header.rows, cellSize: header.cellSize, cells }
+      audioLog(`[SURFACES] ${map}: ${cells.size} cells, ${header.surfaces.length} surfaces`)
+    } catch (err) {
+      audioLog(`[SURFACES] ${map}: unavailable (${err instanceof Error ? err.message : err})`)
+    }
+  })()
+}
+
+/** Highest walkable ground surface at or below (x, z) for feet at height z
+ *  (CS2 space, z up). jump=true widens the upward tolerance so mid-air
+ *  takeoff/landing cues still resolve to the surface being left/reached. */
+function resolveSurface(x: number, y: number, z: number, jump = false): string | null {
+  const db = surfacesDb
+  if (!db) return null
+  const i0 = Math.floor((x - db.minX) / db.cellSize)
+  const j0 = Math.floor((y - db.minY) / db.cellSize)
+  if (i0 < 0 || j0 < 0 || i0 >= db.cols || j0 >= db.rows) return null
+  let best: SurfaceLevel | undefined
+  for (let j = Math.max(0, j0 - 1); j < Math.min(db.rows, j0 + 2); j++) {
+    for (let i = Math.max(0, i0 - 1); i < Math.min(db.cols, i0 + 2); i++) {
+      const lv = db.cells.get(j * db.cols + i)
+      if (!lv) continue
+      for (const level of lv) {
+        if (level.z <= z + (jump ? 72 : 20) && (!best || level.z > best.z)) best = level
+      }
+    }
+  }
+  if (!best || best.z < z - 40) return null
+  return db.names[best.surf]
+}
+
+/** Map a CS2 surface property (world_physics surface_prop / physics material)
+ *  to the step soundevent middle segment (CT_<X>.StepLeft / Land_<X>). */
+const SURFACE_STEP: Record<string, string> = {
+  concrete: 'Concrete', default: 'Default', dirt: 'Dirt', grass: 'Grass', sand: 'Sand',
+  snow: 'Snow', tile: 'Tile', wood: 'Wood', wood_solid: 'Wood_Solid', wood_plank: 'Wood',
+  wood_panel: 'Wood_Panel', wood_crate: 'Wood_Crate', wood_basket: 'Wood_Basket',
+  wood_dense: 'Wood_Solid', wood_furniture: 'Wood', wood_tree: 'Foliage',
+  wood_ladder: 'Wood_Ladder', metal: 'SolidMetal', metalpanel: 'SolidMetal',
+  metalvent: 'MetalVent', metal_barrel: 'MetalBarrel', metalvehicle: 'MetalVehicle',
+  metal_sand_barrel: 'MetalBarrel', solidmetal: 'SolidMetal', chainlink: 'ChainLink',
+  carpet: 'Carpet', cardboard: 'Cardboard', plaster: 'Default', rock: 'Default',
+  boulder: 'Default', brick: 'Default', pottery: 'Default', computer: 'Default',
+  glass: 'Glass', rubber: 'Rubber', upholstery: 'Carpet', mud: 'Mud', wet_sand: 'Sand',
+  plastic: 'Default', plastic_box: 'Plastic_Box', no_decal: 'Default', clay: 'Dirt',
+}
+function surfaceStep(surface: string | null): string {
+  if (!surface) return 'Default'
+  return SURFACE_STEP[surface.toLowerCase()] ?? 'Default'
+}
+
 // Persistent audio diagnostics. Each line is appended to the Tauri run log
 // (~/.local/state/cs2-demo-viewer/run.log) so a launch from Gear Lever leaves
 // a trail of what the audio stack did and where it stopped.
@@ -604,9 +710,35 @@ export function handlingCues(t: number, kind: 'equip' | 'reload' | 'pickup', wea
       ? weapon ? DRAW_SEQUENCES[weapon] : undefined
       : undefined
   if (stages?.length) {
-    return stages.map(stage => ({ t: t + stage.at, sounds: [stage.file], steamId, position: local ? undefined : position, local, kind }))
+    return stages.map(stage => ({ t: t + stage.at, sounds: [stage.file], steamId, position: local ? undefined : position, local, kind, soundevent: handlingSoundevent(kind, weapon, stage.file) }))
   }
   return [handlingCue(t, kind, weapon, steamId, position, local)]
+}
+
+/** Remote handling foley through the real soundevents: the weapon's internal
+ *  name (from the fire table) + the stage inferred from the legacy clip's
+ *  file name (ak47_clipout_01.wav -> Weapon_AK47.Clipout). Knives and
+ *  untabled weapons stay legacy. play() falls back to the legacy clip when
+ *  the manifest misses the event, so partial tables stay audible. */
+function handlingSoundevent(kind: 'equip' | 'reload' | 'pickup', weapon: string | undefined, file: string): string | undefined {
+  if (kind === 'pickup') return undefined
+  const internal = weapon ? WEAPON_SOUNDEVENTS[weapon]?.single.split('.')[0] : undefined
+  if (!internal) return undefined
+  let stage: string | undefined
+  if (kind === 'equip') stage = 'Draw'
+  else {
+    const base = file.split('/').pop()!.toLowerCase()
+    if (base.includes('clipout')) stage = 'Clipout'
+    else if (base.includes('clipin')) stage = 'Clipin'
+    else if (base.includes('addammo')) stage = 'AddAmmo'
+    else if (base.includes('boltpull')) stage = 'BoltPull'
+    else if (base.includes('boltback')) stage = 'BoltBack'
+    else if (base.includes('boltforward')) stage = 'BoltForward'
+    else if (base.includes('slideback')) stage = 'Slideback'
+    else if (base.includes('slideforward')) stage = 'Slideforward'
+    else if (base.includes('sliderelease')) stage = 'Sliderelease'
+  }
+  return stage ? `${internal}.${stage}` : undefined
 }
 
 /** Distant echo layer per weapon: files + measured gain compensation (the
@@ -676,20 +808,28 @@ const GRENADE_DISTANT: Record<string, { sounds: string[]; gain: number }> = {
   smoke: { sounds: ['smokegrenade/sg_explode_distant.wav'], gain: 1.2 },
 }
 
-export function footstepCue(t: number, position: Point3, steamId?: string, selfVolume?: number): DemoSoundCue {
-  const index = Math.abs(Math.round(t * 100)) % FOOTSTEP_CLIPS.length
-  return { t, sounds: [FOOTSTEP_CLIPS[index]], position, steamId, kind: 'footstep', local: selfVolume }
+export function footstepCue(t: number, position: Point3, steamId?: string, selfVolume?: number, side?: Side): DemoSoundCue {
+  // Surface-accurate footsteps: CT_<Surface>.StepLeft / T_<Surface>.StepLeft
+  // resolved from the ground heightfield under the feet; surfaces the physics
+  // export misses fall back to the legacy concrete takes.
+  const surface = position?.z !== undefined ? resolveSurface(position.x, position.y, position.z) : null
+  const legacy = FOOTSTEP_CLIPS[Math.abs(Math.round(t * 100)) % FOOTSTEP_CLIPS.length]
+  const soundevent = surface ? `${side ?? 'CT'}_${surfaceStep(surface)}.StepLeft` : undefined
+  return { t, sounds: [legacy], position, steamId, kind: 'footstep', local: selfVolume, soundevent, seed: Math.round(t * 64) }
 }
 
-/** Jump takeoff/landing placeholder sounds (the export has no dedicated
- * jump/land clips; footstep takes stand in until proper assets are added). */
+/** Jump takeoff (Default.WalkJump) and per-surface landing
+ *  (Land_<Surface>.StepLeft + Land.Thud child) from the ground heightfield. */
 export function jumpCue(t: number, position: Point3, steamId?: string, selfVolume?: number): DemoSoundCue {
-  const index = Math.abs(Math.round(t * 100)) % FOOTSTEP_CLIPS.length
-  return { t, sounds: [FOOTSTEP_CLIPS[index]], position, steamId, kind: 'jump', local: selfVolume }
+  const legacy = FOOTSTEP_CLIPS[Math.abs(Math.round(t * 100)) % FOOTSTEP_CLIPS.length]
+  const soundevent = position?.z !== undefined && resolveSurface(position.x, position.y, position.z, true) ? 'Default.WalkJump' : undefined
+  return { t, sounds: [legacy], position, steamId, kind: 'jump', local: selfVolume, soundevent, seed: Math.round(t * 64) }
 }
 export function landCue(t: number, position: Point3, steamId?: string, selfVolume?: number): DemoSoundCue {
-  const index = Math.abs(Math.round(t * 137)) % FOOTSTEP_CLIPS.length
-  return { t, sounds: [FOOTSTEP_CLIPS[index]], position, steamId, kind: 'land', local: selfVolume }
+  const legacy = FOOTSTEP_CLIPS[Math.abs(Math.round(t * 137)) % FOOTSTEP_CLIPS.length]
+  const surface = position?.z !== undefined ? resolveSurface(position.x, position.y, position.z, true) : null
+  const soundevent = surface ? `Land_${surfaceStep(surface)}.StepLeft` : undefined
+  return { t, sounds: [legacy], position, steamId, kind: 'land', local: selfVolume, soundevent, seed: Math.round(t * 64) }
 }
 
 /** Labels that are knives (kept in sync with viewmodel.ts's KNIFE_LABELS

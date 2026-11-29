@@ -520,7 +520,11 @@ GAMEPLAY_SOUNDEVENTS = [
     'C4.PlantSoundB_10sec',
 ]
 GAMEPLAY_SOUNDEVENT_RE = re.compile(
-    r'^Player\.(Death|Damage|EquipArmor)', re.I)
+    r'^Player\.(Death|Damage|EquipArmor)'   # kill/dink/damage feedback
+    r'|^(CT|T|Land)_'                        # per-surface footstep/landing kit
+    r'|^Default\.WalkJump$'                  # jump takeoff
+    r'|^Weapon\w*\.(Draw|Clipin|Clipout|BoltPull|BoltPull_Q|Boltback|Boltforward|AddAmmo|Slideback|Slideforward|Sliderelease)$'  # remote handling foley
+    , re.I)
 
 
 def gameplay_seeds(anim_events, soundevents):

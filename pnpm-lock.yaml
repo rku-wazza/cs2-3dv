@@ -60,6 +60,9 @@ importers:
       '@types/three':
         specifier: latest
         version: 0.187.0
+      meshoptimizer:
+        specifier: 1.2.0
+        version: 1.2.0
       sharp:
         specifier: ^0.35.5
         version: 0.35.5(@types/node@26.6.6)
