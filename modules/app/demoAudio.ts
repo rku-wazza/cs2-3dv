@@ -1,5 +1,5 @@
 type Point3 = { x: number; y: number; z?: number }
-type ListenerPose = { x: number; y: number; yaw: number }
+type ListenerPose = { x: number; y: number; yaw: number; z?: number }
 
 // Persistent audio diagnostics. Each line is appended to the Tauri run log
 // (~/.local/state/cs2-demo-viewer/run.log) so a launch from Gear Lever leaves
@@ -64,7 +64,10 @@ const grenadeSounds: Record<string, { throw: string; detonate: string[] }> = {
   fire: { throw:'molotov/grenade_throw.wav', detonate:['molotov/molotov_detonate_1.wav','molotov/molotov_detonate_2.wav','molotov/molotov_detonate_3.wav'] },
 }
 
-export type DemoSoundCue = { t: number; sounds: string[]; position?: Point3; steamId?: string; kind: CueKind; local?: boolean | number; distant?: { sounds: string[]; gain: number }; gain?: number; pitch?: number; curve?: AnyCurve; vol?: number; crossfade?: [number, number] }
+export type DemoSoundCue = { t: number; sounds: string[]; position?: Point3; steamId?: string; kind: CueKind; local?: boolean | number; distant?: { sounds: string[]; gain: number }; gain?: number; pitch?: number; curve?: AnyCurve; vol?: number; crossfade?: [number, number]; /** Raw CS2 soundevent name — play() delegates to playSoundevent() so
+   *  the authored volume/pitch/distance curve and child layers run 1:1. */
+  soundevent?: string; /** Deterministic variant seed (e.g. the shot's tick). */
+  seed?: number }
 /** Ground-truth playback overrides, transcribed from CS2's decompiled
  *  soundevent definitions (Vauff/cs2_dumps). gain multiplies the kind's base
  *  volume, pitch is the exact playback rate (beats the random shot-rate
@@ -179,6 +182,77 @@ const SILENCER_SHOTS: Record<string, { unsilencedRaw: string; silenced: string[]
     silenced: ['m4a1/m4a1_silencer_01.wav'],
     unsilenced: ['m4a1/m4a1_us_01.wav', 'm4a1/m4a1_us_02.wav', 'm4a1/m4a1_us_03.wav', 'm4a1/m4a1_us_04.wav'],
   },
+}
+
+/** Weapon label -> fire soundevent (verbatim from the decompiled
+ *  weapons.vdata WEAPON_SOUND_* table, mirrored in soundevents.json's
+ *  weapons index; knives never fire and are excluded). */
+const WEAPON_SOUNDEVENTS: Record<string, { single: string; silenced?: string }> = {
+  'USP-S': { single: 'Weapon_USP.Single', silenced: 'Weapon_USP.SilencedShot' },
+  'AK-47': { single: 'Weapon_AK47.Single' },
+  'AUG': { single: 'Weapon_AUG.Single' },
+  'AWP': { single: 'Weapon_AWP.Single' },
+  'PP-Bizon': { single: 'Weapon_bizon.Single' },
+  'CZ75-Auto': { single: 'Weapon_CZ75A.Single' },
+  'Deagle': { single: 'Weapon_DEagle.Single' },
+  'Dual Berettas': { single: 'Weapon_Elite.Single' },
+  'FAMAS': { single: 'Weapon_FAMAS.Single' },
+  'Five-SeveN': { single: 'Weapon_FiveSeven.Single' },
+  'G3SG1': { single: 'Weapon_G3SG1.Single' },
+  'Galil AR': { single: 'Weapon_GalilAR.Single' },
+  'Glock-18': { single: 'Weapon_Glock.Single' },
+  'P2000': { single: 'Weapon_hkp2000.Single' },
+  'M249': { single: 'Weapon_M249.Single' },
+  'M4A1-S': { single: 'Weapon_M4A1.Single', silenced: 'Weapon_M4A1.Silenced' },
+  'M4A4': { single: 'Weapon_M4A4.Single' },
+  'MAC-10': { single: 'Weapon_MAC10.Single' },
+  'MAG-7': { single: 'Weapon_Mag7.Single' },
+  'MP5-SD': { single: 'Weapon_MP5.Single' },
+  'MP7': { single: 'Weapon_MP7.Single' },
+  'MP9': { single: 'Weapon_MP9.Single' },
+  'Negev': { single: 'Weapon_Negev.Single' },
+  'Nova': { single: 'Weapon_Nova.Single' },
+  'P250': { single: 'Weapon_P250.Single' },
+  'P90': { single: 'Weapon_P90.Single' },
+  'R8 Revolver': { single: 'Weapon_Revolver.Single' },
+  'Sawed-Off': { single: 'Weapon_Sawedoff.Single' },
+  'SCAR-20': { single: 'Weapon_scar20.Single' },
+  'SG 553': { single: 'Weapon_SG556.Single' },
+  'SSG 08': { single: 'Weapon_SSG08.Single' },
+  'Tec-9': { single: 'Weapon_tec9.Single' },
+  'UMP-45': { single: 'Weapon_UMP45.Single' },
+  'XM1014': { single: 'Weapon_XM1014.Single' },
+  'Zeus x27': { single: 'Weapon_Taser.Single' },
+}
+
+/** Fire soundevent for a shot: the silenced SPECIAL1 when the raw item
+ *  carries/is a silencer, the loud SINGLE for the bare unsilenced raw item
+ *  ('weapon_usp' / 'weapon_m4a1'), otherwise the weapon's spawn default
+ *  (USP-S/M4A1-S deploy with the silencer attached). */
+export function weaponSoundevent(weapon: string | undefined, rawItem?: string): string | undefined {
+  if (!weapon) return undefined
+  const def = WEAPON_SOUNDEVENTS[weapon]
+  if (!def) return undefined
+  const silencer = SILENCER_SHOTS[weapon]
+  if (silencer) {
+    if (!rawItem || rawItem.includes('silencer')) return def.silenced ?? def.single
+    if (rawItem === silencer.unsilencedRaw) return def.single
+  }
+  return def.single
+}
+
+/** Kill feedback, straight from the game's feedback soundevents: the
+ *  helmet DINK (layered armor dink + flesh) for the involved players or the
+ *  onlooker headshot mix, the body-kill flesh/kevlar thud, plus the death
+ *  grunt at the victim position. */
+export function killSoundCue(t: number, headshot: boolean, position: Point3, local?: boolean, steamId?: string): DemoSoundCue[] {
+  const impact = headshot
+    ? (local ? 'Player.DeathHeadShotArmor.AttackerFeedback' : 'Player.DeathHeadShot.Onlooker')
+    : (local ? 'Player.DeathBody.AttackerFeedback' : 'Player.DeathBody.Onlooker')
+  return [
+    { t, sounds: [], position, steamId, kind: 'shot', local: local ? true : undefined, soundevent: impact },
+    { t, sounds: [], position, steamId, kind: 'shot', soundevent: 'Player.Death' },
+  ]
 }
 
 /** Per-weapon shot ground truth, transcribed verbatim from the user's
@@ -573,13 +647,26 @@ const DISTANT_SHOTS: Record<string, { sounds: string[]; gain: number }> = {
   'XM1014': { sounds: ['xm1014/xm1014-1-distant.wav'], gain: 4.5 },
 }
 
+/** Grenade soundevents (throw + detonate), from the decompiled soundevents
+ *  — play() delegates to playSoundevent so the authored layers
+ *  (Molotov.Start + StartDistant + Smash, BaseSmokeEffect.Sound + distant,
+ *  …) run 1:1. Decoy detonation is a beep sequence with no single event. */
+const GRENADE_SOUNDEVENTS: Record<string, { throw: string; detonate?: string }> = {
+  he: { throw: 'HEGrenade.Throw', detonate: 'BaseGrenade.Explode' },
+  flash: { throw: 'Flashbang.Throw', detonate: 'Flashbang.Explode' },
+  smoke: { throw: 'SmokeGrenade.Throw', detonate: 'BaseSmokeEffect.Sound' },
+  fire: { throw: 'Molotov.Throw', detonate: 'Molotov.Start' },
+  decoy: { throw: 'Decoy.Throw' },
+}
+
 export function grenadeSoundCue(t: number, kind: string, phase: 'throw'|'detonate', position?: Point3, steamId?: string): DemoSoundCue | undefined {
   const sound = grenadeSounds[kind]?.[phase]
   const sounds = typeof sound === 'string' ? [sound] : sound
   if (!sounds?.length) return undefined
   // Distant detonate layer (same crossfade idea as distant gun shots).
   const distant = phase === 'detonate' ? GRENADE_DISTANT[kind] : undefined
-  return distant ? { t, sounds, position, steamId, kind: 'grenade', distant } : { t, sounds, position, steamId, kind: 'grenade' }
+  const soundevent = GRENADE_SOUNDEVENTS[kind]?.[phase]
+  return distant ? { t, sounds, position, steamId, kind: 'grenade', distant, soundevent } : { t, sounds, position, steamId, kind: 'grenade', soundevent }
 }
 
 /** Distant detonate layers with measured gain compensation. */
@@ -686,6 +773,28 @@ export class DemoAudio {
   private enabled = true
   private generation = 0
   private masterVolume = DemoAudio.storedVolume()
+  /** Map wall-occlusion probe (CS2-space from/to). Registered by App.tsx
+   *  with a MeshBVH raycast against the map mesh; null = no occlusion. */
+  private occluder: ((from: Point3, to: Point3) => boolean) | null = null
+
+  setOccluder(fn: ((from: Point3, to: Point3) => boolean) | null) {
+    this.occluder = fn
+  }
+
+  /** Wall probe: listener ear -> source head (+48u head height). */
+  private occluded(from: Point3, to: Point3): boolean {
+    return this.occluder?.(from, to) ?? false
+  }
+
+  /** The muffled wall voice chain (lowpass before the gain/panner). */
+  private wallFilter(): BiquadFilterNode | null {
+    if (!this.context) return null
+    const f = this.context.createBiquadFilter()
+    f.type = 'lowpass'
+    f.frequency.value = 950
+    f.Q.value = 0.7
+    return f
+  }
 
   private static storedVolume(): number {
     try {
@@ -852,7 +961,27 @@ export class DemoAudio {
   }
 
   async play(cue: DemoSoundCue, listener?: ListenerPose) {
-    if (!this.enabled || !cue.sounds.length) return
+    if (!this.enabled) return
+    // Soundevent-backed cues (shots/grenades/C4/kill feedback) run through
+    // the 1:1 SoS path: authored volume/pitch (+ rand), the soundevent's own
+    // distance curve, child layers (SingleDistant, …) and wall occlusion.
+    // Legacy cue tables remain the fallback when the manifest is missing or
+    // the entry is unknown (engine-internal names).
+    if (cue.soundevent) {
+      if (!this.context) await this.resume().catch(() => {})
+      const db = await ensureSoundevents()
+      if (db?.soundevents[cue.soundevent]) {
+        await this.playSoundevent(cue.soundevent, {
+          position: cue.position,
+          listener,
+          kind: cue.kind,
+          seed: cue.seed,
+          local: cue.local === true || typeof cue.local === 'number' ? true : undefined,
+        })
+        return
+      }
+    }
+    if (!cue.sounds.length) return
     if (!this.context) {
       audioLog(`play: no AudioContext yet, resuming for cue t=${cue.t.toFixed(2)} sounds=${cue.sounds[0]}`)
       await this.resume()
@@ -897,6 +1026,17 @@ export class DemoAudio {
     if (cue.sounds[0].includes('glock18/')) volume *= 0.9
     let panValue = 0
     const stepLike = cue.kind === 'footstep' || cue.kind === 'jump' || cue.kind === 'land'
+    // Wall occlusion (MeshBVH raycast from App): muffled lowpass voice at a
+    // reduced gain. Skipped for map-wide cues (curve 'flat', the C4 blast)
+    // and first-person sounds.
+    let wallGainMul = 1
+    let wantWallFilter = false
+    if (!cue.local && cue.position && listener?.z !== undefined && cue.curve !== 'flat') {
+      if (this.occluded({ x: listener.x, y: listener.y, z: listener.z }, { x: cue.position.x, y: cue.position.y, z: (cue.position.z ?? 0) + 48 })) {
+        wallGainMul = stepLike ? 0.5 : 0.68
+        wantWallFilter = true
+      }
+    }
     if (cue.local !== undefined && cue.local !== false) {
       // First-person sound of the spectated player. `true` = full-strength
       // handling foley (draw/reload/pickup); a number = explicit self volume
@@ -948,6 +1088,8 @@ export class DemoAudio {
       // the lateral component along the camera's right vector (+1 right, -1 left).
       const bearing = Math.atan2(dy, dx)
       const yawRad = listener.yaw * Math.PI / 180
+      // Occluded voices keep their placed pan but lose most of their level.
+      volume *= wallGainMul
       // At distance 0 (the spectated player's own gun) bearing is meaningless
       // and pan would be sin(yaw) — the own weapon sweeping ear to ear as the
       // player turns. Scale the pan by proximity: own/close shots stay
@@ -1022,7 +1164,12 @@ export class DemoAudio {
         gain.gain.setValueAtTime(gainValue, when + buffer.duration - 0.06)
         gain.gain.setTargetAtTime(0, when + buffer.duration - 0.06, 0.02)
       }
-      source.connect(gain).connect(pan)
+      let tail: AudioNode = gain
+      if (wantWallFilter) {
+        const filter = this.wallFilter()
+        if (filter) { source.connect(filter); filter.connect(gain); tail = filter }
+      } else source.connect(gain)
+      tail.connect(pan)
       if (debugVoice) {
         const t0 = performance.now()
         source.onended = () => { audioLog(`voice ENDED (${debugVoice}) after ${Math.round(performance.now() - t0)}ms`) }
@@ -1040,6 +1187,7 @@ export class DemoAudio {
         this.voices.delete(source)
         source.disconnect()
         gain.disconnect()
+        if (wantWallFilter) tail.disconnect()
         pending--
         if (pending === 0) pan.disconnect()
       }
@@ -1097,8 +1245,16 @@ export class DemoAudio {
       h ^= h >>> 15; h = h * 0x85ebca6b >>> 0; h ^= h >>> 13
       return (h >>> 0) / 0x100000000
     }
-    type Prepared = { file: string; gain: number; rate: number; pan: number }
+    type Prepared = { file: string; gain: number; rate: number; pan: number; wall: boolean }
     const prepared: Prepared[] = []
+    // Wall occlusion probe once per cue (listener ear -> source head); every
+    // layer of an occluded soundevent runs through the muffled filter.
+    let wall = false
+    if (!opts?.local && opts?.position && opts?.listener?.z !== undefined) {
+      wall = this.occluded(
+        { x: opts.listener.x, y: opts.listener.y, z: opts.listener.z },
+        { x: opts.position.x, y: opts.position.y, z: (opts.position.z ?? 0) + 48 })
+    }
     for (const layer of layers) {
       const files = (layer.vsnd_files ?? []).filter((f): f is string => !!f && !f.endsWith('.vsnd'))
       if (!files.length) continue
@@ -1119,6 +1275,7 @@ export class DemoAudio {
         // volume; this.master applies the user's master volume.
         volume = layer.volume ?? Math.max(SE_BASE[kind], 0.5)
       } else if (opts?.position && opts?.listener) {
+        if (wall) volume *= (kind === 'footstep' || kind === 'jump' || kind === 'land' || kind === 'equip' || kind === 'reload' || kind === 'pickup') ? 0.5 : 0.68
         const dx = opts.position.x - opts.listener.x
         const dy = opts.position.y - opts.listener.y
         const distance = Math.hypot(dx, dy)
@@ -1141,7 +1298,11 @@ export class DemoAudio {
         // A remote world sound without a position cannot be placed.
         continue
       }
-      prepared.push({ file: files[variant], gain: volume, rate, pan: panValue })
+      // Zero-gain layers (the game uses them as pure containers, e.g.
+      // DeathHeadShotArmor.AttackerFeedback with its Dink/Flesh children)
+      // would still burn a voice node for silence — skip them.
+      if (volume <= 0.001) continue
+      prepared.push({ file: files[variant], gain: volume, rate, pan: panValue, wall })
     }
     if (!prepared.length) return
     const loaded = await Promise.all(prepared.map(p => this.load(p.file)))
@@ -1149,7 +1310,7 @@ export class DemoAudio {
     loaded.forEach((buffer, i) => {
       if (!buffer) return
       const p = prepared[i]
-      this.startVoice(buffer, p.gain, p.rate, p.pan, kind, p.file)
+      this.startVoice(buffer, p.gain, p.rate, p.pan, kind, p.file, p.wall)
     })
   }
 
@@ -1164,7 +1325,7 @@ export class DemoAudio {
 
   /** One voiced buffer (shared by playSoundevent layers). Registered in
    *  this.voices so stopAll() kills it on pause/seek/mute. */
-  private startVoice(buffer: AudioBuffer, gainValue: number, rate: number, panValue: number, kind: CueKind, file: string) {
+  private startVoice(buffer: AudioBuffer, gainValue: number, rate: number, panValue: number, kind: CueKind, file: string, wall = false) {
     const context = this.context!
     const pan = context.createStereoPanner()
     pan.pan.value = panValue
@@ -1179,7 +1340,12 @@ export class DemoAudio {
       gain.gain.setValueAtTime(gainValue, when + buffer.duration - 0.06)
       gain.gain.setTargetAtTime(0, when + buffer.duration - 0.06, 0.02)
     }
-    source.connect(gain).connect(pan)
+    let tail: AudioNode = gain
+    if (wall) {
+      const filter = this.wallFilter()
+      if (filter) { source.connect(filter); filter.connect(gain); tail = filter }
+    } else source.connect(gain)
+    tail.connect(pan)
     if (this.reverb) {
       const send = context.createGain()
       send.gain.value = this.reverbSend(kind)
@@ -1192,6 +1358,7 @@ export class DemoAudio {
       this.voices.delete(source)
       source.disconnect()
       gain.disconnect()
+      if (wall) tail.disconnect()
       pan.disconnect()
     }
     this.voices.add(source)
@@ -1225,9 +1392,9 @@ const C4_BEEP_FAST = ['c4/c4_beep2_10sec.wav', 'c4/c4_beep3_10sec.wav']
 export function c4PlantCue(t: number, position: Point3): DemoSoundCue[] {
   return [
     // c4.plant: volume 0.6, flat to ~105u, fading to 0.397 by 1089u, 0 at 4100u.
-    { t, sounds: ['c4/c4_plant.wav'], position, kind: 'bomb', gain: 0.6, pitch: 1, curve: 'c4plant' },
+    { t, sounds: ['c4/c4_plant.wav'], position, kind: 'bomb', gain: 0.6, pitch: 1, curve: 'c4plant', soundevent: 'c4.plant' },
     // c4.initiate: volume 0.8, audible to ~1100u.
-    { t: t + 0.4, sounds: ['c4/c4_initiate.wav'], position, kind: 'bomb', gain: 0.8, pitch: 1, curve: 'c4arm' },
+    { t: t + 0.4, sounds: ['c4/c4_initiate.wav'], position, kind: 'bomb', gain: 0.8, pitch: 1, curve: 'c4arm', soundevent: 'c4.initiate' },
   ]
 }
 
@@ -1239,22 +1406,23 @@ export function c4PlantCue(t: number, position: Point3): DemoSoundCue[] {
  *  NOT map-wide. */
 export function c4BeepCue(t: number, position: Point3, urgent: boolean, alt: boolean): DemoSoundCue {
   return alt
-    ? { t, sounds: [urgent ? 'c4/c4_beep3_10sec.wav' : 'c4/c4_beep3.wav'], position, kind: 'bomb', gain: urgent ? 0.6 : 0.5, pitch: 0.9, curve: 'linear1300' }
-    : { t, sounds: [urgent ? 'c4/c4_beep2_10sec.wav' : 'c4/c4_beep2.wav'], position, kind: 'bomb', gain: 0.9, pitch: 1, curve: 'linear1300' }
+    ? { t, sounds: [urgent ? 'c4/c4_beep3_10sec.wav' : 'c4/c4_beep3.wav'], position, kind: 'bomb', gain: urgent ? 0.6 : 0.5, pitch: 0.9, curve: 'linear1300', soundevent: urgent ? 'C4.PlantSoundB_10sec' : 'C4.PlantSoundB' }
+    : { t, sounds: [urgent ? 'c4/c4_beep2_10sec.wav' : 'c4/c4_beep2.wav'], position, kind: 'bomb', gain: 0.9, pitch: 1, curve: 'linear1300', soundevent: urgent ? 'C4.PlantSound_10sec' : 'C4.PlantSound' }
 }
 
 /** Defuse: wire-cutting foley while the player holds the button; the finish
  *  clip when the defuse completes (bomb_defused). Both: vol 0.7, flat to
  *  200u, 0.463 at 657u, gone at 2000u. */
 export function c4DefuseCue(t: number, position: Point3, finished: boolean): DemoSoundCue {
-  return { t, sounds: finished ? ['c4/c4_disarmfinish.wav'] : ['c4/c4_disarmstart.wav'], position, kind: 'bomb', gain: 0.7, pitch: 1, curve: 'c4disarm' }
+  return { t, sounds: finished ? ['c4/c4_disarmfinish.wav'] : ['c4/c4_disarmstart.wav'], position, kind: 'bomb', gain: 0.7, pitch: 1, curve: 'c4disarm', soundevent: finished ? 'c4.disarmfinish' : 'c4.disarmstart' }
 }
 
 /** Detonation: c4.explode is volume 0.5, full volume at ANY distance
  *  (map-wide), layered with the low thump and a debris tail. */
 export function c4ExplosionCue(t: number, position?: Point3): DemoSoundCue[] {
   return [
-    { t, sounds: ['c4/c4_explode1.wav'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat' },
+    // c4.explode: map-wide (curve 'flat' — excluded from wall occlusion).
+    { t, sounds: ['c4/c4_explode1.wav'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat', soundevent: 'c4.explode' },
     { t, sounds: ['c4/c4_thump_01.mp3'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat' },
     { t: t + 0.25, sounds: ['c4/c4_exp_deb1.wav'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat' },
   ]

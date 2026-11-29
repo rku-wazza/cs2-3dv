@@ -18,7 +18,7 @@ import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
 const SCHEMA_TAG='replay2-msgpack-4'
 const cacheKeyFor=(name:string,size:number,modified:number)=>`${SCHEMA_TAG}|${name}|${size}|${modified}`
 type TauriInvoke=(cmd:string,args?:unknown)=>Promise<unknown>
-import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, handlingCues, c4PlantCue, c4BeepSchedule, c4DefuseCue, c4ExplosionCue } from './demoAudio'
+import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, handlingCues, c4PlantCue, c4BeepSchedule, c4DefuseCue, c4ExplosionCue, weaponSoundevent, killSoundCue } from './demoAudio'
 
 const KNIFE_ACTIVE = new Set(['Faca','Bayonet Knife','Bowie Knife','Butterfly Knife','Classic Knife','Falchion Knife','Flip Knife','Gut Knife','Huntsman Knife','Karambit','Kukri Knife','M9 Bayonet','Navaja Knife','Nomad Knife','Paracord Knife','Shadow Daggers','Skeleton Knife','Stiletto Knife','Survival Knife','Talon Knife','Ursus Knife'])
 // Spectator card weapon label: keep specific knife names so each knife gets
@@ -133,6 +133,14 @@ const labelDir = new THREE.Vector3()
 const labelRaycaster = new THREE.Raycaster()
 labelRaycaster.firstHitOnly = true
 const labelHits: THREE.Intersection[] = []
+// Audio wall occlusion: same MeshBVH-accelerated raycast against the map
+// mesh, probing listener ear -> source head (+48u) in Three.js space.
+const audioRaycaster = new THREE.Raycaster()
+audioRaycaster.firstHitOnly = true
+const audioFrom = new THREE.Vector3()
+const audioTo = new THREE.Vector3()
+const audioDir = new THREE.Vector3()
+const audioHits: THREE.Intersection[] = []
 
 // CS2 spectator overlay team colors
 const LABEL_CT_COLOR = '#74b8ff'
@@ -896,7 +904,18 @@ function App() {
     const cues=activeRound.events.flatMap(event=>{
       if(event.type==='shot'){
         const cue=gunSoundCue(event.t,event.weapon,{x:event.x,y:event.y,z:event.z},event.steamId,event.item)
-        return cue?[cue]:[]
+        if(!cue)return []
+        // 1:1 SoS path: the weapon's fire soundevent (SPECIAL1 when silenced,
+        // SINGLE otherwise); the tick seeds the deterministic variant pick.
+        return [{...cue,soundevent:weaponSoundevent(event.weapon,event.item),seed:event.tick}]
+      }
+      if(event.type==='kill'){
+        // Headshot dink + death grunt straight from the game's feedback
+        // soundevents; the involved players hear the attacker-feedback mix
+        // when spectated in POV.
+        const position={x:event.x,y:event.y,z:event.z}
+        const local=cameraMode==='pov'&&((!!event.attackerSteamId&&event.attackerSteamId===followId)||event.victimSteamId===followId)
+        return killSoundCue(event.t,event.headshot,position,local,event.attackerSteamId??event.victimSteamId??undefined)
       }
       if(event.type==='grenade'){
         const cue=grenadeSoundCue(event.t,event.kind,'detonate',{x:event.x,y:event.y,z:event.z})
@@ -1414,8 +1433,27 @@ function App() {
       if (runtime.playing || freeMoving || runtime.fpsEnabled) api.raf = requestAnimationFrame(render)
     }
     api.invalidate=()=>{if(!api.raf)api.raf=requestAnimationFrame(render)}
+    // Audio wall occlusion: MeshBVH raycast against the map mesh (CS2 space
+    // from/to converted into the scene's (x, z, -y)). Reads api.mesh live so
+    // it follows map loads. far = dist - 12 mirrors the label occlusion rule.
+    audioEngine.current?.setOccluder((from,to)=>{
+      const mesh=api.mesh
+      if(!mesh)return false
+      audioFrom.set(from.x,from.z??0,-from.y)
+      audioTo.set(to.x,to.z??0,-to.y)
+      audioDir.copy(audioTo).sub(audioFrom)
+      const dist=audioDir.length()
+      if(dist<=12)return false
+      audioDir.multiplyScalar(1/dist)
+      audioRaycaster.set(audioFrom,audioDir)
+      audioRaycaster.far=dist-12
+      audioHits.length=0
+      audioRaycaster.intersectObject(mesh,true,audioHits)
+      audioRaycaster.far=Infinity
+      return audioHits.length>0&&audioHits[0].distance<dist-12
+    })
     api.invalidate()
-    return () => { cancelAnimationFrame(api.raf);api.viewmodel?.dispose(camera);observer.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointercancel',onUp);controls.dispose();renderer.dispose();envTex.dispose();pmrem.dispose();if(labelsCanvasRef.current){labelsCanvasRef.current.remove();labelsCanvasRef.current=null}host.removeChild(renderer.domElement);sceneApi.current=null }
+    return () => { cancelAnimationFrame(api.raf);audioEngine.current?.setOccluder(null);api.viewmodel?.dispose(camera);observer.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointercancel',onUp);controls.dispose();renderer.dispose();envTex.dispose();pmrem.dispose();if(labelsCanvasRef.current){labelsCanvasRef.current.remove();labelsCanvasRef.current=null}host.removeChild(renderer.domElement);sceneApi.current=null }
   }, [])
 
   // Refill the per-player viewmodel settings whenever a replaySummary loads.
@@ -1551,8 +1589,21 @@ function App() {
         damageMarkersRef.current=[]
       }
       else if(audioEnabled){
-        const listenerState=samplePlayers(activeRound,current).find(player=>player.steamId===followId)
-        const listener=listenerState?{x:listenerState.x,y:listenerState.y,yaw:listenerState.yaw}:undefined
+        // Listener ear for spatial pan + wall occlusion. POV: the followed
+        // player's eye (+64u above their feet z). Other camera modes: the
+        // camera pose converted back to CS2 space (x, -z, y) so audio stays
+        // anchored to what the viewer sees, with yaw from the camera forward.
+        let listener:{x:number;y:number;yaw:number;z?:number}|undefined
+        if(cameraMode==='pov'){
+          const listenerState=samplePlayers(activeRound,current).find(player=>player.steamId===followId)
+          listener=listenerState?{x:listenerState.x,y:listenerState.y,yaw:listenerState.yaw,z:listenerState.z+64}:undefined
+        }else{
+          const cam=sceneApi.current?.camera
+          if(cam){
+            cam.getWorldDirection(audioDir)
+            listener={x:cam.position.x,y:-cam.position.z,z:cam.position.y,yaw:Math.atan2(-audioDir.z,audioDir.x)*180/Math.PI}
+          }
+        }
         while(cueIndex<soundCues.length&&soundCues[cueIndex].t<=next){
           if(soundCues[cueIndex].t>current)void audioEngine.current?.play(soundCues[cueIndex],listener)
           cueIndex++

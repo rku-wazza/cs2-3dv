@@ -504,14 +504,50 @@ def convert_event(name, body):
 
 # ------------------------------------------------------------- 4b. copy missing
 
-def anim_referenced_files(anim_events, soundevents):
-    """Every vsnd file referenced by the anim events (with children expanded)
-    — the same set the audit reports on."""
-    used = set()
+# Gameplay soundevents beyond the anim clips: weapon fire (via the
+# weapons.vdata index), grenade throw/detonate, the C4 kit, and the
+# headshot/death/damage/armor feedback set.
+GAMEPLAY_SOUNDEVENTS = [
+    # grenade throws / detonations (kind -> event, see demoAudio.ts)
+    'HEGrenade.Throw', 'Flashbang.Throw', 'SmokeGrenade.Throw',
+    'IncGrenade.Throw', 'Decoy.Throw', 'Molotov.Throw',
+    'BaseGrenade.Explode', 'Flashbang.Explode', 'BaseSmokeEffect.Sound',
+    'Molotov.Start', 'IncGrenade.Start',
+    # C4 kit
+    'c4.plant', 'c4.plantquiet', 'c4.initiate', 'c4.disarmstart',
+    'c4.disarmfinish', 'c4.explode', 'c4.explode.close', 'c4.draw',
+    'C4.PlantSound', 'C4.PlantSoundB', 'C4.PlantSound_10sec',
+    'C4.PlantSoundB_10sec',
+]
+GAMEPLAY_SOUNDEVENT_RE = re.compile(
+    r'^Player\.(Death|Damage|EquipArmor)', re.I)
+
+
+def gameplay_seeds(anim_events, soundevents):
+    """Seed soundevent names: anim clips + weapon fire (weapons index and
+    its children) + grenade/C4 kit + headshot/death/damage/armor events."""
+    seeds = set()
     for model, clips in anim_events.items():
         for clip in clips.values():
             for e in clip['events']:
-                used.add(e['soundevent'])
+                seeds.add(e['soundevent'])
+    # every WEAPON_SOUND_* of every weapon label (SINGLE / SPECIAL1 / …)
+    for label, entry in build_weapon_index().items():
+        seeds.update(entry.values())
+    for name in GAMEPLAY_SOUNDEVENTS:
+        if name in soundevents:
+            seeds.add(name)
+    for name in soundevents:
+        if GAMEPLAY_SOUNDEVENT_RE.match(name):
+            seeds.add(name)
+    return seeds
+
+
+def anim_referenced_files(anim_events, soundevents):
+    """Every vsnd file referenced by gameplay soundevents (anim clips +
+    weapon fire + grenade/C4 + headshot/death feedback), children expanded —
+    the set the audit reports on and --copy-missing copies."""
+    used = gameplay_seeds(anim_events, soundevents)
     todo = list(used)
     expanded = set(used)
     while todo:
@@ -561,11 +597,7 @@ def copy_missing(soundevents):
 # ------------------------------------------------------------------- 4. audit
 
 def audit(anim_events, soundevents):
-    used = set()
-    for model, clips in anim_events.items():
-        for clip in clips.values():
-            for e in clip['events']:
-                used.add(e['soundevent'])
+    used = gameplay_seeds(anim_events, soundevents)
     todo = list(used)
     expanded = set(used)
     while todo:
@@ -592,7 +624,8 @@ def audit(anim_events, soundevents):
     n_events = sum(len(cl['events']) for c in anim_events.values() for cl in c.values())
     print(f'anim-events.json : {len(anim_events)} models, {n_clips} clips, {n_events} events')
     print(f'soundevents.json : {len(soundevents)} soundevents total, '
-          f'{len(expanded)} referenced by anim events (incl. children)')
+          f'{len(expanded)} gameplay-referenced (anim events + weapon fire + '
+          f'grenade/C4 + headshot/death feedback, incl. children)')
     print(f'audio files referenced by those events: {len(referenced)} unique')
     print(f'  already in assets/sounds : {len(have)}')
     print(f'  missing from assets/sounds: {len(missing)} '
