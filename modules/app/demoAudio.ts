@@ -776,6 +776,8 @@ export class DemoAudio {
   /** Map wall-occlusion probe (CS2-space from/to). Registered by App.tsx
    *  with a MeshBVH raycast against the map mesh; null = no occlusion. */
   private occluder: ((from: Point3, to: Point3) => boolean) | null = null
+  /** Soundevent names already logged as missing (dedupe, log once). */
+  private missingSoundevents = new Set<string>()
 
   setOccluder(fn: ((from: Point3, to: Point3) => boolean) | null) {
     this.occluder = fn
@@ -971,6 +973,7 @@ export class DemoAudio {
       if (!this.context) await this.resume().catch(() => {})
       const db = await ensureSoundevents()
       if (db?.soundevents[cue.soundevent]) {
+        audioLog(`[SOUNDEVENT] ${cue.kind} ${cue.soundevent} t=${cue.t.toFixed(2)}`)
         await this.playSoundevent(cue.soundevent, {
           position: cue.position,
           listener,
@@ -982,6 +985,7 @@ export class DemoAudio {
       }
     }
     if (!cue.sounds.length) return
+    audioLog(`[LEGACY] ${cue.kind} ${cue.soundevent ? `(miss:${cue.soundevent}) ` : ''}${cue.sounds[0]} t=${cue.t.toFixed(2)}`)
     if (!this.context) {
       audioLog(`play: no AudioContext yet, resuming for cue t=${cue.t.toFixed(2)} sounds=${cue.sounds[0]}`)
       await this.resume()
@@ -1164,12 +1168,11 @@ export class DemoAudio {
         gain.gain.setValueAtTime(gainValue, when + buffer.duration - 0.06)
         gain.gain.setTargetAtTime(0, when + buffer.duration - 0.06, 0.02)
       }
-      let tail: AudioNode = gain
-      if (wantWallFilter) {
-        const filter = this.wallFilter()
-        if (filter) { source.connect(filter); filter.connect(gain); tail = filter }
-      } else source.connect(gain)
-      tail.connect(pan)
+      // Always source -> (filter ->) gain -> pan: the muffled wall voice
+      // keeps its gain envelope instead of bypassing it.
+      const filterNode = wantWallFilter ? this.wallFilter() : null
+      if (filterNode) { source.connect(filterNode); filterNode.connect(gain) } else source.connect(gain)
+      gain.connect(pan)
       if (debugVoice) {
         const t0 = performance.now()
         source.onended = () => { audioLog(`voice ENDED (${debugVoice}) after ${Math.round(performance.now() - t0)}ms`) }
@@ -1186,8 +1189,8 @@ export class DemoAudio {
       source.onended = () => {
         this.voices.delete(source)
         source.disconnect()
+        filterNode?.disconnect()
         gain.disconnect()
-        if (wantWallFilter) tail.disconnect()
         pending--
         if (pending === 0) pan.disconnect()
       }
@@ -1221,7 +1224,13 @@ export class DemoAudio {
     const db = await ensureSoundevents()
     if (!this.enabled || !this.context || this.context.state !== 'running') return
     const def = db?.soundevents[name]
-    if (!def) return
+    if (!def) {
+      if (!this.missingSoundevents.has(name)) {
+        this.missingSoundevents.add(name)
+        audioLog(`[SOUNDEVENT_MISSING] ${name}`)
+      }
+      return
+    }
     const generation = this.generation
     const kind: CueKind = opts?.kind ?? 'equip'
     // Depth-capped recursive resolution: children fire IN ADDITION to their
@@ -1310,6 +1319,7 @@ export class DemoAudio {
     loaded.forEach((buffer, i) => {
       if (!buffer) return
       const p = prepared[i]
+      audioLog(`[SOUNDEVENT_PLAY] ${opts?.local ? 'local' : 'world'} ${name} -> ${p.file} gain=${p.gain.toFixed(2)} wall=${p.wall ? 1 : 0}`)
       this.startVoice(buffer, p.gain, p.rate, p.pan, kind, p.file, p.wall)
     })
   }
@@ -1340,25 +1350,21 @@ export class DemoAudio {
       gain.gain.setValueAtTime(gainValue, when + buffer.duration - 0.06)
       gain.gain.setTargetAtTime(0, when + buffer.duration - 0.06, 0.02)
     }
-    let tail: AudioNode = gain
-    if (wall) {
-      const filter = this.wallFilter()
-      if (filter) { source.connect(filter); filter.connect(gain); tail = filter }
-    } else source.connect(gain)
-    tail.connect(pan)
+    // Always source -> (filter ->) gain -> pan: the muffled wall voice
+    // keeps its gain envelope instead of bypassing it.
+    const filterNode = wall ? this.wallFilter() : null
+    if (filterNode) { source.connect(filterNode); filterNode.connect(gain) } else source.connect(gain)
+    gain.connect(pan)
     if (this.reverb) {
       const send = context.createGain()
       send.gain.value = this.reverbSend(kind)
       gain.connect(send).connect(this.reverb)
     }
-    if (kind === 'footstep' || kind === 'jump' || kind === 'land') {
-      audioLog(`soundevent voice ${file} gain=${gainValue.toFixed(2)} pan=${panValue.toFixed(2)}`)
-    }
     source.onended = () => {
       this.voices.delete(source)
       source.disconnect()
+      filterNode?.disconnect()
       gain.disconnect()
-      if (wall) tail.disconnect()
       pan.disconnect()
     }
     this.voices.add(source)
