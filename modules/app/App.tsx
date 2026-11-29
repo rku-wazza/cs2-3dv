@@ -1203,7 +1203,49 @@ function App() {
   function changeRound(direction:number) { gotoRound(roundIndex+direction) }
   async function toggleFullscreen(){const target=viewerRef.current;if(!target)return;if(document.fullscreenElement)await document.exitFullscreen();else await target.requestFullscreen()}
 
-  useEffect(()=>{const handler=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;const tag=target?.tagName;const isTextEntry=tag==='INPUT'||tag==='TEXTAREA'||target?.isContentEditable;if(isTextEntry)return;const key=event.key.toLowerCase();if(event.code==='Space'||key===' '){event.preventDefault();if(!event.repeat)togglePlayback();return}if(key==='f'){event.preventDefault();if(!event.repeat)void toggleFullscreen();return}if(key==='x'){event.preventDefault();if(!event.repeat)setXrayEnabled(v=>!v);return}if(cameraMode==='free'&&['w','a','s','d','shift'].includes(key)){movementKeys.current.add(key);event.preventDefault();return}if(key==='arrowup'||key==='arrowdown'){event.preventDefault();const rt=runtimeRef.current;const list=(replaySummary?.players??[]).filter(p=>samplePlayers(rt.round,rt.timeRef.current).find(s=>s.steamId===p.steamId)?.alive);if(list.length){const cur=list.findIndex(p=>p.steamId===followId);const next=cur<0?0:(cur+(key==='arrowup'?1:-1)+list.length)%list.length;setFollowId(list[next].steamId);if(cameraMode!=='pov')setCameraMode('pov')}}else if(key==='arrowleft'||key==='arrowright'){event.preventDefault();if(event.shiftKey)changeRound(key==='arrowleft'?-1:1);else seekTo(Math.max(0,Math.min(roundEnd,timeRef.current+(key==='arrowleft'?-5:5))))}else if(key===',')stepFrame(-1);else if(key==='.')stepFrame(1);else if(key==='-'||key==='_')setSpeed(value=>Math.max(.25,value/2));else if(key==='='||key==='+')setSpeed(value=>Math.min(8,value*2));else if(key==='v')setCameraMode('pov');else if(key==='c')setCameraMode('free');else if(key>='1'&&key<='9'){const player=replaySummary?.players[Number(key)-1];if(player){setFollowId(player.steamId);setCameraMode('pov')}}};const release=()=>movementKeys.current.clear();const up=(event:KeyboardEvent)=>movementKeys.current.delete(event.key.toLowerCase());window.addEventListener('keydown',handler,true);window.addEventListener('keyup',up);window.addEventListener('blur',release);return()=>{window.removeEventListener('keydown',handler,true);window.removeEventListener('keyup',up);window.removeEventListener('blur',release)}},[replaySummary,roundEnd,cameraMode,togglePlayback,followId])
+  useEffect(()=>{
+    const handler=(event:KeyboardEvent)=>{
+      const target=event.target as HTMLElement|null
+      const tag=target?.tagName
+      // Range sliders (seek/volume) must NOT swallow shortcuts: only real
+      // text entry blocks the global keybindings.
+      const inputType=tag==='INPUT'?(target as HTMLInputElement).type:''
+      const isTextEntry=(tag==='INPUT'&&!['range','button','checkbox','radio','file'].includes(inputType))||tag==='TEXTAREA'||Boolean(target?.isContentEditable)
+      if(isTextEntry)return
+      // Tab must never move focus onto any UI control.
+      if(event.key==='Tab'){event.preventDefault();event.stopPropagation();if(document.activeElement instanceof HTMLElement)document.activeElement.blur();return}
+      const key=event.key.toLowerCase()
+      // A focused button/slider/dropdown would otherwise re-fire on Space or
+      // nudge on Arrow keys — release focus whenever a shortcut is handled.
+      const releaseFocus=()=>{const el=document.activeElement;if(el instanceof HTMLButtonElement||el instanceof HTMLSelectElement||(el instanceof HTMLInputElement&&el.type==='range'))el.blur()}
+      if(event.code==='Space'||key===' '){event.preventDefault();event.stopPropagation();releaseFocus();if(!event.repeat)togglePlayback();return}
+      if(key==='f'){event.preventDefault();event.stopPropagation();releaseFocus();if(!event.repeat)void toggleFullscreen();return}
+      if(key==='x'){event.preventDefault();event.stopPropagation();releaseFocus();if(!event.repeat)setXrayEnabled(v=>!v);return}
+      if(cameraMode==='free'&&['w','a','s','d','shift'].includes(key)){movementKeys.current.add(key);event.preventDefault();event.stopPropagation();return}
+      if(key==='arrowup'||key==='arrowdown'){event.preventDefault();event.stopPropagation();releaseFocus();const rt=runtimeRef.current;const list=(replaySummary?.players??[]).filter(p=>samplePlayers(rt.round,rt.timeRef.current).find(s=>s.steamId===p.steamId)?.alive);if(list.length){const cur=list.findIndex(p=>p.steamId===followId);const next=cur<0?0:(cur+(key==='arrowup'?1:-1)+list.length)%list.length;setFollowId(list[next].steamId);if(cameraMode!=='pov')setCameraMode('pov')}}
+      else if(key==='arrowleft'||key==='arrowright'){event.preventDefault();event.stopPropagation();releaseFocus();if(event.shiftKey)changeRound(key==='arrowleft'?-1:1);else seekTo(Math.max(0,Math.min(roundEnd,timeRef.current+(key==='arrowleft'?-5:5))))}
+      else if(key===','){event.preventDefault();event.stopPropagation();releaseFocus();stepFrame(-1)}
+      else if(key==='.'){event.preventDefault();event.stopPropagation();releaseFocus();stepFrame(1)}
+      else if(key==='-'||key==='_'){event.preventDefault();event.stopPropagation();releaseFocus();setSpeed(value=>Math.max(.25,value/2))}
+      else if(key==='='||key==='+'){event.preventDefault();event.stopPropagation();releaseFocus();setSpeed(value=>Math.min(8,value*2))}
+      else if(key==='v'){event.preventDefault();event.stopPropagation();releaseFocus();setCameraMode('pov')}
+      else if(key==='c'){event.preventDefault();event.stopPropagation();releaseFocus();setCameraMode('free')}
+      else if(key>='1'&&key<='9'){event.preventDefault();event.stopPropagation();releaseFocus();const player=replaySummary?.players[Number(key)-1];if(player){setFollowId(player.steamId);setCameraMode('pov')}}
+    }
+    const release=()=>movementKeys.current.clear()
+    const up=(event:KeyboardEvent)=>movementKeys.current.delete(event.key.toLowerCase())
+    // Clicked controls never keep focus: Space/Arrow keyups would re-trigger
+    // them. (Selects are excluded here so their dropdown stays open.)
+    const pointerUp=()=>{requestAnimationFrame(()=>{const el=document.activeElement;if(el instanceof HTMLButtonElement||(el instanceof HTMLInputElement&&el.type==='range'))el.blur()})}
+    // Changing a select/slider returns focus to the page immediately.
+    const onChange=(event:Event)=>{const el=event.target as HTMLElement|null;if(el instanceof HTMLSelectElement||(el instanceof HTMLInputElement&&el.type==='range'))el.blur()}
+    window.addEventListener('keydown',handler,true)
+    window.addEventListener('keyup',up)
+    window.addEventListener('pointerup',pointerUp)
+    window.addEventListener('change',onChange,true)
+    window.addEventListener('blur',release)
+    return()=>{window.removeEventListener('keydown',handler,true);window.removeEventListener('keyup',up);window.removeEventListener('pointerup',pointerUp);window.removeEventListener('change',onChange,true);window.removeEventListener('blur',release)}
+  },[replaySummary,roundEnd,cameraMode,togglePlayback,followId])
 
   useEffect(() => {
     if (!canvasRef.current) return
