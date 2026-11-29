@@ -744,10 +744,13 @@ function App() {
           let prog:any=null
           try{ prog=await invoke('parse_progress',{job:jobId}) }catch{ prog=null }
           if(prog){
-            const [current,total,percent,isDone]=prog as [number,number,number,boolean]
+            // Rust sends [stage, tick, total, done] — the percent is tick/total
+            // (stage: 0 = parsing, 1 = building replay, 2 = serializing).
+            const [stage,current,total,isDone]=prog as [number,number,number,boolean]
+            const percent=total>0?Math.min(100,Math.round(current/total*100)):0
             errorDiagnostic.current.stage=`Native parse (${current}/${total})`
             setProgressPercent(percent)
-            setProgress(total>0?`Parsing demo\u2026 ${percent}%`:'Parsing demo\u2026')
+            setProgress(stage===0&&total>0?`Parsing demo\u2026 ${percent}% (${Math.round(current/1000)}k/${Math.round(total/1000)}k ticks)`:stage===1?'Building replay\u2026':'Serializing replay\u2026')
             done=!!isDone
           }
         }
