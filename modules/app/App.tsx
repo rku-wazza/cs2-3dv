@@ -923,6 +923,10 @@ function App() {
       }
       if(event.type==='equip'){
         const local=!!event.steamId&&event.steamId===followId
+        // In POV the followed player's draw foley comes from the .vnmclip
+        // CNmSoundEvents (frame-perfect) — skip the legacy hardcoded draw so
+        // it doesn't double-play. Remote players keep the legacy cue.
+        if(cameraMode==='pov'&&local&&event.weapon&&WEAPON_VIEWMODELS[event.weapon])return []
         const position={x:event.x,y:event.y,z:event.z}
         // Remote draws without a usable position cannot be placed in the world.
         if(!local&&(position.x===0&&position.y===0&&position.z===0))return []
@@ -932,6 +936,9 @@ function App() {
       }
       if(event.type==='reload'){
         const local=!!event.steamId&&event.steamId===followId
+        // Same POV dedupe for reload: the reload clip's Clipin/Clipout/
+        // BoltPull events carry the real choreography now.
+        if(cameraMode==='pov'&&local&&event.weapon&&WEAPON_VIEWMODELS[event.weapon])return []
         const position={x:event.x,y:event.y,z:event.z}
         if(!local&&(position.x===0&&position.y===0&&position.z===0))return []
         // Sequence-capable: AK-47 mag-out -> mag-in -> bolt pull; USP-S clip
@@ -985,7 +992,7 @@ function App() {
       }
     }
     return cues.sort((a,b)=>a.t-b.t)
-  },[activeRound,followId])
+  },[activeRound,followId,cameraMode])
   // Bullet-impact markers: damage events with an amount, shown as floating
   // "−HP" sprites on the victim's model when the playhead crosses them.
   const damageEffects=useMemo(()=>{
@@ -1307,6 +1314,13 @@ function App() {
     // Weapon viewmodels: the manager attaches loaded models to the camera
     // itself (camera must be in the scene graph for children to render).
     const viewmodels = new ViewmodelManager()
+    // Frame-perfect CNmSoundEvents (.vnmclip m_events) -> POV foley audio.
+    // Only the followed player's clips while POV + playing; the soundevents
+    // runtime applies each event's authored volume, so no cue-table gain.
+    viewmodels.setSoundHandler((soundevent) => {
+      const rt = runtimeRef.current
+      if (rt.playing && rt.cameraMode === 'pov') audioEngine.current?.playSoundevent(soundevent, { local: true })
+    })
     // KTX2 decode support must be probed before any viewmodel loads.
     initKTX2(renderer)
     api.viewmodel = viewmodels
