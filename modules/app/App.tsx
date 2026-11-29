@@ -205,6 +205,7 @@ function drawPlayerLabels(api: SceneApi, canvas: HTMLCanvasElement, runtime: Sce
     ctx.translate(sx, sy)
     ctx.scale(scale, scale)
     ctx.lineJoin = 'round'
+    ctx.miterLimit = 2
     ctx.textAlign = 'center'
 
     // Row 4 — ▼ marker, tip touching the head anchor.
@@ -213,8 +214,8 @@ function drawPlayerLabels(api: SceneApi, canvas: HTMLCanvasElement, runtime: Sce
     ctx.lineTo(-4.5, -6)
     ctx.lineTo(4.5, -6)
     ctx.closePath()
-    ctx.lineWidth = 1
-    ctx.strokeStyle = 'rgba(0,0,0,0.85)'
+    ctx.lineWidth = 1.5
+    ctx.strokeStyle = '#000000'
     ctx.stroke()
     ctx.fillStyle = color
     ctx.fill()
@@ -223,16 +224,16 @@ function drawPlayerLabels(api: SceneApi, canvas: HTMLCanvasElement, runtime: Sce
     const hp = Math.max(0, Math.min(100, Math.round(state.health)))
     ctx.font = '500 11px Arial, sans-serif'
     ctx.textBaseline = 'bottom'
-    ctx.lineWidth = 0.5
-    ctx.strokeStyle = 'rgba(0,0,0,0.85)'
+    ctx.lineWidth = 2
+    ctx.strokeStyle = '#000000'
     ctx.strokeText(`${hp}%`, 0, -9)
     ctx.fillStyle = hp <= 25 ? '#ff4d4d' : '#d6e6f5'
     ctx.fillText(`${hp}%`, 0, -9)
 
     // Row 2 — player name.
     ctx.font = '500 13px Arial, sans-serif'
-    ctx.lineWidth = 1
-    ctx.strokeStyle = 'rgba(0,0,0,0.85)'
+    ctx.lineWidth = 2.5
+    ctx.strokeStyle = '#000000'
     ctx.strokeText(name, 0, -22)
     ctx.fillStyle = color
     ctx.fillText(name, 0, -22)
