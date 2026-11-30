@@ -23,7 +23,7 @@ import re
 import subprocess
 import sys
 
-CLI = '/tmp/s2v2/Source2Viewer-CLI'
+CLI = '/home/r3try/source2viewer-cli/Source2Viewer-CLI'
 VPKS = '/home/r3try/Data/BACKUP/cs2_files'
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'map-materials')
 
