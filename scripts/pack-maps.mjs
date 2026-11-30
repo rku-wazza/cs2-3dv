@@ -269,6 +269,50 @@ async function bakeMaterials(doc, map) {
   }
 }
 
+// de_ancient jungle: the giant banyan/tropical canopies and the skybox tree
+// cards extend far beyond the playable area (radar rect: game x [-2953, 2167],
+// y [-2956, 2164]), and each merged prim spans both in-map and out-of-map
+// space — so the trim is per TRIANGLE: keep faces whose centroid is inside
+// the rect (+150u margin). In-map plants (ferns/roots/yucca, other materials)
+// are untouched; a canopy overhanging a wall gets clipped at the wall.
+const ANCIENT_CANOPY = /ancient_banyan|ancient_tropical_foliage|skybox_tree_cards|tree_dead_branches/
+const ANCIENT_RECT = { gx: [-2953 - 150, 2167 + 150], gy: [-2956 - 150, 2164 + 150] } // game units
+
+function trimCanopyTriangles(doc, map) {
+  if (map !== 'de_ancient') return
+  const root = doc.getRoot()
+  const buffer = root.listBuffers()[0] ?? doc.createBuffer()
+  let kept = 0, dropped = 0
+  for (const mesh of root.listMeshes()) {
+    for (const prim of [...mesh.listPrimitives()]) {
+      const matName = prim.getMaterial()?.getName() ?? ''
+      if (!ANCIENT_CANOPY.test(matName)) continue
+      const pos = prim.getAttribute('POSITION')
+      if (!pos) continue
+      const pa = pos.getArray()
+      const idx = prim.getIndices()
+      const vc = pos.getCount()
+      const src = idx ? idx.getArray() : (() => { const a = new Uint32Array(vc); for (let i = 0; i < vc; i++) a[i] = i; return a })()
+      const out = []
+      for (let t = 0; t < src.length; t += 3) {
+        const i0 = src[t], i1 = src[t + 1], i2 = src[t + 2]
+        // positions are viewer-space after transformMesh: game x = viewer x,
+        // game y = -viewer z
+        const mx = (pa[i0 * 3] + pa[i1 * 3] + pa[i2 * 3]) / 3
+        const mz = (pa[i0 * 3 + 2] + pa[i1 * 3 + 2] + pa[i2 * 3 + 2]) / 3
+        if (mx >= ANCIENT_RECT.gx[0] && mx <= ANCIENT_RECT.gx[1]
+          && -mz >= ANCIENT_RECT.gy[0] && -mz <= ANCIENT_RECT.gy[1]) { out.push(i0, i1, i2); kept++ }
+        else dropped++
+      }
+      if (out.length === 0) { prim.dispose(); continue }
+      if (out.length !== src.length) {
+        prim.setIndices(doc.createAccessor().setArray(new Uint32Array(out)).setBuffer(buffer))
+      }
+    }
+  }
+  console.log(`[foliage] de_ancient: kept ${kept} / dropped ${dropped} canopy triangles outside the playable rect`)
+}
+
 const args = process.argv.slice(2)
 const mapDirs = args.length
   ? args.map(a => path.join(EXPORT_ROOT, path.basename(a)))
@@ -334,6 +378,7 @@ for (const mapDir of mapDirs) {
   // the geometry in viewer space so the runtime needs no transform at all.
   await doc.transform(flatten())
   for (const mesh of root.listMeshes()) transformMesh(mesh, M)
+  trimCanopyTriangles(doc, map)
 
   // Keep position + uv + normal (Lambert lighting + tiled textures); drop
   // everything else, including the export's unused vertex colors.
