@@ -31,7 +31,7 @@ import os
 import re
 import sys
 
-ROOT = '/home/r3try/Data/BACKUP/cs2_files/cs2_files_export'
+ROOT = '/home/r3try/Data/BACKUP/cs2_files_export'
 OUT_DIR = '/home/r3try/Data/BACKUP/cs2-dv/assets/audio'
 ASSETS_SOUNDS = '/home/r3try/Data/BACKUP/cs2-dv/assets/sounds'
 ANIMS = os.path.join(ROOT, 'animation', 'anims', 'viewmodel')

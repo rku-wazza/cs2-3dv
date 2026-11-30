@@ -5,7 +5,7 @@ import { execFileSync } from 'child_process'
 import fs from 'fs'
 import path from 'path'
 
-const ROOT = '/home/r3try/Data/BACKUP/cs2_files/cs2_files_export'
+const ROOT = '/home/r3try/Data/BACKUP/cs2_files_export'
 const MODELS = path.join(ROOT, 'weapons', 'models')
 const ANIMS = path.join(ROOT, 'animation', 'anims', 'viewmodel')
 const OUT = '/home/r3try/Data/BACKUP/cs2-dv/assets/models'

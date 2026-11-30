@@ -100,8 +100,8 @@ type FpsStats = { enabled:boolean; startedAt:number; endedAt:number; sampleStart
 // a replaySummary loads; the render loop applies the followed player's own framing.
 const vmPlayerSettings = new Map<string, { fov: number; offset: [number, number, number] }>()
 
-type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined }
-type SceneRuntime = { round?: Round; row?: ThrowRow; timeRef: React.MutableRefObject<number>; cameraMode: string; followId: string; playing: boolean; speed:number; fpsEnabled:boolean; xrayEnabled:boolean; lookOffset:React.MutableRefObject<{yaw:number;pitch:number}>; movementKeys:React.MutableRefObject<Set<string>>; connectionHistory:Map<string,PlayerConnectionEvent[]>; demoTickRate:number }
+type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; hideViewmodelForScope: boolean }
+type SceneRuntime = { round?: Round; row?: ThrowRow; timeRef: React.MutableRefObject<number>; cameraMode: string; followId: string; playing: boolean; speed:number; fpsEnabled:boolean; xrayEnabled:boolean; lookOffset:React.MutableRefObject<{yaw:number;pitch:number}>; movementKeys:React.MutableRefObject<Set<string>>; connectionHistory:Map<string,PlayerConnectionEvent[]>; demoTickRate:number; zoomEventCache?: { round: Round; index: Map<string, GameEvent[]> } }
 
 const RecordedCrosshair=memo(function RecordedCrosshair({code}:{code?:string}) {
   const ref=useRef<HTMLCanvasElement>(null)
@@ -377,6 +377,60 @@ function ensureProjectileModel(api: SceneApi, kind: string) {
   projectileModelLoads.set(kind, load)
 }
 
+// CS2 weapon FOVs are quoted as horizontal at 4:3; three.js fov is vertical,
+// and the 16:9 viewport widens horizontally from that 4:3 frame (0.75/1.33).
+// Same mapping the viewmodel camera uses below. 90 -> 73.739, 40 -> 30.69,
+// 15 -> 11.27, 45 -> 34.71.
+function csHorizontalFovToVertical(fovDeg: number): number {
+  return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fovDeg) / 2) * 0.75))
+}
+
+// Scoped-weapon zoom semantics: snipers (awp/ssg08/scar20/g3sg1) have two
+// scope stages (4:3 FOV 40 then 15); the AUG/SG556 has one ADS stage (45).
+type ZoomWeaponClass = { maxStages: 0 | 1 | 2; sniper: boolean }
+function weaponZoomClass(weapon: string | undefined): ZoomWeaponClass {
+  const w = (weapon ?? '').toLowerCase()
+  if (w === 'awp' || w === 'ssg08' || w === 'scar20' || w === 'g3sg1') return { maxStages: 2, sniper: true }
+  if (w === 'aug' || w === 'sg556') return { maxStages: 1, sniper: false }
+  return { maxStages: 0, sniper: false }
+}
+const isSniperWeapon = (weapon: string | undefined) => weaponZoomClass(weapon).sniper
+
+// Per-player chronological scope-relevant events (zoom toggles increment the
+// stage; equip/reload/death reset it), indexed once per round so timestamp
+// lookups are O(events per player) and seeking/scrubbing stays deterministic.
+function playerEventIndex(round: Round): Map<string, GameEvent[]> {
+  const index = new Map<string, GameEvent[]>()
+  for (const e of round.events) {
+    // round.events is in demo order; keep it that way in each bucket.
+    if (e.type === 'zoom' || e.type === 'equip' || e.type === 'reload') {
+      if (!e.steamId) continue
+      let list = index.get(e.steamId); if (!list) { list = []; index.set(e.steamId, list) }
+      list.push(e)
+    } else if (e.type === 'kill' && e.victimSteamId) {
+      let list = index.get(e.victimSteamId); if (!list) { list = []; index.set(e.victimSteamId, list) }
+      list.push(e)
+    }
+  }
+  return index
+}
+
+// Zoom stage of `steamId` at demo time `t` holding `weapon`: walk that
+// player's events up to t; equip/reload/death reset to 0, zoom toggles
+// cycle 0 -> 1 -> .. -> maxStages -> 0. Anything else (or dead) is stage 0.
+function playerZoomStage(playerEvents: GameEvent[], steamId: string, t: number, weapon: string | undefined, alive: boolean): number {
+  void steamId // events are already bucketed per player
+  const cls = weaponZoomClass(weapon)
+  if (!alive || cls.maxStages === 0) return 0
+  let stage = 0
+  for (const e of playerEvents) {
+    if (e.t > t) break
+    if (e.type === 'zoom') stage = (stage + 1) % (cls.maxStages + 1)
+    else stage = 0
+  }
+  return stage
+}
+
 function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=dt) {
   const t=runtime.timeRef.current,players=samplePlayers(runtime.round,t)
   const demoTick=Math.floor((runtime.round?.freezeStartTick??0)+t*runtime.demoTickRate)
@@ -415,6 +469,25 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
     for (const mesh of api.projectileModels.values()) mesh.visible = false
   }
   api.controls.enabled=mode==='free'
+  // POV scope: target FOV derived deterministically from the recorded event
+  // stream (see csHorizontalFovToVertical / playerZoomStage above), cached on
+  // the runtime per round so scrubbing to any timestamp gives the identical
+  // framing. Scoped snipers hide the viewmodel pass entirely (the game
+  // replaces the gun with the scope overlay); AUG/SG556 ADS keeps it.
+  let zoomStage = 0
+  const zoomClass = weaponZoomClass(followed?.weapon)
+  if (mode === 'pov' && runtime.round && followed?.alive && zoomClass.maxStages > 0) {
+    const cache = runtime.zoomEventCache
+    const index = cache?.round === runtime.round ? cache.index
+      : (runtime.zoomEventCache = { round: runtime.round, index: playerEventIndex(runtime.round) }).index
+    zoomStage = playerZoomStage(index.get(id) ?? [], id, t, followed.weapon, followed.alive)
+  }
+  const csFov = zoomStage === 0 ? 90
+    : zoomClass.sniper ? (zoomStage === 1 ? 40 : 15)
+    : 45
+  const targetVfov = csHorizontalFovToVertical(csFov)
+  if (Math.abs(api.camera.fov - targetVfov) > 0.05) { api.camera.fov = targetVfov; api.camera.updateProjectionMatrix() }
+  api.hideViewmodelForScope = mode === 'pov' && zoomStage > 0 && zoomClass.sniper
   if(mode==='pov'&&followed){// Crouch-aware eye height: 64u standing -> 46u fully crouched.
 const eyeZ=64-18*(followed.duck??0),origin=new THREE.Vector3(followed.x,followed.z+eyeZ,-followed.y),exact=row?.path.throwerSteamId===id&&row.path.throw&&row.path.points[0]&&Math.abs(t-row.path.points[0].t)<.12?row.path.throw:undefined,pitch=THREE.MathUtils.clamp(THREE.MathUtils.degToRad(exact?.pitch??followed.pitch??0),-1.48,1.48),yaw=THREE.MathUtils.degToRad(exact?.yaw??followed.yaw),dir=new THREE.Vector3(Math.cos(pitch)*Math.cos(yaw),-Math.sin(pitch),-Math.cos(pitch)*Math.sin(yaw));api.camera.position.copy(origin);api.camera.lookAt(origin.clone().add(dir));api.controls.target.copy(origin.clone().add(dir.multiplyScalar(128)))}
   if(mode==='follow'&&followed){const yaw=THREE.MathUtils.degToRad(followed.yaw),target=new THREE.Vector3(followed.x,followed.z+34,-followed.y);api.camera.position.set(followed.x-Math.cos(yaw)*170,followed.z+125,-followed.y+Math.sin(yaw)*170);api.camera.lookAt(target);api.controls.target.copy(target)}
@@ -1086,6 +1159,16 @@ function App() {
   const crosshairCode=replaySummary?.players.find(player=>player.steamId===hudPlayerId)?.crosshairCode
   const livePlayers=samplePlayers(activeRound??undefined,time)
   const hudPlayer=livePlayers.find(p=>p.steamId===hudPlayerId)
+  // POV scope + flash state. Same deterministic zoom-stage walk the render
+  // loop uses (playerEventIndex is memoized per round), evaluated here for
+  // the HUD overlays.
+  const povEventIndex=useMemo(()=>activeRound?playerEventIndex(activeRound):new Map<string,GameEvent[]>(),[activeRound])
+  const povZoomStage=hudPlayer?playerZoomStage(povEventIndex.get(hudPlayerId)??[],hudPlayerId,time,hudPlayer.weapon,hudPlayer.alive):0
+  const sniperScoped=cameraMode==='pov'&&povZoomStage>0&&isSniperWeapon(hudPlayer?.weapon)
+  const povBlind=cameraMode==='pov'&&hudPlayer?.alive
+    ? activeRound?.blinds.filter(b=>b.steamId===hudPlayerId&&time>=b.t&&time<b.t+b.duration).at(-1)
+    : undefined
+  const povFlashOpacity=povBlind?Math.max(0,Math.min(1,(povBlind.t+povBlind.duration-time)/1.6)):0
   const radarCal=replaySummary?radarCalibration[replaySummary.map]:undefined
   const radarFocus=livePlayers.find(p=>p.steamId===hudPlayerId&&p.alive)??livePlayers.find(p=>p.alive)
   const radarLower=!!(radarCal?.lower&&radarFocus&&radarFocus.z<radarCal.lower.maxZ)
@@ -1340,7 +1423,7 @@ function App() {
     }
     const observer = new ResizeObserver(resize); observer.observe(host); resize()
     const trajectories=new THREE.Group();scene.add(trajectories)
-    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined }
+    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined, hideViewmodelForScope:false }
     sceneApi.current = api
     // Weapon viewmodels: the manager attaches loaded models to the camera
     // itself (camera must be in the scene graph for children to render).
@@ -1412,8 +1495,12 @@ function App() {
       // and wipe the world pass — suppress it for the viewmodel pass.
       const sceneBackground = scene.background
       scene.background = null
-      renderer.clearDepth()
-      renderer.render(scene,vmCamera)
+      // Scoped snipers render no viewmodel pass at all (the scope overlay
+      // replaces the gun, like the game).
+      if (!api.hideViewmodelForScope) {
+        renderer.clearDepth()
+        renderer.render(scene,vmCamera)
+      }
       scene.background = sceneBackground
       const stats=fpsStatsRef.current
       if(runtime.fpsEnabled&&stats.enabled){stats.frames++;stats.sampleFrames++;if(runtime.playing){stats.playingFrames++;stats.playingMs+=frameMs;const clockTime=runtime.timeRef.current;if(stats.lastClockTime===null)stats.lastClockTime=clockTime;else if(clockTime>stats.lastClockTime){stats.playbackClockAdvances++;stats.playbackTimelineDelta+=clockTime-stats.lastClockTime;stats.lastClockTime=clockTime}else if(clockTime===stats.lastClockTime)stats.playbackClockSameRenders++}else{stats.pausedFrames++;stats.pausedMs+=frameMs;stats.lastClockTime=null}const sampleMs=now-stats.sampleStart;if(sampleMs>=500){stats.current=stats.sampleFrames*1000/sampleMs;stats.average=stats.frames*1000/Math.max(1,now-stats.startedAt);stats.min=Math.min(stats.min,stats.current);stats.max=Math.max(stats.max,stats.current);stats.sampleFrames=0;stats.sampleStart=now;setFpsDisplay({current:stats.current,average:stats.average})}}
@@ -1490,9 +1577,11 @@ function App() {
         if (!mesh.isMesh) return
         ;(mesh.geometry as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = undefined
         mesh.geometry.dispose()
-        const mat = mesh.material as THREE.Material | THREE.Material[]
-        if (Array.isArray(mat)) mat.forEach(m => m.dispose())
-        else mat?.dispose()
+        const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : []
+        for (const m of mats) {
+          (m as THREE.MeshLambertMaterial).map?.dispose() // texture GPU memory too
+          m.dispose()
+        }
       })
     }
     if (api.mesh) { const old=api.mesh;api.scene.remove(old);disposeMap(old);api.mesh = null }
@@ -1514,13 +1603,29 @@ function App() {
       const gltf = await new Promise<GLTF>((resolve, reject) =>
         makeGltfLoader().parse(buffer, '', resolve, reject))
       const object = gltf.scene
-      // The packed GLB carries no materials; render flat with vertex colors
-      // (baked sRGB->linear at pack time). BVH per mesh for the label and
-      // audio wall-occlusion raycasts.
+      // The packed GLB carries real tiled albedo textures (WebP) per material.
+      // GLTFLoader gives MeshStandardMaterial; convert cleanly to Lambert
+      // (low shader cost, no IBL) so the scene's hemi + sun lights provide
+      // crisp directional shading. Translucent decal materials (bombsite
+      // letters, graffiti, road markings) keep alpha blending + no depth
+      // writes; alpha-tested foliage/grates keep their MASK cutoff.
       object.traverse(child => {
         const mesh = child as THREE.Mesh
         if (!mesh.isMesh) return
-        mesh.material = new THREE.MeshBasicMaterial({ vertexColors: !!mesh.geometry.getAttribute('color'), side: THREE.DoubleSide })
+        const convert = (src: THREE.Material): THREE.MeshLambertMaterial => {
+          const s = src as THREE.MeshStandardMaterial
+          const out = new THREE.MeshLambertMaterial({
+            map: s.map ?? null, color: s.color.clone(),
+            transparent: s.transparent, opacity: s.opacity,
+            alphaTest: s.alphaTest, side: THREE.DoubleSide,
+            depthWrite: !s.transparent,
+          })
+          src.dispose()
+          return out
+        }
+        mesh.material = Array.isArray(mesh.material)
+          ? mesh.material.map(convert)
+          : convert(mesh.material as THREE.Material)
         ;(mesh.geometry as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(mesh.geometry)
         mesh.raycast = acceleratedRaycast
       })
@@ -1782,9 +1887,11 @@ function App() {
             </div>
             
             <div className="viewer-frame" ref={frameRef}><div ref={canvasRef} className="scene-host"><canvas ref={labelsCanvasRef} className="player-labels-canvas"/></div>
+              {povFlashOpacity>0.005&&<div className="pov-flash-overlay" style={{opacity:povFlashOpacity}} aria-hidden="true"/>}
+              {sniperScoped&&<div className="pov-scope-overlay" aria-hidden="true"><span className="scope-dot" style={{left:'calc(50% - 4cqh)',top:'50%'}}/><span className="scope-dot" style={{left:'calc(50% + 4cqh)',top:'50%'}}/><span className="scope-dot" style={{left:'50%',top:'calc(50% - 4cqh)'}}/><span className="scope-dot" style={{left:'50%',top:'calc(50% + 4cqh)'}}/></div>}
             <div className="hud-space">
               {replaySummary&&activeRadar&&<div className="mini-radar"><div className="mini-radar-head"><div className="mini-radar-map-title"><img className="mini-radar-map-icon" src={`/map_icons/map_icon_${replaySummary.map}.svg`} alt="" aria-hidden="true" onError={e=>{e.currentTarget.style.display='none'}}/><span>{replaySummary.map.replace('de_','').toUpperCase()}</span></div>{radarCal?.lower&&<span>{radarLower?'LOWER':'UPPER'}</span>}</div><div className="mini-radar-map" ref={radarMapRef}><img src={activeRadar} alt={`${replaySummary.map} radar`} draggable={false}/><svg className="radar-trails" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Utility trajectories">{(activeRound?.grenadePaths??[]).map((path,index)=>{const trail=activeRound?radarTrail(path,time,replaySummary.map,radarLower,activeRound):null;if(!trail)return null;const color=kindColor[path.kind]??'#fff';return <g key={`${path.kind}-${index}`}>{trail.lineVisible&&<><polyline points={trail.projected.map(p=>`${p.x*100},${p.y*100}`).join(' ')} fill="none" stroke={color} strokeWidth=".85" strokeLinejoin="round" strokeLinecap="round"/><circle cx={trail.start.x*100} cy={trail.start.y*100} r="1.3" fill={color}/></>}{trail.landingVisible?<><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="3.1" fill="none" stroke={color} strokeWidth=".7"/><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="1.7" fill={color}/></>:<circle cx={trail.current.x*100} cy={trail.current.y*100} r="1.2" fill={color}/>}</g>})}</svg>{livePlayers.filter(p=>p.alive).map(p=>{const point=radarPoint(replaySummary.map,p.x,p.y);const isOtherFloor=!!(radarCal?.lower&&(p.z<radarCal.lower.maxZ)!==radarLower);if(!point||point.x<0||point.x>1||point.y<0||point.y>1||isOtherFloor)return null;const color=p.side==='CT'?'#78b9ed':'#f0ae69';return <span key={p.steamId} className="radar-player" data-player-id={p.steamId} title={`${playerMeta(p.steamId)} · ${p.side}`} style={{left:`${point.x*100}%`,top:`${point.y*100}%`,borderColor:color,color:color,transform:`translate(-50%,-50%) rotate(${90-p.yaw}deg)`}}><i style={{backgroundColor:color}}/></span>})}</div></div>}
-              {cameraMode==='pov'&&<RecordedCrosshair code={crosshairCode}/>}
+              {cameraMode==='pov'&&!sniperScoped&&<RecordedCrosshair code={crosshairCode}/>}
               {replaySummary&&<><div className="cs-hud"><div className="broadcast-team"><span className="team-name">{activeRound?.ctName||'CT'}</span><b>{activeRound?.scoreCt??'--'}</b></div><div className="round-clock"><strong>{clockText}</strong><span className={`phase-tag ${clockPhase.toLowerCase().replace(' ','-')}`}>{clockPhase}</span><small>ROUND {activeRound?.number??'--'}</small></div>{(bombActive||bombDefused)&&<div className={`bomb-status${bombDefused?' defused':''}`}><div className={`bomb-progress${bombDefused?' defused':''}`} aria-label={bombDefused?'Bomb defused':`Bomb time remaining ${formatClock(clockSeconds)}`}><i style={{width:`${bombProgress}%`}}/></div>{bombDefused&&<div className="bomb-defused-label">BOMB DEFUSED</div>}</div>}<div className="broadcast-team right"><b>{activeRound?.scoreT??'--'}</b><span className="team-name">{activeRound?.tName||'T'}</span></div></div>
                 <div className="broadcast-rosters"><div className="roster-side ct-roster"><div className="roster-title">{activeRound?.ctName||'CT'}</div>{ctRoster.map(p=>renderRosterPlayer(p,'left'))}</div><div className="roster-side t-roster"><div className="roster-title">{activeRound?.tName||'T'}</div>{tRoster.map(p=>renderRosterPlayer(p,'right'))}</div></div>
                 <div className="killfeed">{recentFeed.map(item=>{

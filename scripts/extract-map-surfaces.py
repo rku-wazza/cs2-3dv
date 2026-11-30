@@ -36,7 +36,7 @@ import re
 import struct
 import sys
 
-EXPORT_ROOT = '/home/r3try/Data/BACKUP/cs2_files/cs2_files_export/maps'
+EXPORT_ROOT = '/home/r3try/Data/BACKUP/cs2_files_export/maps'
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'maps')
 MAGIC = 0x53533253  # 'CS2S' little-endian
 

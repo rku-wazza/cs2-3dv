@@ -691,3 +691,16 @@ button,input,select,summary{-webkit-tap-highlight-color:transparent}
 .roster-player>.roster-armor-icon-slot{display:grid!important;grid-template-columns:repeat(2,clamp(13px,1.4cqw,18px));align-items:center!important;justify-content:center!important;column-gap:clamp(2px,.3cqw,4px);padding-bottom:1px}
 .roster-player .roster-gear-slot{display:flex;align-items:center;justify-content:center;min-width:0;height:100%}
 .roster-player .roster-gear-slot img{width:clamp(11px,1.2cqw,15px);height:clamp(12px,1.3cqh,16px);object-fit:contain}
+
+/* POV sniper scope: circular black vignette + crisp 1px crosshair + mil-dots.
+   Sits above the scene + label canvas, below .hud-space (rosters/killfeed
+   stay readable). 45cqh radius = 90% of frame height for the lens opening. */
+.pov-scope-overlay{position:absolute;inset:0;z-index:4;pointer-events:none;background:radial-gradient(circle at 50% 50%,rgba(0,0,0,0) 0,rgba(0,0,0,0) 45cqh,#000 45.6cqh)}
+.pov-scope-overlay::before,.pov-scope-overlay::after{content:'';position:absolute;background:#000}
+.pov-scope-overlay::before{left:calc(50% - .5px);top:0;width:1px;height:100%}
+.pov-scope-overlay::after{top:calc(50% - .5px);left:0;width:100%;height:1px}
+.scope-dot{position:absolute;width:3px;height:3px;background:#000;border-radius:50%;transform:translate(-50%,-50%);opacity:.85}
+
+/* POV flashbang whiteout: full-screen white fading over 1.6s tail; HUD
+   overlays render above it (higher z-index inside .hud-space). */
+.pov-flash-overlay{position:absolute;inset:0;background:#ffffff;pointer-events:none;z-index:4}
