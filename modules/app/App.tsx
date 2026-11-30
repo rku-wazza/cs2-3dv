@@ -95,7 +95,7 @@ type HudPlayerState = PlayerState & { disconnected?: boolean }
 type SmokeCloud = { mesh: THREE.Mesh; start: number; end: number }
 type GrenadeImpact = Extract<Round['events'][number], { type: 'grenade' }>
 type ErrorDiagnostic = { fileName:string; fileSize:number|null; fileLastModified:string; stage:string; progressPercent:number; errorName:string; errorStack:string; message:string; occurredAt:string }
-type FpsStats = { enabled:boolean; startedAt:number; endedAt:number; sampleStart:number; sampleFrames:number; frames:number; current:number; average:number; min:number; max:number; playingFrames:number; playingMs:number; pausedFrames:number; pausedMs:number; motionTickTransitions:number; repeatedPoseFrames:number; skippedMotionTicks:number; followedTransformChanges:number; playbackClockAdvances:number; playbackClockSameRenders:number; playbackTimelineDelta:number; lastClockTime:number|null; lastMotionRound:number|null; lastMotionTick:number|null; lastFollowId:string; lastFollowTransform:string|null }
+type FpsStats = { enabled:boolean; startedAt:number; endedAt:number; sampleStart:number; sampleFrames:number; frames:number; current:number; average:number; min:number; max:number; playingFrames:number; playingMs:number; pausedFrames:number; pausedMs:number; motionTickTransitions:number; repeatedPoseFrames:number; skippedMotionTicks:number; followedTransformChanges:number; playbackClockAdvances:number; playbackClockSameRenders:number; playbackTimelineDelta:number; lastClockTime:number|null; lastMotionRound:number|null; lastMotionTick:number|null; lastFollowId:string; lastFollowTransform:string|null; rafIntervals:number[] }
 // Per-player viewmodel settings (steamId -> fov + offsets), refilled whenever
 // a replaySummary loads; the render loop applies the followed player's own framing.
 const vmPlayerSettings = new Map<string, { fov: number; offset: [number, number, number] }>()
@@ -628,7 +628,7 @@ function App() {
   const [speed, setSpeed] = useState(1)
   const [fpsEnabled,setFpsEnabled]=useState(false)
   const [fpsDisplay,setFpsDisplay]=useState({current:0,average:0})
-  const fpsStatsRef=useRef<FpsStats>({enabled:false,startedAt:0,endedAt:0,sampleStart:0,sampleFrames:0,frames:0,current:0,average:0,min:Infinity,max:0,playingFrames:0,playingMs:0,pausedFrames:0,pausedMs:0,motionTickTransitions:0,repeatedPoseFrames:0,skippedMotionTicks:0,followedTransformChanges:0,playbackClockAdvances:0,playbackClockSameRenders:0,playbackTimelineDelta:0,lastClockTime:null,lastMotionRound:null,lastMotionTick:null,lastFollowId:"",lastFollowTransform:null})
+  const fpsStatsRef=useRef<FpsStats>({enabled:false,startedAt:0,endedAt:0,sampleStart:0,sampleFrames:0,frames:0,current:0,average:0,min:Infinity,max:0,playingFrames:0,playingMs:0,pausedFrames:0,pausedMs:0,motionTickTransitions:0,repeatedPoseFrames:0,skippedMotionTicks:0,followedTransformChanges:0,playbackClockAdvances:0,playbackClockSameRenders:0,playbackTimelineDelta:0,lastClockTime:null,lastMotionRound:null,lastMotionTick:null,lastFollowId:"",lastFollowTransform:null,rafIntervals:[]})
   const [cameraMode, setCameraMode] = useState<'pov'|'follow'|'tactical'|'free'>('pov')
   const [xrayEnabled, setXrayEnabled] = useState(true)
   const [topChromeVisible,setTopChromeVisible]=useState(true)
@@ -1503,7 +1503,7 @@ function App() {
       }
       scene.background = sceneBackground
       const stats=fpsStatsRef.current
-      if(runtime.fpsEnabled&&stats.enabled){stats.frames++;stats.sampleFrames++;if(runtime.playing){stats.playingFrames++;stats.playingMs+=frameMs;const clockTime=runtime.timeRef.current;if(stats.lastClockTime===null)stats.lastClockTime=clockTime;else if(clockTime>stats.lastClockTime){stats.playbackClockAdvances++;stats.playbackTimelineDelta+=clockTime-stats.lastClockTime;stats.lastClockTime=clockTime}else if(clockTime===stats.lastClockTime)stats.playbackClockSameRenders++}else{stats.pausedFrames++;stats.pausedMs+=frameMs;stats.lastClockTime=null}const sampleMs=now-stats.sampleStart;if(sampleMs>=500){stats.current=stats.sampleFrames*1000/sampleMs;stats.average=stats.frames*1000/Math.max(1,now-stats.startedAt);stats.min=Math.min(stats.min,stats.current);stats.max=Math.max(stats.max,stats.current);stats.sampleFrames=0;stats.sampleStart=now;setFpsDisplay({current:stats.current,average:stats.average})}}
+      if(runtime.fpsEnabled&&stats.enabled){stats.frames++;stats.sampleFrames++;if(stats.rafIntervals.length<480)stats.rafIntervals.push(frameMs);if(runtime.playing){stats.playingFrames++;stats.playingMs+=frameMs;const clockTime=runtime.timeRef.current;if(stats.lastClockTime===null)stats.lastClockTime=clockTime;else if(clockTime>stats.lastClockTime){stats.playbackClockAdvances++;stats.playbackTimelineDelta+=clockTime-stats.lastClockTime;stats.lastClockTime=clockTime}else if(clockTime===stats.lastClockTime)stats.playbackClockSameRenders++}else{stats.pausedFrames++;stats.pausedMs+=frameMs;stats.lastClockTime=null}const sampleMs=now-stats.sampleStart;if(sampleMs>=500){stats.current=stats.sampleFrames*1000/sampleMs;stats.average=stats.frames*1000/Math.max(1,now-stats.startedAt);stats.min=Math.min(stats.min,stats.current);stats.max=Math.max(stats.max,stats.current);stats.sampleFrames=0;stats.sampleStart=now;setFpsDisplay({current:stats.current,average:stats.average})}}
       if(runtime.fpsEnabled&&stats.enabled&&runtime.playing&&runtime.round){
         const round=runtime.round,poseFrame=motionFrameAt(round,runtime.timeRef.current)
         const fallbackFrames=round.frames;let lo=0,hi=fallbackFrames.length;while(lo<hi){const mid=(lo+hi)>>>1;if(fallbackFrames[mid].t<=runtime.timeRef.current)lo=mid+1;else hi=mid}
@@ -1811,8 +1811,21 @@ function App() {
   function toggleFpsMonitor() {
     if(fpsStatsRef.current.enabled){fpsStatsRef.current.enabled=false;fpsStatsRef.current.endedAt=performance.now();setFpsEnabled(false);return}
     const now=performance.now()
-    fpsStatsRef.current={enabled:true,startedAt:now,endedAt:0,sampleStart:now,sampleFrames:0,frames:0,current:0,average:0,min:Infinity,max:0,playingFrames:0,playingMs:0,pausedFrames:0,pausedMs:0,motionTickTransitions:0,repeatedPoseFrames:0,skippedMotionTicks:0,followedTransformChanges:0,playbackClockAdvances:0,playbackClockSameRenders:0,playbackTimelineDelta:0,lastClockTime:null,lastMotionRound:null,lastMotionTick:null,lastFollowId:'',lastFollowTransform:null}
+    fpsStatsRef.current={enabled:true,startedAt:now,endedAt:0,sampleStart:now,sampleFrames:0,frames:0,current:0,average:0,min:Infinity,max:0,playingFrames:0,playingMs:0,pausedFrames:0,pausedMs:0,motionTickTransitions:0,repeatedPoseFrames:0,skippedMotionTicks:0,followedTransformChanges:0,playbackClockAdvances:0,playbackClockSameRenders:0,playbackTimelineDelta:0,lastClockTime:null,lastMotionRound:null,lastMotionTick:null,lastFollowId:'',lastFollowTransform:null,rafIntervals:[]}
     setFpsDisplay({current:0,average:0});setFpsEnabled(true)
+  }
+  function rafCadenceLines(stats:FpsStats):string {
+    // Median frame interval of the RAW rAF callbacks. The GPU render is cheap
+    // (see draw calls below); if the median sits near 33.3 ms while the scene
+    // is trivial, the WebView/OS is throttling rAF itself — macOS Low Power
+    // Mode pins WKWebView rAF at 30Hz, and macOS 13-15 also cap WKWebView at
+    // 60Hz regardless of display refresh.
+    const iv=[...stats.rafIntervals].sort((a,b)=>a-b)
+    if(!iv.length)return 'Raw rAF cadence: no frames sampled'
+    const med=iv[Math.floor(iv.length/2)],p10=iv[Math.floor(iv.length*.1)]
+    const lines=[`Raw rAF cadence: median ${med.toFixed(1)} ms / p10 ${p10.toFixed(1)} ms over ${iv.length} intervals`]
+    if(med>24)lines.push('  ⚠ rAF is throttled well below 60Hz while the GPU is nearly idle → WebView/OS cap, not render cost. On macOS check Low Power Mode (pins WKWebView rAF at 30Hz); macOS 13-15 also cap WKWebView at 60Hz — the bundled tauri-plugin-macos-fps lifts that cap.')
+    return lines.join('\n')
   }
   function copyFpsLog(button:HTMLButtonElement) {
     const stats=fpsStatsRef.current,now=performance.now(),elapsedMs=Math.max(0,(stats.endedAt||now)-stats.startedAt)
@@ -1854,6 +1867,7 @@ function App() {
       `Raw motion ticks skipped between rendered poses: ${stats.skippedMotionTicks}`,
       `Followed-player transform changes: ${stats.followedTransformChanges}`,
       `Paused average FPS: ${stats.pausedMs? (stats.pausedFrames*1000/stats.pausedMs).toFixed(2):'--'} (${stats.pausedFrames} frames, ${(stats.pausedMs/1000).toFixed(2)} s)`,
+      rafCadenceLines(stats),
       `Camera: ${cameraMode}; playback: ${playing?'playing':'paused'} at ${speed}x`,
       `Canvas: ${canvasRef.current?.clientWidth??0}x${canvasRef.current?.clientHeight??0}; device pixel ratio: ${window.devicePixelRatio}`,
       `WebGL renderer: ${gpu}`,

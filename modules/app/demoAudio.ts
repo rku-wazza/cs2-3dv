@@ -885,7 +885,12 @@ function ensureSoundevents(): Promise<SoundeventsDb | null> {
 const SOUND_ROOTS = ['weapons/', 'player/', 'ui/', 'physics/', 'ambient/', 'doors/', 'items/', 'music/', 'common/', 'vo/']
 
 function soundUrl(path: string): string {
-  return SOUND_ROOTS.some(root => path.startsWith(root)) ? `/sounds/${path}` : `/sounds/weapons/${path}`
+  // soundevents.json stores VPK paths WITH a redundant 'sounds/' prefix
+  // ('sounds/weapons/ak47/ak47_02.wav'); legacy cue tables store bare paths
+  // ('ak47/ak47_draw.wav'). Strip the prefix so both resolve identically —
+  // without this every soundevent-routed cue 404s and plays nothing.
+  const clean = path.startsWith('sounds/') ? path.slice('sounds/'.length) : path
+  return SOUND_ROOTS.some(root => clean.startsWith(root)) ? `/sounds/${clean}` : `/sounds/weapons/${clean}`
 }
 
 /** Fallback base volume per cue kind (soundevents without an authored

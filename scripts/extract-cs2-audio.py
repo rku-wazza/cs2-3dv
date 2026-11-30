@@ -436,7 +436,10 @@ def resolve_audio(rel):
     for ext in ('.wav', '.mp3', '.ogg', '.vsnd'):
         p = base + ext
         if os.path.isfile(os.path.join(ROOT, p)):
-            return p
+            # Consumers fetch clips under /sounds/ — emit paths relative to
+            # that root, dropping the redundant 'sounds/' VPK prefix
+            # ('sounds/weapons/ak47/ak47_02.wav' -> 'weapons/ak47/ak47_02.wav').
+            return p[len('sounds/'):] if p.startswith('sounds/') else p
     return None
 
 

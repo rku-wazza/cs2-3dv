@@ -28,6 +28,14 @@ sha2 = "0.10"
 gtk = "0.18"
 libc = "0.2"
 
+# macOS 13-15: WKWebView caps requestAnimationFrame at 60Hz (or 30Hz under
+# Low Power Mode) regardless of display refresh. This flips WebKit's private
+# PreferPageRenderingUpdatesNear60FPSEnabled so the webview renders at native
+# refresh. No-op on macOS 26+ (cap removed upstream) and on other platforms.
+# NOTE: uses WebKit private SPI — fine for sideloaded builds, not App Store.
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri-plugin-macos-fps = "0.1"
+
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]

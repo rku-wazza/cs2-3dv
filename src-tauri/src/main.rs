@@ -641,7 +641,13 @@ fn main() {
     #[cfg(target_os = "linux")]
     capture_stderr_into_run_log();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // macOS 13-15: lift WKWebView's 60fps (and Low-Power-Mode 30fps)
+    // requestAnimationFrame cap so the renderer tracks the display. No-op on
+    // macOS 26+ and on other platforms.
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_plugin_macos_fps::init());
+    builder
         .invoke_handler(tauri::generate_handler![audio_log, cache_read_summary, cache_read_round, demo_cache_key, pick_demo_file, demo_file_info, parse_demo_path, parse_progress, parse_cancel, parse_wait])
         .register_uri_scheme_protocol("web", |_ctx, request| {
             serve_web_file(request.uri().path())
