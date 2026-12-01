@@ -224,6 +224,9 @@ export class WeaponViewmodel {
   private queue: VmEvent[] = []
   private queueIdx = 0
   private lastT = -1
+  /** Elapsed offset into plant_c4 when the event was picked up mid-plant
+   *  (set by setEvents, consumed by the plant event handler). */
+  private plantOffset: number | null = null
   private lastReloadFlag = false
   /** The weapon's own body mesh(es) (grenades: 'weapon_<kind>.body'). */
   private bodyMeshes: THREE.Mesh[] = []
@@ -383,12 +386,23 @@ export class WeaponViewmodel {
   /** Feed the followed player's shots/reloads (sorted by t). */
   setEvents(events: VmEvent[], nowT = -Infinity) {
     this.queue = events
+    this.plantOffset = null
     // Start AFTER the current time: rebuilding the queue used to restart from
     // round start and replay historical events — switching knife->USP fired
     // the stale reload the player had done BEFORE the switch over the fresh
     // deploy ("why is it reloading again, he already has 12/1").
     this.queueIdx = events.findIndex(e => e.t > nowT)
     if (this.queueIdx < 0) this.queueIdx = events.length
+    // CS2 plant sync: the C4 draw IS the plant motion. When the followed
+    // player switches to the C4 while a plant is in progress (nowT inside
+    // the ~3.2s plant window), arm the plant event instead of dropping it
+    // (e.t > nowT would skip it) and playing a plain deploy — the animation
+    // then starts at its elapsed offset below.
+    const plantIdx = events.findIndex(e => e.kind === 'plant' && nowT >= e.t && nowT < e.t + 3.5)
+    if (plantIdx >= 0) {
+      this.queueIdx = plantIdx
+      this.plantOffset = nowT - events[plantIdx].t
+    }
     this.lastT = -1
   }
 
@@ -460,8 +474,15 @@ export class WeaponViewmodel {
         vmLog('event', `${this.config.label}: inspect @t=${ev.t.toFixed(2)}`)
         this.playState('inventory_inspect')
       } else if (ev.kind === 'plant') {
-        vmLog('event', `${this.config.label}: plant @t=${ev.t.toFixed(2)}`)
+        vmLog('event', `${this.config.label}: plant @t=${ev.t.toFixed(2)}${this.plantOffset != null ? ` (resume at +${this.plantOffset.toFixed(2)}s)` : ''}`)
         this.playState('plant_c4')
+        // Mid-plant pickup: jump the clip to its elapsed offset so the
+        // animation stays in sync with the bomb's plant progress.
+        if (this.plantOffset != null) {
+          const a = this.actions['plant_c4']
+          if (a && this.plantOffset > 0 && this.plantOffset < a.getClip().duration) a.time = this.plantOffset
+          this.plantOffset = null
+        }
       } else if (ev.kind === 'planted') {
         vmLog('event', `${this.config.label}: bomb planted @t=${ev.t.toFixed(2)}`)
         this.playState('planted')
@@ -816,7 +837,8 @@ export class ViewmodelManager {
         out.push({ t: e.t, kind: 'inspect' })
       } else if (e.type === 'plant_start' && config.label === 'C4' && steamId === followId) {
         // The carrier begins planting: play the full 3-s planting clip.
-        out.push({ t: e.t, kind: 'plant' })
+        // Aborted plants (bomb_abortplant) never committed the bomb.
+        if (!(e as { abort?: boolean }).abort) out.push({ t: e.t, kind: 'plant' })
       } else if (e.type === 'bomb_planted' && config.label === 'C4') {
         out.push({ t: e.t, kind: 'planted' })
       }
@@ -856,11 +878,19 @@ export class ViewmodelManager {
       }
 
       const key = `${opts.round?.number ?? -1}|${opts.followId}|${config.label}`
+      // CS2 plant sync: when the followed player switches to the C4 during a
+      // non-aborted plant (nowT inside the ~3.2s plant window), setEvents
+      // arms the plant event (starting plant_c4 at its elapsed offset) — a
+      // plain deploy on top would fight the planting motion.
+      const activePlant = config.label === 'C4' && !!opts.round?.events.find(e =>
+        e.type === 'plant_start' && !(e as { abort?: boolean }).abort
+        && (e as { steamId?: string }).steamId === opts.followId
+        && t >= e.t && t < e.t + 3.5)
       if (key !== this.lastKey) {
         this.lastKey = key
         vmLog('queue', `rebuild: round ${opts.round?.number ?? -1}, follow ${opts.followId}, weapon ${config.label}`)
         vm.setEvents(ViewmodelManager.events(opts.round, opts.followId, config), t)
-        if (dt > 0) {
+        if (dt > 0 && !activePlant) {
           vm.drawOnce()
           vmLog('draw', `${config.label}: deploy triggered on spawn/switch`)
         }

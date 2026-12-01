@@ -15,7 +15,7 @@ import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
 // The parsed replaySummary (MessagePack) + voice blob live on disk keyed by the demo
 // file's identity; re-opening the same demo skips parsing entirely. Bump
 // SCHEMA_TAG whenever the Replay format changes so stale entries stop matching.
-const SCHEMA_TAG='replay2-msgpack-5'
+const SCHEMA_TAG='replay2-msgpack-6'
 const cacheKeyFor=(name:string,size:number,modified:number)=>`${SCHEMA_TAG}|${name}|${size}|${modified}`
 type TauriInvoke=(cmd:string,args?:unknown)=>Promise<unknown>
 import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, handlingCues, c4PlantCue, c4BeepSchedule, c4DefuseCue, c4ExplosionCue, weaponSoundevent, killSoundCue, setAudioMap } from './demoAudio'
@@ -100,7 +100,7 @@ type FpsStats = { enabled:boolean; startedAt:number; endedAt:number; sampleStart
 // a replaySummary loads; the render loop applies the followed player's own framing.
 const vmPlayerSettings = new Map<string, { fov: number; offset: [number, number, number] }>()
 
-type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; hideViewmodelForScope: boolean }
+type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; collisionMesh: THREE.Mesh | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; hideViewmodelForScope: boolean }
 type SceneRuntime = { round?: Round; row?: ThrowRow; timeRef: React.MutableRefObject<number>; cameraMode: string; followId: string; playing: boolean; speed:number; fpsEnabled:boolean; xrayEnabled:boolean; lookOffset:React.MutableRefObject<{yaw:number;pitch:number}>; movementKeys:React.MutableRefObject<Set<string>>; connectionHistory:Map<string,PlayerConnectionEvent[]>; demoTickRate:number; zoomEventCache?: { round: Round; index: Map<string, GameEvent[]> } }
 
 const RecordedCrosshair=memo(function RecordedCrosshair({code}:{code?:string}) {
@@ -125,6 +125,9 @@ const RecordedCrosshair=memo(function RecordedCrosshair({code}:{code?:string}) {
   return <div className="crosshair" aria-label="Recorded aim direction" title="No supported crosshair code was found in the demo; showing a neutral center reticle." />
 })
 const radarImpactCache = new WeakMap<Round, WeakMap<GrenadePath, GrenadeImpact | undefined>>()
+// Stable empty list so the memoized MiniRadar's paths prop doesn't change
+// identity every playback tick when the round has no grenade paths.
+const EMPTY_GRENADE_PATHS: GrenadePath[] = []
 function formatClock(seconds:number){const n=Math.max(0,Math.floor(seconds));return`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`}
 function roundGameClock(meta:Pick<RoundMeta,'startTick'|'freezeStartTick'>,t:number,demoTickRate:number){const rate=demoTickRate||64,freeze=Math.max(0,(meta.startTick-meta.freezeStartTick)/rate);return formatClock(t<freeze?freeze-t:115-(t-freeze))}
 
@@ -142,6 +145,7 @@ audioRaycaster.firstHitOnly = true
 const audioFrom = new THREE.Vector3()
 const audioTo = new THREE.Vector3()
 const audioDir = new THREE.Vector3()
+const audioRight = new THREE.Vector3()
 const audioHits: THREE.Intersection[] = []
 
 // CS2 spectator overlay team colors
@@ -201,7 +205,9 @@ function drawPlayerLabels(api: SceneApi, canvas: HTMLCanvasElement, runtime: Sce
         labelRaycaster.set(cam.position, labelDir)
         labelRaycaster.far = rayDist - 12
         labelHits.length = 0
-        const hits = labelRaycaster.intersectObject(api.mesh, true, labelHits)
+        // One BVH traversal against the merged solid collision mesh (falls
+        // back to the full map for the legacy mesh.bin.gz loader).
+        const hits = labelRaycaster.intersectObject(api.collisionMesh ?? api.mesh, true, labelHits)
         labelRaycaster.far = Infinity
         if (hits.length > 0 && hits[0].distance < rayDist - 12) continue
       }
@@ -403,7 +409,11 @@ function playerEventIndex(round: Round): Map<string, GameEvent[]> {
   const index = new Map<string, GameEvent[]>()
   for (const e of round.events) {
     // round.events is in demo order; keep it that way in each bucket.
-    if (e.type === 'zoom' || e.type === 'equip' || e.type === 'reload') {
+    // Shots are indexed too: bolt-action rifles drop their scope at fire.
+    if (e.type === 'shot' && e.steamId) {
+      let list = index.get(e.steamId); if (!list) { list = []; index.set(e.steamId, list) }
+      list.push(e)
+    } else if (e.type === 'zoom' || e.type === 'equip' || e.type === 'reload') {
       if (!e.steamId) continue
       let list = index.get(e.steamId); if (!list) { list = []; index.set(e.steamId, list) }
       list.push(e)
@@ -417,17 +427,26 @@ function playerEventIndex(round: Round): Map<string, GameEvent[]> {
 
 // Zoom stage of `steamId` at demo time `t` holding `weapon`: walk that
 // player's events up to t; equip/reload/death reset to 0, zoom toggles
-// cycle 0 -> 1 -> .. -> maxStages -> 0. Anything else (or dead) is stage 0.
-function playerZoomStage(playerEvents: GameEvent[], steamId: string, t: number, weapon: string | undefined, alive: boolean): number {
+// cycle 0 -> 1 -> .. -> maxStages -> 0, and a shot drops bolt-action rifles
+// (AWP / SSG 08) to 0 — CS2 unscopes them on fire, while the auto-snipers
+// (SCAR-20 / G3SG1) and the AUG/SG556 stay scoped. Anything else (or dead)
+// is stage 0. `scoped` (CCSPlayerPawn.m_bIsScoped, when the demo exposes it)
+// is authoritative over the event simulation: true keeps at least stage 1,
+// false forces stage 0.
+function playerZoomStage(playerEvents: GameEvent[], steamId: string, t: number, weapon: string | undefined, alive: boolean, scoped?: boolean): number {
   void steamId // events are already bucketed per player
   const cls = weaponZoomClass(weapon)
   if (!alive || cls.maxStages === 0) return 0
+  if (scoped === false) return 0
+  const boltAction = cls.sniper && (weapon ?? '').toLowerCase() !== 'scar20' && (weapon ?? '').toLowerCase() !== 'g3sg1'
   let stage = 0
   for (const e of playerEvents) {
     if (e.t > t) break
     if (e.type === 'zoom') stage = (stage + 1) % (cls.maxStages + 1)
-    else stage = 0
+    else if (e.type === 'shot' && boltAction) stage = 0
+    else if (e.type !== 'shot') stage = 0
   }
+  if (scoped === true) stage = Math.max(stage, 1)
   return stage
 }
 
@@ -480,7 +499,7 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
     const cache = runtime.zoomEventCache
     const index = cache?.round === runtime.round ? cache.index
       : (runtime.zoomEventCache = { round: runtime.round, index: playerEventIndex(runtime.round) }).index
-    zoomStage = playerZoomStage(index.get(id) ?? [], id, t, followed.weapon, followed.alive)
+    zoomStage = playerZoomStage(index.get(id) ?? [], id, t, followed.weapon, followed.alive, followed.scoped)
   }
   const csFov = zoomStage === 0 ? 90
     : zoomClass.sniper ? (zoomStage === 1 ? 40 : 15)
@@ -526,6 +545,19 @@ const UtilityPanel=memo(function UtilityPanel({visibleThrows,selected,onWatch,pl
       <div className="panel-head"><h2>Utility throws</h2></div>
       <div className="filter-row"><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All utility</option>{Object.keys(typeName).map(k=><option key={k} value={k}>{typeName[k]}</option>)}</select><select value={roundFilter} disabled={!replaySummary} onChange={e=>setRoundFilter(e.target.value)}><option value="all">All rounds</option>{replaySummary?.rounds.map(r=><option key={r.number} value={String(r.number)}>Round {r.number}</option>)}</select></div><div className="throw-list">{visibleThrows.map((row,i)=><button key={`${row.meta.number}-${row.index}-${i}`} className={`throw-card ${selected===row?'chosen':''}`} onClick={()=>onWatch(row)}><span className="throw-icon">*</span><span className="throw-main"><strong>{typeName[row.path.kind] ?? row.path.kind}</strong><small>{playerMeta(row.path.throwerSteamId)} · R{row.meta.number}</small></span><span className="throw-time">{row.path.points[0]?roundGameClock(row.meta,row.path.points[0].t,demoTickRate):'--:--'}</span></button>)}{!visibleThrows.length&&<div className="list-empty">{replaySummary?'No throws for this filter.':'Load a demo to populate throws.'}</div>}</div><div className="selected-summary"><div className="eyebrow">SELECTED THROW</div>{selected?<><strong>{typeName[selected.path.kind]} · Round {selected.meta.number}</strong><span>{playerMeta(selected.path.throwerSteamId)} · {selected.path.points.length} trajectory samples</span><button onClick={()=>onWatch(selected)}>WATCH THROW POV</button></>:<span>Choose a utility throw to inspect its recorded release view.</span>}</div>
   </aside>
+})
+
+// Mini radar, memoized: the 12 Hz playback clock re-render (setTime) used to
+// rebuild this whole subtree — grenade trail math + SVG + one span per player
+// — every tick. The player icons are repositioned imperatively at 30 Hz by
+// the updateMarkers effect (data-player-id selectors), so the React tree only
+// needs to re-render when the set of shown players, the round's grenade
+// paths, or the floor level changes. `trailTime` only moves when a grenade
+// is actually in flight; `playerKey` is the identity of the shown icons.
+const MiniRadar=memo(function MiniRadar({map,radar,hasLower,showLower,paths,roundNumber,trailTime,players,playerKey,playerMeta,containerRef}: {map:string;radar:string;hasLower:boolean;showLower:boolean;paths:GrenadePath[];roundNumber:number;trailTime:number;players:PlayerState[];playerKey:string;playerMeta:(id:string|null)=>string;containerRef:React.Ref<HTMLDivElement>}) {
+  const shownPlayers=useMemo(()=>players.filter(p=>p.alive),[playerKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const round=useMemo(()=>({number:roundNumber} as Round),[roundNumber])
+  return <div className="mini-radar"><div className="mini-radar-head"><div className="mini-radar-map-title"><img className="mini-radar-map-icon" src={`/map_icons/map_icon_${map}.svg`} alt="" aria-hidden="true" onError={e=>{e.currentTarget.style.display='none'}}/><span>{map.replace('de_','').toUpperCase()}</span></div>{hasLower&&<span>{showLower?'LOWER':'UPPER'}</span>}</div><div className="mini-radar-map" ref={containerRef}><img src={radar} alt={`${map} radar`} draggable={false}/><svg className="radar-trails" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Utility trajectories">{paths.map((path,index)=>{const trail=radarTrail(path,trailTime,map,showLower,round);if(!trail)return null;const color=kindColor[path.kind]??'#fff';return <g key={`${path.kind}-${index}`}>{trail.lineVisible&&<><polyline points={trail.projected.map(p=>`${p.x*100},${p.y*100}`).join(' ')} fill="none" stroke={color} strokeWidth=".85" strokeLinejoin="round" strokeLinecap="round"/><circle cx={trail.start.x*100} cy={trail.start.y*100} r="1.3" fill={color}/></>}{trail.landingVisible?<><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="3.1" fill="none" stroke={color} strokeWidth=".7"/><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="1.7" fill={color}/></>:<circle cx={trail.current.x*100} cy={trail.current.y*100} r="1.2" fill={color}/>}</g>})}</svg>{shownPlayers.map(p=>{const point=radarPoint(map,p.x,p.y);const isOtherFloor=!!(radarCalibration[map]?.lower&&(p.z<radarCalibration[map]!.lower!.maxZ)!==showLower);if(!point||point.x<0||point.x>1||point.y<0||point.y>1||isOtherFloor)return null;const color=p.side==='CT'?'#78b9ed':'#f0ae69';return <span key={p.steamId} className="radar-player" data-player-id={p.steamId} title={`${playerMeta(p.steamId)} · ${p.side}`} style={{left:`${point.x*100}%`,top:`${point.y*100}%`,borderColor:color,color:color,transform:`translate(-50%,-50%) rotate(${90-p.yaw}deg)`}}><i style={{backgroundColor:color}}/></span>})}</div></div>
 })
 
 function App() {
@@ -628,8 +660,16 @@ function App() {
   const [speed, setSpeed] = useState(1)
   const [fpsEnabled,setFpsEnabled]=useState(false)
   const [fpsDisplay,setFpsDisplay]=useState({current:0,average:0})
+  // Per-frame pass counters captured in render() (world + viewmodel passes
+  // are two render() calls; renderer.info accumulates across both).
+  const renderPassRef=useRef<{pass1:{calls:number;tris:number};pass2:{calls:number;tris:number}}>({pass1:{calls:0,tris:0},pass2:{calls:0,tris:0}})
   const fpsStatsRef=useRef<FpsStats>({enabled:false,startedAt:0,endedAt:0,sampleStart:0,sampleFrames:0,frames:0,current:0,average:0,min:Infinity,max:0,playingFrames:0,playingMs:0,pausedFrames:0,pausedMs:0,motionTickTransitions:0,repeatedPoseFrames:0,skippedMotionTicks:0,followedTransformChanges:0,playbackClockAdvances:0,playbackClockSameRenders:0,playbackTimelineDelta:0,lastClockTime:null,lastMotionRound:null,lastMotionTick:null,lastFollowId:"",lastFollowTransform:null,rafIntervals:[]})
   const [cameraMode, setCameraMode] = useState<'pov'|'follow'|'tactical'|'free'>('pov')
+  // Surfaces revision: bumped when the map's .surfaces.bin.gz finishes loading
+  // so soundCues recomputes — until then resolveSurface() returns null and
+  // every footstep stays on the legacy concrete fallback instead of the real
+  // per-surface soundevents.
+  const [surfacesRev, setSurfacesRev] = useState(0)
   const [xrayEnabled, setXrayEnabled] = useState(true)
   const [topChromeVisible,setTopChromeVisible]=useState(true)
   const [bottomChromeVisible,setBottomChromeVisible]=useState(true)
@@ -1079,6 +1119,16 @@ function App() {
     const plantedEvent=activeRound.events.find(e=>e.type==='bomb_planted')
     const defusedEvent=activeRound.events.find(e=>e.type==='bomb_defused')
     const explodedEvent=activeRound.events.find(e=>e.type==='bomb_exploded')
+    // The plant foley (c4.plant + keypad) belongs to the plant MOTION, not to
+    // the planted confirmation: schedule it at the non-aborted
+    // bomb_beginplant and drop the whole sequence when an abort lands
+    // before the bomb actually plants.
+    const plantStart=plantedEvent
+      ?activeRound.events.filter(e=>e.type==='plant_start'&&!e.abort&&e.t<plantedEvent.t).at(-1)
+      :undefined
+    const plantAborted=plantStart&&plantedEvent
+      ?activeRound.events.some(e=>e.type==='plant_start'&&e.abort&&e.t>plantStart.t&&e.t<plantedEvent.t)
+      :false
     const plantedKey=plantedEvent?activeRound.bomb.find(k=>k.state==='planted'&&k.x!=null):undefined
     if(plantedEvent&&plantedKey&&plantedKey.x!=null&&plantedKey.y!=null){
       const bombPos={x:plantedKey.x,y:plantedKey.y,z:plantedKey.z??0}
@@ -1086,9 +1136,17 @@ function App() {
       // switching to 'gone' at detonation is the fallback timestamp.
       const goneT=activeRound.bomb.find(k=>k.state==='gone'&&k.t>plantedEvent.t)?.t
       const endT=explodedEvent?explodedEvent.t:(defusedEvent?defusedEvent.t:(goneT??plantedEvent.t+40))
-      cues.push(...c4PlantCue(plantedEvent.t,bombPos))
+      if(plantStart&&!plantAborted){
+        cues.push(...c4PlantCue(plantStart.t,bombPos,plantedEvent.t))
+      }else{
+        // Older demos without a usable plant_start: foley at the arm time.
+        cues.push(...c4PlantCue(plantedEvent.t,bombPos,plantedEvent.t))
+      }
       cues.push(...c4BeepSchedule(plantedEvent.t,endT,bombPos))
-      if(explodedEvent)cues.push(...c4ExplosionCue(explodedEvent.t,bombPos))
+      // Detonation still plays when bomb_exploded is absent (2026 demos):
+      // fall back to the 'gone' keyframe, but not when the round was defused.
+      const explodeT=explodedEvent?.t??(!defusedEvent?goneT:undefined)
+      if(explodeT!==undefined)cues.push(...c4ExplosionCue(explodeT,bombPos))
       for(const defuse of activeRound.defuses){
         if(defuse.startT>endT)continue
         cues.push(c4DefuseCue(defuse.startT,bombPos,false))
@@ -1096,7 +1154,7 @@ function App() {
       }
     }
     return cues.sort((a,b)=>a.t-b.t)
-  },[activeRound,followId,cameraMode])
+  },[activeRound,followId,cameraMode,surfacesRev])
   // Bullet-impact markers: damage events with an amount, shown as floating
   // "−HP" sprites on the victim's model when the playhead crosses them.
   const damageEffects=useMemo(()=>{
@@ -1163,8 +1221,34 @@ function App() {
   // loop uses (playerEventIndex is memoized per round), evaluated here for
   // the HUD overlays.
   const povEventIndex=useMemo(()=>activeRound?playerEventIndex(activeRound):new Map<string,GameEvent[]>(),[activeRound])
-  const povZoomStage=hudPlayer?playerZoomStage(povEventIndex.get(hudPlayerId)??[],hudPlayerId,time,hudPlayer.weapon,hudPlayer.alive):0
+  const povZoomStage=hudPlayer?playerZoomStage(povEventIndex.get(hudPlayerId)??[],hudPlayerId,time,hudPlayer.weapon,hudPlayer.alive, hudPlayer.scoped):0
   const sniperScoped=cameraMode==='pov'&&povZoomStage>0&&isSniperWeapon(hudPlayer?.weapon)
+  // CS2-style movement inaccuracy on the scope: the reticle blurs with the
+  // followed player's velocity, sampled from the 64 Hz motion stream around
+  // the playback time. Crisp below ~20 u/s; ramps ~1→10px up to run speed;
+  // running or airborne blurs ~13px and softens the dots.
+  const scopeMotion=useMemo(()=>{
+    if(!activeRound||!hudPlayerId)return null
+    const motion=activeRound.motion
+    if(!motion||motion.length<2)return null
+    let lo=0,hi=motion.length
+    while(lo<hi){const mid=(lo+hi)>>>1;if(motion[mid].t<=time)lo=mid+1;else hi=mid}
+    const i2=Math.min(motion.length-1,Math.max(1,lo))
+    const f2=motion[i2],f1=motion[i2-1]
+    if(f2.t<=f1.t)return null
+    const p1=f1.players.find(p=>p.steamId===hudPlayerId),p2=f2.players.find(p=>p.steamId===hudPlayerId)
+    if(!p1||!p2)return null
+    const dt=f2.t-f1.t
+    return {vh:Math.hypot(p2.x-p1.x,p2.y-p1.y)/dt,vz:(p2.z-p1.z)/dt}
+  },[activeRound,hudPlayerId,time])
+  let scopeBlurPx=0,scopeOpacity=1
+  if(scopeMotion){
+    const {vh,vz}=scopeMotion
+    if(Math.abs(vz)>25){scopeBlurPx=13;scopeOpacity=.55}
+    else if(vh>150){scopeBlurPx=13;scopeOpacity=.6}
+    else if(vh>20){scopeBlurPx=1+(vh-20)/130*9;scopeOpacity=1}
+  }
+  const scopeStyle={'--scope-blur':`${scopeBlurPx.toFixed(2)}px`,'--scope-opacity':scopeOpacity} as React.CSSProperties
   const povBlind=cameraMode==='pov'&&hudPlayer?.alive
     ? activeRound?.blinds.filter(b=>b.steamId===hudPlayerId&&time>=b.t&&time<b.t+b.duration).at(-1)
     : undefined
@@ -1173,6 +1257,9 @@ function App() {
   const radarFocus=livePlayers.find(p=>p.steamId===hudPlayerId&&p.alive)??livePlayers.find(p=>p.alive)
   const radarLower=!!(radarCal?.lower&&radarFocus&&radarFocus.z<radarCal.lower.maxZ)
   const activeRadar=radarCal?(radarLower?radarCal.lower!.radar:radarCal.radar):undefined
+  // Cheap signature of the radar icon set; changes only when a player
+  // spawns/dies/leaves, not on every 12 Hz playback re-render.
+  const radarPlayerKey=livePlayers.map(p=>`${p.steamId}:${p.side}:${p.alive?1:0}`).join('|')
   const orderForBroadcast=(team:PlayerState[])=>[...team].sort((a,b)=>{const ca=replaySummary?.players.find(x=>x.steamId===a.steamId)?.compColor,cb=replaySummary?.players.find(x=>x.steamId===b.steamId)?.compColor;return (ca==null||ca<0?99:ca)-(cb==null||cb<0?99:cb)})
   const currentDemoTick=Math.floor((activeRound?.freezeStartTick??0)+time*(replaySummary?.demoTickRate??64))
   const playerHistory=useMemo(()=>{const history=new Map<string,{tick:number;state:PlayerState}[]>();for(const frame of activeRound?.frames??[])for(const state of frame.players){const samples=history.get(state.steamId)??[];samples.push({tick:frame.tick,state});history.set(state.steamId,samples)}return history},[activeRound])
@@ -1388,22 +1475,24 @@ function App() {
     renderer.autoClear = false
     const controls=new OrbitControls(camera,renderer.domElement);controls.enabled=false;controls.enableDamping=true;controls.dampingFactor=.08;controls.addEventListener('change',()=>{if(controls.enabled)api.invalidate()})
     renderer.setPixelRatio(1); renderer.outputColorSpace = THREE.SRGBColorSpace
+    // A frame is TWO render() calls (world pass + viewmodel pass); autoReset
+    // would report only the second. We reset per frame in render() and report
+    // the passes separately in the FPS log.
+    renderer.info.autoReset = false
     host.appendChild(renderer.domElement)
     const hemi = new THREE.HemisphereLight(0xcce4ff, 0x35302a, 2.1)
     scene.add(hemi)
     const sun = new THREE.DirectionalLight(0xffe5c4, 2.3); sun.position.set(-700, 1500, 800); scene.add(sun)
     // Lights illuminate both passes (world layer 0 + viewmodel layer 1).
     hemi.layers.enable(1); sun.layers.enable(1)
-    // Room-environment IBL gives the whole scene soft reflections
-    const pmrem = new THREE.PMREMGenerator(renderer)
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
-    scene.environment = envTex
-    scene.environmentIntensity = 0.7
-    const player = new THREE.Mesh(new THREE.CapsuleGeometry(12, 48, 4, 8), new THREE.MeshStandardMaterial({ color: '#4de1c1', roughness: .55 }))
+    // No RoomEnvironment IBL: the map materials are Lambert (no env sampling)
+    // and every other mesh below is Lambert too — the PMREM pass only cost
+    // startup time and shader permutations nothing used.
+    const player = new THREE.Mesh(new THREE.CapsuleGeometry(12, 48, 4, 8), new THREE.MeshLambertMaterial({ color: '#4de1c1' }))
     scene.add(player)
     const playerGroup=new THREE.Group();scene.add(playerGroup)
     const playerMeshes=new Map<string,THREE.Mesh>()
-    const projectile = new THREE.Mesh(new THREE.SphereGeometry(7,12,8),new THREE.MeshStandardMaterial({color:'#f0c56e',roughness:.55,emissive:'#5c3512'})); projectile.visible=false; scene.add(projectile)
+    const projectile = new THREE.Mesh(new THREE.SphereGeometry(7,12,8),new THREE.MeshLambertMaterial({color:'#f0c56e',emissive:'#5c3512'})); projectile.visible=false; scene.add(projectile)
     const projectileModels=new Map<string,THREE.Mesh>()
     function resize() {
       const w = host.clientWidth, h = host.clientHeight
@@ -1423,7 +1512,7 @@ function App() {
     }
     const observer = new ResizeObserver(resize); observer.observe(host); resize()
     const trajectories=new THREE.Group();scene.add(trajectories)
-    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined, hideViewmodelForScope:false }
+    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, collisionMesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined, hideViewmodelForScope:false }
     sceneApi.current = api
     // Weapon viewmodels: the manager attaches loaded models to the camera
     // itself (camera must be in the scene graph for children to render).
@@ -1489,8 +1578,10 @@ function App() {
       // camera rides the world camera's pose (the rig is parented to it);
       // the viewmodel meshes mark themselves onto layer 1 at load time.
       vmCamera.position.copy(camera.position); vmCamera.quaternion.copy(camera.quaternion)
+      renderer.info.reset()
       renderer.clear()
       renderer.render(scene,camera)
+      const pass1Calls=renderer.info.render.calls, pass1Tris=renderer.info.render.triangles
       // The scene background would be repainted by the second render call
       // and wipe the world pass — suppress it for the viewmodel pass.
       const sceneBackground = scene.background
@@ -1502,6 +1593,8 @@ function App() {
         renderer.render(scene,vmCamera)
       }
       scene.background = sceneBackground
+      const infoNow=renderer.info.render
+      renderPassRef.current={pass1:{calls:pass1Calls,tris:pass1Tris},pass2:{calls:infoNow.calls-pass1Calls,tris:infoNow.triangles-pass1Tris}}
       const stats=fpsStatsRef.current
       if(runtime.fpsEnabled&&stats.enabled){stats.frames++;stats.sampleFrames++;if(stats.rafIntervals.length<480)stats.rafIntervals.push(frameMs);if(runtime.playing){stats.playingFrames++;stats.playingMs+=frameMs;const clockTime=runtime.timeRef.current;if(stats.lastClockTime===null)stats.lastClockTime=clockTime;else if(clockTime>stats.lastClockTime){stats.playbackClockAdvances++;stats.playbackTimelineDelta+=clockTime-stats.lastClockTime;stats.lastClockTime=clockTime}else if(clockTime===stats.lastClockTime)stats.playbackClockSameRenders++}else{stats.pausedFrames++;stats.pausedMs+=frameMs;stats.lastClockTime=null}const sampleMs=now-stats.sampleStart;if(sampleMs>=500){stats.current=stats.sampleFrames*1000/sampleMs;stats.average=stats.frames*1000/Math.max(1,now-stats.startedAt);stats.min=Math.min(stats.min,stats.current);stats.max=Math.max(stats.max,stats.current);stats.sampleFrames=0;stats.sampleStart=now;setFpsDisplay({current:stats.current,average:stats.average})}}
       if(runtime.fpsEnabled&&stats.enabled&&runtime.playing&&runtime.round){
@@ -1529,30 +1622,47 @@ function App() {
       if (lc) drawPlayerLabels(api, lc, runtime)
 
       const freeMoving = runtime.cameraMode === 'free' && runtime.movementKeys.current.size > 0
-      if (runtime.playing || freeMoving || runtime.fpsEnabled) api.raf = requestAnimationFrame(render)
+      // Continuous loop only while there is motion (playback or free-camera
+    // input); a paused/idle scene renders on invalidate() alone — previously
+    // the loop also kept spinning whenever the FPS monitor was on.
+    if (runtime.playing || freeMoving) api.raf = requestAnimationFrame(render)
     }
     api.invalidate=()=>{if(!api.raf)api.raf=requestAnimationFrame(render)}
-    // Audio wall occlusion: MeshBVH raycast against the map mesh (CS2 space
-    // from/to converted into the scene's (x, z, -y)). Reads api.mesh live so
-    // it follows map loads. far = dist - 12 mirrors the label occlusion rule.
+    // Audio wall occlusion: multi-point MeshBVH probe against the solid map
+    // collision mesh (CS2 space from/to converted into the scene's (x, z, -y)).
+    // Reads api.collisionMesh live so it follows map loads. Three probes (the
+    // listener ear plus two lateral ear offsets) return a blocked fraction:
+    // partial/edge occlusion now keeps the high-mids instead of the old
+    // binary single-ray brickwall. near = 8 keeps wall geometry touching the
+    // camera eye from self-occluding.
+    audioRaycaster.near = 8
     audioEngine.current?.setOccluder((from,to)=>{
-      const mesh=api.mesh
-      if(!mesh)return false
+      const mesh=api.collisionMesh ?? api.mesh
+      if(!mesh)return 0
       audioFrom.set(from.x,from.z??0,-from.y)
       audioTo.set(to.x,to.z??0,-to.y)
       audioDir.copy(audioTo).sub(audioFrom)
       const dist=audioDir.length()
-      if(dist<=12)return false
+      if(dist<=12)return 0
       audioDir.multiplyScalar(1/dist)
-      audioRaycaster.set(audioFrom,audioDir)
-      audioRaycaster.far=dist-12
-      audioHits.length=0
-      audioRaycaster.intersectObject(mesh,true,audioHits)
+      // Horizontal right vector (cross(dir, up)) for the lateral ears.
+      audioRight.set(audioDir.z,0,-audioDir.x)
+      let blocked=0
+      const probes=[0,14,-14]
+      for(const off of probes){
+        audioFrom.set(from.x,from.z??0,-from.y).addScaledVector(audioRight,off)
+        audioDir.copy(audioTo).sub(audioFrom).normalize()
+        audioRaycaster.set(audioFrom,audioDir)
+        audioRaycaster.far=dist
+        audioHits.length=0
+        audioRaycaster.intersectObject(mesh,true,audioHits)
+        if(audioHits.length>0&&audioHits[0].distance<dist-12)blocked++
+      }
       audioRaycaster.far=Infinity
-      return audioHits.length>0&&audioHits[0].distance<dist-12
+      return blocked/probes.length
     })
     api.invalidate()
-    return () => { cancelAnimationFrame(api.raf);audioEngine.current?.setOccluder(null);api.viewmodel?.dispose(camera);observer.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointercancel',onUp);controls.dispose();renderer.dispose();envTex.dispose();pmrem.dispose();if(labelsCanvasRef.current){labelsCanvasRef.current.remove();labelsCanvasRef.current=null}host.removeChild(renderer.domElement);sceneApi.current=null }
+    return () => { cancelAnimationFrame(api.raf);audioEngine.current?.setOccluder(null);api.viewmodel?.dispose(camera);observer.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointercancel',onUp);controls.dispose();renderer.dispose();if(labelsCanvasRef.current){labelsCanvasRef.current.remove();labelsCanvasRef.current=null}host.removeChild(renderer.domElement);sceneApi.current=null }
   }, [])
 
   // Refill the per-player viewmodel settings whenever a replaySummary loads.
@@ -1564,7 +1674,9 @@ function App() {
   }, [replaySummary])
 
   // Ground-surface footstep data follows the replay map.
-  useEffect(() => { setAudioMap(replaySummary?.map ?? null) }, [replaySummary])
+  useEffect(() => {
+    void setAudioMap(replaySummary?.map ?? null)?.then(() => setSurfacesRev(v => v + 1))
+  }, [replaySummary])
 
   useEffect(() => {
     const api = sceneApi.current
@@ -1584,12 +1696,15 @@ function App() {
         }
       })
     }
+    if (api.collisionMesh) { api.scene.remove(api.collisionMesh); api.collisionMesh.geometry.dispose(); (api.collisionMesh.material as THREE.Material).dispose(); api.collisionMesh = null }
     if (api.mesh) { const old=api.mesh;api.scene.remove(old);disposeMap(old);api.mesh = null }
     let cancelled = false
     const finishMap = (object: THREE.Object3D) => {
-      if (cancelled) { disposeMap(object); return }
+      if (cancelled) { disposeMap(object); api.collisionMesh?.geometry.dispose(); return }
       api.scene.add(object)
       api.mesh = object
+      // The query-only collision mesh (never rendered) rides along.
+      if (api.collisionMesh) api.scene.add(api.collisionMesh)
       api.invalidate()
     }
     // Packed .glb first (scripts/pack-maps.mjs — viewer-space coordinates
@@ -1609,26 +1724,96 @@ function App() {
       // crisp directional shading. Translucent decal materials (bombsite
       // letters, graffiti, road markings) keep alpha blending + no depth
       // writes; alpha-tested foliage/grates keep their MASK cutoff.
+      // Facing: keep the export's own culling (opaque geometry is FrontSide);
+      // forcing DoubleSide made the GPU shade every backface of 1M+ tris.
+      object.updateMatrixWorld(true)
+      // Solid collision: merge every opaque mesh into ONE invisible mesh with
+      // a single MeshBVH, so label + audio occlusion rays traverse one BVH
+      // instead of looping over 240+ child meshes per query. Transparent,
+      // alpha-tested (decals/graffiti/glass/foliage) geometry is excluded —
+      // it neither blocks sound nor meaningfully occludes labels.
+      const solidParts: THREE.BufferGeometry[] = []
+      const seenGeo = new Set<THREE.BufferGeometry>()
       object.traverse(child => {
         const mesh = child as THREE.Mesh
         if (!mesh.isMesh) return
         const convert = (src: THREE.Material): THREE.MeshLambertMaterial => {
           const s = src as THREE.MeshStandardMaterial
+          const opaque = !s.transparent && !(s.alphaTest > 0)
+          const side = opaque ? THREE.FrontSide : (s.side ?? THREE.DoubleSide)
           const out = new THREE.MeshLambertMaterial({
             map: s.map ?? null, color: s.color.clone(),
             transparent: s.transparent, opacity: s.opacity,
-            alphaTest: s.alphaTest, side: THREE.DoubleSide,
+            alphaTest: s.alphaTest, side,
             depthWrite: !s.transparent,
           })
           src.dispose()
           return out
         }
-        mesh.material = Array.isArray(mesh.material)
+        const materials = Array.isArray(mesh.material)
           ? mesh.material.map(convert)
-          : convert(mesh.material as THREE.Material)
-        ;(mesh.geometry as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(mesh.geometry)
+          : [convert(mesh.material as THREE.Material)]
+        mesh.material = Array.isArray(mesh.material) ? materials : materials[0]
+        // Audio occluder = opaque geometry only (decals, glass and foliage
+        // must not block sound).
+        const mat0 = materials[0] as THREE.MeshLambertMaterial
+        mesh.userData.audioOccluder = !mat0.transparent && !(mat0.alphaTest > 0)
+        const geo = mesh.geometry as THREE.BufferGeometry & { boundsTree?: MeshBVH }
+        if (mesh.userData.audioOccluder && !seenGeo.has(geo)) {
+          seenGeo.add(geo)
+          solidParts.push(geo)
+        }
+        geo.boundsTree = new MeshBVH(geo)
         mesh.raycast = acceleratedRaycast
       })
+      // Merge solid world geometry into one collision mesh (world space —
+      // matrixWorld applies the meshopt decode scale/offset nodes).
+      let totalVerts = 0, totalIdx = 0
+      const baseGeo = new Map<THREE.BufferGeometry, { pos: THREE.BufferAttribute; idx: ArrayLike<number>; matrix: THREE.Matrix4 }>()
+      const collect = (root: THREE.Object3D) => {
+        root.traverse(child => {
+          const mesh = child as THREE.Mesh
+          if (!mesh.isMesh || !mesh.userData.audioOccluder) return
+          const geo = mesh.geometry as THREE.BufferGeometry
+          if (baseGeo.has(geo)) return
+          const posAttr = geo.getAttribute('position') as THREE.BufferAttribute | undefined
+          if (!posAttr) return
+          const idx = geo.index?.array ?? (() => { const a = new Uint32Array(posAttr.count); for (let i = 0; i < a.length; i++) a[i] = i; return a })()
+          baseGeo.set(geo, { pos: posAttr, idx, matrix: mesh.matrixWorld })
+          totalVerts += posAttr.count
+          totalIdx += idx.length
+        })
+      }
+      collect(object)
+      const merged = new THREE.BufferGeometry()
+      if (totalVerts > 0) {
+        const positions = new Float32Array(totalVerts * 3)
+        const indices = totalVerts < 65536 ? new Uint16Array(totalIdx) : new Uint32Array(totalIdx)
+        let vOff = 0, iOff = 0
+        const v = new THREE.Vector3()
+        for (const { pos, idx, matrix } of baseGeo.values()) {
+          for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(matrix)
+            positions[(vOff + i) * 3] = v.x
+            positions[(vOff + i) * 3 + 1] = v.y
+            positions[(vOff + i) * 3 + 2] = v.z
+          }
+          const use32 = indices instanceof Uint32Array
+          for (let i = 0; i < idx.length; i++) {
+            indices[iOff + i] = use32 ? idx[i] + vOff : (idx[i] as number) + vOff
+          }
+          vOff += pos.count
+          iOff += idx.length
+        }
+        merged.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+        merged.setIndex(new THREE.BufferAttribute(indices, 1))
+      }
+      const collision = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ visible: false }))
+      collision.visible = false
+      collision.name = 'map-collision'
+      ;(merged as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(merged)
+      collision.raycast = acceleratedRaycast
+      api.collisionMesh = collision
       return object
     }
     loadGlb().then(finishMap).catch(() => {
@@ -1690,7 +1875,7 @@ function App() {
     for(const state of roundPlayers.values()){
       let mesh=api.playerMeshes.get(state.steamId)
       if(!mesh){
-        const material=new THREE.MeshStandardMaterial({color:state.side==='CT'?'#75a9e7':'#e9a05e',roughness:.75})
+        const material=new THREE.MeshLambertMaterial({color:state.side==='CT'?'#75a9e7':'#e9a05e'})
         const bodyGeo=new THREE.CapsuleGeometry(10,38,4,8)
         const headGeo=new THREE.SphereGeometry(8,12,8)
         const headingGeo=new THREE.BoxGeometry(15,3,5)
@@ -1871,7 +2056,9 @@ function App() {
       `Camera: ${cameraMode}; playback: ${playing?'playing':'paused'} at ${speed}x`,
       `Canvas: ${canvasRef.current?.clientWidth??0}x${canvasRef.current?.clientHeight??0}; device pixel ratio: ${window.devicePixelRatio}`,
       `WebGL renderer: ${gpu}`,
-      `Last rendered scene: ${render?.calls??0} draw calls, ${render?.triangles??0} triangles`,
+      `Last frame world pass: ${renderPassRef.current.pass1.calls} draw calls, ${renderPassRef.current.pass1.tris} triangles`,
+      `Last frame viewmodel pass: ${renderPassRef.current.pass2.calls} draw calls, ${renderPassRef.current.pass2.tris} triangles`,
+      `Last frame total: ${renderPassRef.current.pass1.calls+renderPassRef.current.pass2.calls} draw calls, ${renderPassRef.current.pass1.tris+renderPassRef.current.pass2.tris} triangles`,
     ].join('\n')
     void copy(lines,button)
   }
@@ -1902,9 +2089,9 @@ function App() {
             
             <div className="viewer-frame" ref={frameRef}><div ref={canvasRef} className="scene-host"><canvas ref={labelsCanvasRef} className="player-labels-canvas"/></div>
               {povFlashOpacity>0.005&&<div className="pov-flash-overlay" style={{opacity:povFlashOpacity}} aria-hidden="true"/>}
-              {sniperScoped&&<div className="pov-scope-overlay" aria-hidden="true"><span className="scope-dot" style={{left:'calc(50% - 4cqh)',top:'50%'}}/><span className="scope-dot" style={{left:'calc(50% + 4cqh)',top:'50%'}}/><span className="scope-dot" style={{left:'50%',top:'calc(50% - 4cqh)'}}/><span className="scope-dot" style={{left:'50%',top:'calc(50% + 4cqh)'}}/></div>}
+              {sniperScoped&&<div className="pov-scope-overlay" aria-hidden="true" style={scopeStyle}><div className="pov-scope-lines"><span className="scope-dot" style={{left:'calc(50% - 4cqh)',top:'50%'}}/><span className="scope-dot" style={{left:'calc(50% + 4cqh)',top:'50%'}}/><span className="scope-dot" style={{left:'50%',top:'calc(50% - 4cqh)'}}/><span className="scope-dot" style={{left:'50%',top:'calc(50% + 4cqh)'}}/></div></div>}
             <div className="hud-space">
-              {replaySummary&&activeRadar&&<div className="mini-radar"><div className="mini-radar-head"><div className="mini-radar-map-title"><img className="mini-radar-map-icon" src={`/map_icons/map_icon_${replaySummary.map}.svg`} alt="" aria-hidden="true" onError={e=>{e.currentTarget.style.display='none'}}/><span>{replaySummary.map.replace('de_','').toUpperCase()}</span></div>{radarCal?.lower&&<span>{radarLower?'LOWER':'UPPER'}</span>}</div><div className="mini-radar-map" ref={radarMapRef}><img src={activeRadar} alt={`${replaySummary.map} radar`} draggable={false}/><svg className="radar-trails" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Utility trajectories">{(activeRound?.grenadePaths??[]).map((path,index)=>{const trail=activeRound?radarTrail(path,time,replaySummary.map,radarLower,activeRound):null;if(!trail)return null;const color=kindColor[path.kind]??'#fff';return <g key={`${path.kind}-${index}`}>{trail.lineVisible&&<><polyline points={trail.projected.map(p=>`${p.x*100},${p.y*100}`).join(' ')} fill="none" stroke={color} strokeWidth=".85" strokeLinejoin="round" strokeLinecap="round"/><circle cx={trail.start.x*100} cy={trail.start.y*100} r="1.3" fill={color}/></>}{trail.landingVisible?<><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="3.1" fill="none" stroke={color} strokeWidth=".7"/><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="1.7" fill={color}/></>:<circle cx={trail.current.x*100} cy={trail.current.y*100} r="1.2" fill={color}/>}</g>})}</svg>{livePlayers.filter(p=>p.alive).map(p=>{const point=radarPoint(replaySummary.map,p.x,p.y);const isOtherFloor=!!(radarCal?.lower&&(p.z<radarCal.lower.maxZ)!==radarLower);if(!point||point.x<0||point.x>1||point.y<0||point.y>1||isOtherFloor)return null;const color=p.side==='CT'?'#78b9ed':'#f0ae69';return <span key={p.steamId} className="radar-player" data-player-id={p.steamId} title={`${playerMeta(p.steamId)} · ${p.side}`} style={{left:`${point.x*100}%`,top:`${point.y*100}%`,borderColor:color,color:color,transform:`translate(-50%,-50%) rotate(${90-p.yaw}deg)`}}><i style={{backgroundColor:color}}/></span>})}</div></div>}
+              {replaySummary&&activeRadar&&<MiniRadar map={replaySummary.map} radar={activeRadar} hasLower={!!radarCal?.lower} showLower={radarLower} paths={activeRound?.grenadePaths??EMPTY_GRENADE_PATHS} roundNumber={activeRound?.number??0} trailTime={(activeRound?.grenadePaths?.length??0)?time:0} players={livePlayers} playerKey={radarPlayerKey} playerMeta={playerMeta} containerRef={radarMapRef}/>}
               {cameraMode==='pov'&&!sniperScoped&&<RecordedCrosshair code={crosshairCode}/>}
               {replaySummary&&<><div className="cs-hud"><div className="broadcast-team"><span className="team-name">{activeRound?.ctName||'CT'}</span><b>{activeRound?.scoreCt??'--'}</b></div><div className="round-clock"><strong>{clockText}</strong><span className={`phase-tag ${clockPhase.toLowerCase().replace(' ','-')}`}>{clockPhase}</span><small>ROUND {activeRound?.number??'--'}</small></div>{(bombActive||bombDefused)&&<div className={`bomb-status${bombDefused?' defused':''}`}><div className={`bomb-progress${bombDefused?' defused':''}`} aria-label={bombDefused?'Bomb defused':`Bomb time remaining ${formatClock(clockSeconds)}`}><i style={{width:`${bombProgress}%`}}/></div>{bombDefused&&<div className="bomb-defused-label">BOMB DEFUSED</div>}</div>}<div className="broadcast-team right"><b>{activeRound?.scoreT??'--'}</b><span className="team-name">{activeRound?.tName||'T'}</span></div></div>
                 <div className="broadcast-rosters"><div className="roster-side ct-roster"><div className="roster-title">{activeRound?.ctName||'CT'}</div>{ctRoster.map(p=>renderRosterPlayer(p,'left'))}</div><div className="roster-side t-roster"><div className="roster-title">{activeRound?.tName||'T'}</div>{tRoster.map(p=>renderRosterPlayer(p,'right'))}</div></div>

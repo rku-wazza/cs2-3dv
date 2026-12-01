@@ -30,6 +30,16 @@ pub(crate) fn prop_bool(e: &Entity, name: &str) -> bool {
     matches!(e.get_property(name), Ok(FieldValue::Boolean(true)))
 }
 
+/// Tri-state boolean: `None` when the property is absent from this demo's
+/// network schema (older demos), so the caller can tell "not scoped" from
+/// "the demo never exposes this prop".
+pub(crate) fn prop_bool_some(e: &Entity, name: &str) -> Option<bool> {
+    match e.get_property(name) {
+        Ok(FieldValue::Boolean(v)) => Some(*v),
+        _ => None,
+    }
+}
+
 pub(crate) fn prop_string(e: &Entity, name: &str) -> Option<String> {
     match e.get_property(name) {
         Ok(FieldValue::String(value)) if !value.is_empty() => Some(value.clone()),

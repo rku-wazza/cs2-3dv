@@ -25,9 +25,11 @@ let surfacesLoad: Promise<void> | null = null
 
 /** Switch the ground-surface data when the replay map changes. The .bin.gz
  *  is fetched lazily; maps without a physics export simply keep the default
- *  (concrete) footstep soundevents. */
-export function setAudioMap(map: string | null) {
-  if (surfacesMap === map) return
+ *  (concrete) footstep soundevents. Returns the load promise so callers can
+ *  re-render cues once real surface data lands (before that, resolveSurface
+ *  returns null and every step falls back to the legacy concrete takes). */
+export function setAudioMap(map: string | null): Promise<void> {
+  if (surfacesMap === map) return surfacesLoad ?? Promise.resolve()
   surfacesMap = map
   surfacesDb = null
   surfacesLoad = (async () => {
@@ -62,6 +64,7 @@ export function setAudioMap(map: string | null) {
       audioLog(`[SURFACES] ${map}: unavailable (${err instanceof Error ? err.message : err})`)
     }
   })()
+  return surfacesLoad
 }
 
 /** Highest walkable ground surface at or below (x, z) for feet at height z
@@ -214,7 +217,10 @@ function sampleDistanceCurve(curve: AnyCurve, distance: number): number {
   return pts[pts.length - 1][1]
 }
 
-const FOOTSTEP_CLIPS = Array.from({ length: 17 }, (_, i) => `../player/footsteps/concrete_ct_${String(i + 1).padStart(2, '0')}.wav`)
+// Sound-tree-rooted path: SOUND_ROOTS resolves 'player/…' under /sounds/.
+// The old '../player/…' form was rejected by serve_web_file's traversal
+// check, so every legacy fallback footstep 404'd.
+const FOOTSTEP_CLIPS = Array.from({ length: 17 }, (_, i) => `player/footsteps/concrete_ct_${String(i + 1).padStart(2, '0')}.wav`)
 const SWITCH_CLIPS = ['auto_semiauto_switch_01.wav', 'auto_semiauto_switch_02.wav', 'auto_semiauto_switch_03.wav']
 
 /** Draw/reload candidates per weapon sound folder; the loader tries them in
@@ -919,26 +925,39 @@ export class DemoAudio {
   private generation = 0
   private masterVolume = DemoAudio.storedVolume()
   /** Map wall-occlusion probe (CS2-space from/to). Registered by App.tsx
-   *  with a MeshBVH raycast against the map mesh; null = no occlusion. */
-  private occluder: ((from: Point3, to: Point3) => boolean) | null = null
+   *  with multi-point MeshBVH raycasts against the solid map collision mesh;
+   *  returns the blocked-ray fraction 0..1 (graded occlusion), null = none. */
+  private occluder: ((from: Point3, to: Point3) => number) | null = null
   /** Soundevent names already logged as missing (dedupe, log once). */
   private missingSoundevents = new Set<string>()
 
-  setOccluder(fn: ((from: Point3, to: Point3) => boolean) | null) {
+  setOccluder(fn: ((from: Point3, to: Point3) => number) | null) {
     this.occluder = fn
   }
 
-  /** Wall probe: listener ear -> source head (+48u head height). */
-  private occluded(from: Point3, to: Point3): boolean {
-    return this.occluder?.(from, to) ?? false
+  /** Wall probe: listener ear -> source head (+48u head height). Returns the
+   *  blocked-ray fraction 0..1 from App's multi-point probe. */
+  private occluded(from: Point3, to: Point3): number {
+    return this.occluder?.(from, to) ?? 0
   }
 
-  /** The muffled wall voice chain (lowpass before the gain/panner). */
-  private wallFilter(): BiquadFilterNode | null {
+  /** Occlusion tiers from the multi-ray fraction: 0 = clear, 1 = partial
+   *  (edge/doorframe — the source is still partly in the open, so only the
+   *  brilliance is lost), 2 = fully blocked from every probe ear. */
+  private static wallTier(fraction: number): 0 | 1 | 2 {
+    if (fraction <= 0.001) return 0
+    return fraction >= 0.75 ? 2 : 1
+  }
+
+  /** The muffled wall voice chain (lowpass before the gain/panner).
+   *  Partial occlusion keeps the high-mids (3000 Hz); only a full
+   *  multi-ray blockage muffles deep (1400 Hz) — no more binary
+   *  950 Hz brickwall cliff when a source peeks around a corner. */
+  private wallFilter(tier: 1 | 2): BiquadFilterNode | null {
     if (!this.context) return null
     const f = this.context.createBiquadFilter()
     f.type = 'lowpass'
-    f.frequency.value = 950
+    f.frequency.value = tier === 2 ? 1400 : 3500
     f.Q.value = 0.7
     return f
   }
@@ -984,6 +1003,9 @@ export class DemoAudio {
       limiter.ratio.value = 8
       limiter.attack.value = 0.002
       limiter.release.value = 0.25
+      // Save the bus so setMasterVolume() reaches the live gain node, and
+      // every voice/reverb tail routes master -> limiter -> destination.
+      this.master = master
       master.connect(limiter).connect(this.context.destination)
       this.buildReverb()
       audioLog(`AudioContext created, state=${this.context.state}, rate=${this.context.sampleRate}, master=${(this.masterVolume * 100).toFixed(0)}%`)
@@ -1179,12 +1201,14 @@ export class DemoAudio {
     // reduced gain. Skipped for map-wide cues (curve 'flat', the C4 blast)
     // and first-person sounds.
     let wallGainMul = 1
-    let wantWallFilter = false
+    let wallTier: 0 | 1 | 2 = 0
     if (!cue.local && cue.position && listener?.z !== undefined && cue.curve !== 'flat') {
-      if (this.occluded({ x: listener.x, y: listener.y, z: listener.z }, { x: cue.position.x, y: cue.position.y, z: (cue.position.z ?? 0) + 48 })) {
-        wallGainMul = stepLike ? 0.5 : 0.68
-        wantWallFilter = true
-      }
+      wallTier = DemoAudio.wallTier(this.occluded(
+        { x: listener.x, y: listener.y, z: listener.z },
+        { x: cue.position.x, y: cue.position.y, z: (cue.position.z ?? 0) + 48 }))
+      // Partial occlusion only dims; a full block muffles deeper.
+      if (wallTier === 1) wallGainMul = 0.78
+      else if (wallTier === 2) wallGainMul = stepLike ? 0.5 : 0.68
     }
     if (cue.local !== undefined && cue.local !== false) {
       // First-person sound of the spectated player. `true` = full-strength
@@ -1315,7 +1339,7 @@ export class DemoAudio {
       }
       // Always source -> (filter ->) gain -> pan: the muffled wall voice
       // keeps its gain envelope instead of bypassing it.
-      const filterNode = wantWallFilter ? this.wallFilter() : null
+      const filterNode = wallTier ? this.wallFilter(wallTier) : null
       if (filterNode) { source.connect(filterNode); filterNode.connect(gain) } else source.connect(gain)
       gain.connect(pan)
       if (debugVoice) {
@@ -1399,15 +1423,15 @@ export class DemoAudio {
       h ^= h >>> 15; h = h * 0x85ebca6b >>> 0; h ^= h >>> 13
       return (h >>> 0) / 0x100000000
     }
-    type Prepared = { file: string; gain: number; rate: number; pan: number; wall: boolean }
+    type Prepared = { file: string; gain: number; rate: number; pan: number; wall: 0 | 1 | 2 }
     const prepared: Prepared[] = []
     // Wall occlusion probe once per cue (listener ear -> source head); every
     // layer of an occluded soundevent runs through the muffled filter.
-    let wall = false
+    let wall: 0 | 1 | 2 = 0
     if (!opts?.local && opts?.position && opts?.listener?.z !== undefined) {
-      wall = this.occluded(
+      wall = DemoAudio.wallTier(this.occluded(
         { x: opts.listener.x, y: opts.listener.y, z: opts.listener.z },
-        { x: opts.position.x, y: opts.position.y, z: (opts.position.z ?? 0) + 48 })
+        { x: opts.position.x, y: opts.position.y, z: (opts.position.z ?? 0) + 48 }))
     }
     for (const layer of layers) {
       const files = (layer.vsnd_files ?? []).filter((f): f is string => !!f && !f.endsWith('.vsnd'))
@@ -1429,7 +1453,8 @@ export class DemoAudio {
         // volume; this.master applies the user's master volume.
         volume = layer.volume ?? Math.max(SE_BASE[kind], 0.5)
       } else if (opts?.position && opts?.listener) {
-        if (wall) volume *= (kind === 'footstep' || kind === 'jump' || kind === 'land' || kind === 'equip' || kind === 'reload' || kind === 'pickup') ? 0.5 : 0.68
+        if (wall === 1) volume *= 0.78
+        else if (wall === 2) volume *= (kind === 'footstep' || kind === 'jump' || kind === 'land' || kind === 'equip' || kind === 'reload' || kind === 'pickup') ? 0.5 : 0.68
         const dx = opts.position.x - opts.listener.x
         const dy = opts.position.y - opts.listener.y
         const distance = Math.hypot(dx, dy)
@@ -1444,6 +1469,12 @@ export class DemoAudio {
           const fade = spec.max === Infinity ? 1 : Math.min(1, Math.max(0, (spec.max - distance) / (0.25 * spec.max)))
           if (fade <= 0) continue
           volume *= fade
+        }
+        // Footstep floor: CS2 keeps remote footsteps clearly audible out to
+        // ~1100u; authored curves/generic falloff that dip lower get clamped
+        // up so mid-range steps don't vanish in the mix.
+        if (kind === 'footstep' && distance < 1100) {
+          volume = Math.max(volume, 0.42 * (1 - distance / 1100))
         }
         const bearing = Math.atan2(dy, dx)
         const yawRad = opts.listener.yaw * Math.PI / 180
@@ -1480,7 +1511,7 @@ export class DemoAudio {
 
   /** One voiced buffer (shared by playSoundevent layers). Registered in
    *  this.voices so stopAll() kills it on pause/seek/mute. */
-  private startVoice(buffer: AudioBuffer, gainValue: number, rate: number, panValue: number, kind: CueKind, file: string, wall = false) {
+  private startVoice(buffer: AudioBuffer, gainValue: number, rate: number, panValue: number, kind: CueKind, file: string, wall: 0 | 1 | 2 = 0) {
     const context = this.context!
     const pan = context.createStereoPanner()
     pan.pan.value = panValue
@@ -1497,7 +1528,7 @@ export class DemoAudio {
     }
     // Always source -> (filter ->) gain -> pan: the muffled wall voice
     // keeps its gain envelope instead of bypassing it.
-    const filterNode = wall ? this.wallFilter() : null
+    const filterNode = wall ? this.wallFilter(wall) : null
     if (filterNode) { source.connect(filterNode); filterNode.connect(gain) } else source.connect(gain)
     gain.connect(pan)
     if (this.reverb) {
@@ -1538,15 +1569,23 @@ export class DemoAudio {
 const C4_BEEP_SOUNDS = ['c4/c4_beep2.wav', 'c4/c4_beep3.wav']
 const C4_BEEP_FAST = ['c4/c4_beep2_10sec.wav', 'c4/c4_beep3_10sec.wav']
 
-/** Plant: the plant foley (spikes going in) followed by the arm/initiate
- *  click as the timer starts. Played at the plant site. */
-export function c4PlantCue(t: number, position: Point3): DemoSoundCue[] {
-  return [
+/** Plant sequence: the c4.plant foley and the keypad presses spread across
+ *  the ~3.2s plant (bomb_beginplant), then c4.initiate right when the timer
+ *  starts (bomb_planted) — no artificial +0.4s delay. The keypad sequence
+ *  uses the game's c4.keypressquiet soundevent (10 key-press takes). */
+export function c4PlantCue(t: number, position: Point3, initiateT?: number): DemoSoundCue[] {
+  const cues: DemoSoundCue[] = [
     // c4.plant: volume 0.6, flat to ~105u, fading to 0.397 by 1089u, 0 at 4100u.
     { t, sounds: ['c4/c4_plant.wav'], position, kind: 'bomb', gain: 0.6, pitch: 1, curve: 'c4plant', soundevent: 'c4.plant' },
-    // c4.initiate: volume 0.8, audible to ~1100u.
-    { t: t + 0.4, sounds: ['c4/c4_initiate.wav'], position, kind: 'bomb', gain: 0.8, pitch: 1, curve: 'c4arm', soundevent: 'c4.initiate' },
   ]
+  for (let i = 0; i < 5; i++) {
+    cues.push({ t: t + 0.5 + i * 0.55, sounds: ['c4/key_press1.mp3'], position, kind: 'bomb', gain: 0.7, pitch: 1, curve: 'c4plant', soundevent: 'c4.keypressquiet' })
+  }
+  if (initiateT !== undefined) {
+    // c4.initiate: volume 0.8, audible to ~1100u.
+    cues.push({ t: initiateT, sounds: ['c4/c4_initiate.wav'], position, kind: 'bomb', gain: 0.8, pitch: 1, curve: 'c4arm', soundevent: 'c4.initiate' })
+  }
+  return cues
 }
 
 /** One C4 beep, transcribed from the decompiled soundevents: the game
@@ -1569,14 +1608,25 @@ export function c4DefuseCue(t: number, position: Point3, finished: boolean): Dem
 }
 
 /** Detonation: c4.explode is volume 0.5, full volume at ANY distance
- *  (map-wide), layered with the low thump and a debris tail. */
+ *  (map-wide), layered with the shockwave boom/hit (c4.shockwave.* from the
+ *  soundevent db) and a debris tail. */
 export function c4ExplosionCue(t: number, position?: Point3): DemoSoundCue[] {
   return [
     // c4.explode: map-wide (curve 'flat' — excluded from wall occlusion).
     { t, sounds: ['c4/c4_explode1.wav'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat', soundevent: 'c4.explode' },
-    { t, sounds: ['c4/c4_thump_01.mp3'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat' },
+    // c4.shockwave.boom (the low thump) + c4.shockwave.hit (pressure wave).
+    { t, sounds: ['c4/c4_thump_01.mp3'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat', soundevent: 'c4.shockwave.boom' },
+    { t: t + 0.12, sounds: ['c4/c4_shockwave_hit_02.mp3'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat', soundevent: 'c4.shockwave.hit' },
     { t: t + 0.25, sounds: ['c4/c4_exp_deb1.wav'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat' },
   ]
+}
+
+/** Timer milestone cues straight from the soundevent db: the 10-second
+ *  warning (C4.10Seconds), the pre-detonation warning (C4.ExplodeWarning)
+ *  and the final trigger trip right at detonation
+ *  (C4.ExplodeTriggerTrip). */
+export function c4MilestoneCue(t: number, name: 'C4.10Seconds' | 'C4.ExplodeWarning' | 'C4.ExplodeTriggerTrip', position: Point3): DemoSoundCue {
+  return { t, sounds: [], position, kind: 'bomb', pitch: 1, curve: 'flat', soundevent: name }
 }
 
 /** The synthesized beep schedule between plant and detonation/defuse:
@@ -1589,13 +1639,28 @@ export function c4BeepSchedule(plantT: number, detonationT: number, position: Po
   // The game beeps shortly after the arm click, roughly every second while
   // plenty of time remains.
   let t = plantT + 1.0
+  let warned10 = false
+  let warning = false
   while (t < detonationT - 0.05) {
     const remaining = detonationT - t
     const urgent = remaining <= 10
+    if (urgent && !warned10) {
+      // C4.10Seconds (ui/arm_bomb.wav): the timer's 10-second marker.
+      cues.push(c4MilestoneCue(t, 'C4.10Seconds', position))
+      warned10 = true
+    }
+    if (!warning && remaining <= 2) {
+      // C4.ExplodeWarning: the pre-detonation arm_bomb sting.
+      cues.push(c4MilestoneCue(t, 'C4.ExplodeWarning', position))
+      warning = true
+    }
     cues.push(c4BeepCue(t, position, urgent, (cues.length % 2) === 1))
-    // Calm phase: 1.0 s apart. Final 10 s: accelerate smoothly to ~0.18 s.
-    const interval = urgent ? Math.max(0.18, 0.18 + 0.82 * (remaining / 10) ** 1.4) : 1.0
+    // Calm phase: 1.0 s apart. Final 10 s: CS2's acceleration curve —
+    // intervals shrink smoothly from 1.0 s down to ~0.11 s at detonation.
+    const interval = urgent ? Math.max(0.11, 0.11 + 0.89 * (remaining / 10) ** 1.4) : 1.0
     t += interval
   }
+  // C4.ExplodeTriggerTrip: the trigger snap exactly at detonation.
+  cues.push(c4MilestoneCue(detonationT, 'C4.ExplodeTriggerTrip', position))
   return cues
 }

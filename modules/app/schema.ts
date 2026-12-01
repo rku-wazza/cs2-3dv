@@ -301,6 +301,8 @@ export interface PlayerMotion {
   alive: boolean
   /** Crouch amount 0..1 (m_flDuckAmount); absent while standing. */
   duck?: number
+  /** Authoritative scope state (CCSPlayerPawn.m_bIsScoped); absent when not scoped. */
+  scoped?: boolean
 }
 
 export interface PlayerState {
@@ -316,6 +318,8 @@ export interface PlayerState {
   pitch?: number
   /** Crouch amount 0..1 (m_flDuckAmount); absent while standing. */
   duck?: number
+  /** Authoritative scope state (CCSPlayerPawn.m_bIsScoped); absent when not scoped. */
+  scoped?: boolean
   health: number
   alive: boolean
   side: Side

@@ -404,6 +404,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                     yaw: p.yaw,
                     pitch: p.pitch,
                     duck: p.duck,
+                    scoped: p.scoped,
                     health: p.health,
                     alive: p.alive,
                     side: p.side.clone(),
@@ -441,6 +442,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                 players: mf.players.iter().map(|p| PlayerMotion {
                     steam_id: p.steam_id.clone(), x: p.x, y: p.y, z: p.z,
                     yaw: p.yaw, pitch: p.pitch, alive: p.alive, duck: p.duck,
+                    scoped: p.scoped,
                 }).collect(),
             });
         }

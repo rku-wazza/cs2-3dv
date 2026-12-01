@@ -288,6 +288,32 @@ def gltf_duration(path):
                 best = max(best, float(ai['max'][0]))
     return best
 
+
+def glb_animation_durations(path):
+    """{animation name: duration s} from a packed viewmodel .glb. The
+    decompiled export's .gltf sidecars no longer exist, but the packed GLB
+    carries the very same clips (pack-viewmodel.mjs built it from them), so
+    durations — and therefore event cycles — stay identical."""
+    import struct as _struct
+    try:
+        with open(path, 'rb') as f:
+            data = f.read()
+        if data[:4] != b'glTF':
+            return {}
+        json_len = _struct.unpack_from('<I', data, 12)[0]
+        g = json.loads(data[20:20 + json_len])
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for a in g.get('animations', []):
+        best = 0.0
+        for s in a.get('samplers', []):
+            ai = g['accessors'][s['input']]
+            if ai.get('max'):
+                best = max(best, float(ai['max'][0]))
+        out[a.get('name', '')] = best
+    return out
+
 # --------------------------------------------------------- .vnmclip events
 
 SOUND_CLASS = 'CNmClipDocEvent_Sound'
@@ -315,24 +341,32 @@ def clip_events(path):
 def build_anim_events():
     out = {}
     stats = {'models': 0, 'clips': 0, 'events': 0, 'soundevents': set()}
+    assets_models = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'models')
     for model, clips_dir in sorted(MODELS.items()):
         if not os.path.isdir(clips_dir):
             print(f'  !! no clip dir for {model}: {clips_dir}', file=sys.stderr)
             continue
         files = sorted(os.listdir(clips_dir))
-        gltf_bases = [f[:-5] for f in files
-                      if f.endswith('.gltf') and not f.endswith('_physics.gltf')]
-        vnm = {}
-        for b in gltf_bases:
-            p = os.path.join(clips_dir, b + '.vnmclip')
-            if os.path.isfile(p):
-                vnm[b] = p
+        # Clip list from the .vnmclip files themselves; durations come from the
+        # packed GLB (the decompiled .gltf sidecars are gone from the export).
+        gltf_bases = [f[:-8] for f in files if f.endswith('.vnmclip')]
+        vnm = {b: os.path.join(clips_dir, b + '.vnmclip') for b in gltf_bases}
         if not vnm:
             continue
+        glb_dur = glb_animation_durations(os.path.join(assets_models, model))
+
+        def dur_for(name, _glb=glb_dur):
+            for key in (name, 'model_' + name):
+                if _glb.get(key, 0.0) > 0:
+                    return _glb[key]
+            return 0.0
         names = normalize_clip_names(gltf_bases)
         clips = {}
         for base in gltf_bases:
-            dur = gltf_duration(os.path.join(clips_dir, base + '.gltf'))
+            dur = dur_for(names[base])
+            if dur <= 0:
+                # Not present in the packed GLB -> never played at runtime.
+                continue
             num_frames = round(dur * FPS) + 1 if dur > 0 else 1
             events = []
             if base in vnm:

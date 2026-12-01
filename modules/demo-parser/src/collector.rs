@@ -232,6 +232,17 @@ pub(crate) struct Collector {
     pub(crate) jumps: Vec<(u32, Option<String>, f64, f64, f64, u8)>,
     /// Previous on-ground state per steamId for jump/land detection.
     prev_on_ground: HashMap<String, bool>,
+    /// Synthetic footstep derivation state per steamId (see on_tick_end):
+    /// last horizontal pawn position and last tick ANY footstep was emitted
+    /// for that player (real event or synthesized).
+    footstep_last_pos: HashMap<String, (f64, f64)>,
+    footstep_last_emit: HashMap<String, u32>,
+    /// Horizontal distance accumulated while running, toward the next
+    /// synthetic step (~110u apart, like the game's step cadence).
+    footstep_travel: HashMap<String, f64>,
+    /// Players with a bomb plant in progress (steamId -> beginplant tick):
+    /// the C4 weapon switch inside this window bypasses the label debounce.
+    plant_active: HashMap<String, u32>,
     /// Animation state samples (every ANIM_STRIDE ticks): (tick, steamId,
     /// sequence, cycle, seq_start). Collected for future character-model work.
     pub(crate) anim_samples: Vec<(u32, String, i32, f64, f64)>,
@@ -425,6 +436,42 @@ impl Collector {
                 }
                 _ => {}
             }
+            // Synthetic footsteps: CS2 demos rarely emit player_footstep for
+            // normal running (jumps work because they derive from m_fFlags).
+            // While alive, on ground and running (horizontal speed > ~135 u/s,
+            // not walking/crouched), emit a step every ~110u of travel
+            // (~0.34s at run speed) — but only when the real event stream has
+            // been quiet for this player for at least one cadence interval.
+            let alive = prop_i32(pawn, "m_iHealth") > 0;
+            let walking = prop_bool(pawn, "m_bIsWalking");
+            let ducked = prop_bool(pawn, "m_pMovementServices.m_bDucked");
+            let (x, y, z) = pawn_position(pawn);
+            let prev_pos = self.footstep_last_pos.insert(steam.clone(), (x, y));
+            let last_emit = self.footstep_last_emit.get(&steam).copied();
+            if !alive {
+                self.footstep_travel.remove(&steam);
+            } else if let Some((px, py)) = prev_pos {
+                let dist = (x - px).hypot(y - py);
+                if dist >= FOOTSTEP_TELEPORT {
+                    // Respawn/teleport: never emit a step across the jump.
+                    self.footstep_travel.remove(&steam);
+                } else if on_ground && !walking && !ducked && dist > 0.0 {
+                    let speed = dist * TICK_RATE_HZ; // units/second
+                    let travel = self.footstep_travel.entry(steam.clone()).or_insert(0.0);
+                    if speed > FOOTSTEP_RUN_SPEED {
+                        *travel += dist;
+                        let quiet = last_emit.map_or(true, |lt| tick > lt && tick - lt >= FOOTSTEP_MIN_TICKS);
+                        if *travel >= FOOTSTEP_DIST && quiet {
+                            *travel = 0.0;
+                            self.footstep_last_emit.insert(steam.clone(), tick);
+                            self.footsteps.push((tick, Some(steam.clone()), x, y, z));
+                        }
+                    } else {
+                        // Slow/walking: the cadence restarts when they run.
+                        *travel = 0.0;
+                    }
+                }
+            }
             if tick % ANIM_STRIDE == 0 {
                 self.anim_samples.push((
                     tick,
@@ -579,7 +626,12 @@ impl Collector {
             let duck_raw = prop_f32(pawn, "m_pMovementServices.m_flDuckAmount");
             let duck_val = if !duck_raw.is_nan() { (duck_raw as f64).clamp(0.0, 1.0) } else if prop_bool(pawn, "m_pMovementServices.m_bDucked") { 1.0 } else { 0.0 };
             let duck = if duck_val > 0.01 { Some((duck_val * 100.0).round() / 100.0) } else { None };
-            motion_players.push(PlayerMotion { steam_id: steam_id.clone(), x, y, z, yaw: round1(yaw), pitch: round1(pitch), alive: prop_i32(pawn, "m_lifeState") == 0, duck });
+            // Authoritative scope state straight off the pawn (zoom toggle
+            // events alone miss unscopes that happen without an event, e.g.
+            // bolt-action fire on some demo builds). None when the demo's
+            // network schema predates the prop.
+            let scoped = prop_bool_some(pawn, "m_bIsScoped");
+            motion_players.push(PlayerMotion { steam_id: steam_id.clone(), x, y, z, yaw: round1(yaw), pitch: round1(pitch), alive: prop_i32(pawn, "m_lifeState") == 0, duck, scoped });
             if !capture_full { continue; }
 
             // Metadata (name + starting side) the first time we see the player.
@@ -615,9 +667,15 @@ impl Collector {
             }
 
             let raw_weapon = active_weapon_label(ctx, pawn);
+            // The C4 draw is part of the plant animation: inside the plant
+            // window the label must land on its exact tick, not 3 samples
+            // late, so the plant_c4 viewmodel anim starts with the motion.
+            let plant_window = self.plant_active.get(&steam_id).is_some_and(|t| {
+                tick.saturating_sub(*t) < PLANT_WINDOW_TICKS
+            });
             let weapon = {
                 let entry = self.weapon_debounce.entry(steam_id.clone()).or_insert((raw_weapon.clone(), 0));
-                if entry.0 == raw_weapon {
+                if entry.0 == raw_weapon || (plant_window && raw_weapon == "C4") {
                     entry.1 = 0;
                 } else {
                     entry.1 += 1;
@@ -639,6 +697,7 @@ impl Collector {
                 yaw: round1(yaw),
                 pitch: round1(pitch),
                 duck,
+                scoped,
                 health: prop_i32(pawn, "m_iHealth"),
                 alive: prop_i32(pawn, "m_lifeState") == 0,
                 side: side.into(),
@@ -900,6 +959,10 @@ impl Collector {
                 if matches!(kind, BombKind::Defused) {
                     self.defuse_ends.push((tick, true));
                 }
+                // The plant window is over once the bomb plants.
+                if matches!(kind, BombKind::Planted | BombKind::Defused | BombKind::Exploded) {
+                    self.plant_active.clear();
+                }
                 let player = ev_i32(ge, "userid_pawn")
                     .and_then(|h| steam_from_pawn_handle(self, ctx, h));
                 let (mut x, mut y, mut z) = (None, None, None);
@@ -1011,6 +1074,11 @@ impl Collector {
                             .and_then(|s| self.position_of_steam(ctx, s))
                     });
                 let (x, y, z) = position.unwrap_or((0.0, 0.0, 0.0));
+                // Mark the real event as the last emission for this player so
+                // the synthetic derivation in on_tick_end doesn't double up.
+                if let Some(steam) = &steam_id {
+                    self.footstep_last_emit.insert(steam.clone(), tick);
+                }
                 self.footsteps.push((tick, steam_id, x, y, z));
             }
             "item_equip" => {
@@ -1153,6 +1221,17 @@ impl Collector {
                         ev_i32(ge, "userid")
                             .and_then(|uid| self.userid_to_steam.get(&uid).cloned())
                     });
+                // The C4 draw happens WITH the plant animation; the active-
+                // weapon debounce would eat the exact-tick C4 label and push
+                // it ~3 samples late, so the plant window marks the switch as
+                // trusted (see the frame weapon-debounce bypass).
+                if let Some(steam) = &steam_id {
+                    if event_name == "bomb_beginplant" {
+                        self.plant_active.insert(steam.clone(), tick);
+                    } else {
+                        self.plant_active.remove(steam);
+                    }
+                }
                 self.plants.push((
                     tick,
                     steam_id,
@@ -1209,3 +1288,17 @@ impl Collector {
 const PROGRESS_TICK_INTERVAL: u32 = 512;
 /// Animation-state sampling stride in demo ticks (~0.5 s at 64 tps).
 const ANIM_STRIDE: u32 = 32;
+
+/// Synthetic footstep derivation (demos rarely emit player_footstep for
+/// running): CS2 demos run at 64 tps; run speed is 250 u/s so a full-speed
+/// step lands every ~110u ≈ 0.34 s. Speed threshold ~135 u/s separates
+/// running from the silent walk/crouch gaits; ≥500u in one tick is a
+/// respawn/teleport, never a step.
+const TICK_RATE_HZ: f64 = 64.0;
+const FOOTSTEP_DIST: f64 = 110.0;
+const FOOTSTEP_RUN_SPEED: f64 = 135.0;
+const FOOTSTEP_MIN_TICKS: u32 = 22;
+const FOOTSTEP_TELEPORT: f64 = 500.0;
+/// The C4 plant motion lasts ~3.2 s; the C4 label bypasses the active-weapon
+/// debounce while a plant is in progress (64 tps).
+const PLANT_WINDOW_TICKS: u32 = 3 * 64 + 32;

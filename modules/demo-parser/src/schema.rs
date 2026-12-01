@@ -239,6 +239,11 @@ pub(crate) struct PlayerMotion {
     /// Crouch amount 0..1 (m_flDuckAmount), omitted while standing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) duck: Option<f64>,
+    /// Authoritative scope state (CCSPlayerPawn.m_bIsScoped): Some only when
+    /// the demo exposes the prop. Overrides the zoom-event simulation for the
+    /// scope overlay.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) scoped: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -260,6 +265,11 @@ pub(crate) struct PlayerState {
     /// Crouch amount 0..1 (m_flDuckAmount), omitted while standing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) duck: Option<f64>,
+    /// Authoritative scope state (CCSPlayerPawn.m_bIsScoped): Some only when
+    /// the demo exposes the prop. Overrides the zoom-event simulation for the
+    /// scope overlay.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) scoped: Option<bool>,
     pub(crate) health: i32,
     pub(crate) alive: bool,
     pub(crate) side: String,
