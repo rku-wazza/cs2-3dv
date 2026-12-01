@@ -334,6 +334,18 @@ export class WeaponViewmodel {
       const done = e.action?.getClip().name
       if (done && done !== 'idle') {
         this.clipTimers.delete(done)
+        // The graph is exclusive: re-enter Idle ONLY when no other one-shot
+        // owns the state now. A clip that was interrupted (faded out when a
+        // newer state took over — e.g. a shot crossfaded into a reload) still
+        // fires 'finished' at its natural end; re-entering Idle then would
+        // fight the RUNNING state's arm tracks — the hands drift off the grip
+        // mid-reload and the weapon floats away from the fists
+        // (run.log: IK-R gap grows 0.02 -> 1.25 m while the reload plays).
+        const otherRunning = Object.entries(this.actions).some(([k, a]) => k !== 'idle' && a !== e.action && a.isRunning())
+        if (otherRunning) {
+          vmLog('finish', `${this.config.label}: ${done} finished but a newer state owns the graph — Idle stays out`)
+          return
+        }
         vmLog('finish', `${this.config.label}: ${done} -> crossfade back to Idle`)
         // Transition back into the held Idle with the graph's blend time
         // (Reload→Idle 0.2, Attack→Idle 0.2, Inspect→Idle 0.3, others 0.2).
