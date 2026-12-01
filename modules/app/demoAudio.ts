@@ -1150,7 +1150,9 @@ export class DemoAudio {
           kind: cue.kind,
           seed: cue.seed,
           flat: cue.curve === 'flat',
-          local: cue.local === true || typeof cue.local === 'number' ? true : undefined,
+          // Keep the numeric self-volume (the followed player's own
+          // footsteps/jumps/lands) so the near-distance curve applies.
+          local: cue.local === true ? true : typeof cue.local === 'number' ? cue.local : undefined,
         })
         // Fall through to the legacy cue table only when the soundevent
         // path actually queued audio (manifest present with playable
@@ -1399,7 +1401,7 @@ export class DemoAudio {
    *  the legacy cue table. `flat` (map-wide cues: c4.explode, shockwave, C4
    *  milestones) bypasses wall occlusion and distance attenuation entirely,
    *  exactly like the legacy path treats curve:'flat'. */
-  async playSoundevent(name: string, opts?: { local?: boolean; position?: Point3; listener?: ListenerPose; kind?: CueKind; seed?: number; flat?: boolean }): Promise<boolean> {
+  async playSoundevent(name: string, opts?: { local?: boolean | number; position?: Point3; listener?: ListenerPose; kind?: CueKind; seed?: number; flat?: boolean }): Promise<boolean> {
     if (!this.enabled || !this.context) return false
     if (this.context.state !== 'running') return false
     const db = await ensureSoundevents()
@@ -1464,6 +1466,13 @@ export class DemoAudio {
         // POV viewmodel foley: centered, at the soundevent's own (foley-level)
         // volume; this.master applies the user's master volume.
         volume = layer.volume ?? Math.max(SE_BASE[kind], 0.5)
+        // Self footsteps/jumps/lands (numeric local volume): the playSoundevent
+        // path skips distance_curve for local sounds, but Valve's CT_*/T_*.StepLeft
+        // curves dip to 0.45 at the own feet vs 1.0 at ~117u — apply the curve's
+        // near value so own feet sit at CS2's quieter ~45% level.
+        if (typeof opts.local === 'number' && (kind === 'footstep' || kind === 'jump' || kind === 'land')) {
+          volume *= layer.distance_curve?.length ? sampleDistanceCurve(layer.distance_curve, 0) : 0.45
+        }
       } else if (opts?.flat) {
         // Map-wide cue: full volume at any distance, no panning.
       } else if (opts?.position && opts?.listener) {

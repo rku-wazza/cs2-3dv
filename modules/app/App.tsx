@@ -395,9 +395,11 @@ function csHorizontalFovToVertical(fovDeg: number): number {
 // scope stages (4:3 FOV 40 then 15); the AUG/SG556 has one ADS stage (45).
 type ZoomWeaponClass = { maxStages: 0 | 1 | 2; sniper: boolean }
 function weaponZoomClass(weapon: string | undefined): ZoomWeaponClass {
-  const w = (weapon ?? '').toLowerCase()
+  // Normalize both raw item ids ('ssg08') and the parser's display names
+  // ('SSG 08', 'SCAR-20', 'SG 553'): lowercase + strip separators.
+  const w = (weapon ?? '').toLowerCase().replace(/[\s-]/g, '')
   if (w === 'awp' || w === 'ssg08' || w === 'scar20' || w === 'g3sg1') return { maxStages: 2, sniper: true }
-  if (w === 'aug' || w === 'sg556') return { maxStages: 1, sniper: false }
+  if (w === 'aug' || w === 'sg556' || w === 'sg553') return { maxStages: 1, sniper: false }
   return { maxStages: 0, sniper: false }
 }
 const isSniperWeapon = (weapon: string | undefined) => weaponZoomClass(weapon).sniper
@@ -438,7 +440,7 @@ function playerZoomStage(playerEvents: GameEvent[], steamId: string, t: number, 
   const cls = weaponZoomClass(weapon)
   if (!alive || cls.maxStages === 0) return 0
   if (scoped === false) return 0
-  const boltAction = cls.sniper && (weapon ?? '').toLowerCase() !== 'scar20' && (weapon ?? '').toLowerCase() !== 'g3sg1'
+  const boltAction = cls.sniper && (weapon ?? '').toLowerCase().replace(/[\s-]/g, '') !== 'scar20' && (weapon ?? '').toLowerCase().replace(/[\s-]/g, '') !== 'g3sg1'
   let stage = 0
   for (const e of playerEvents) {
     if (e.t > t) break
