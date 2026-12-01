@@ -107,6 +107,10 @@ export interface WeaponViewmodelConfig {
    *  "Faca" (item defs 42/59); the T model is the file above and the CT
    *  model swaps in when the followed player is CT. */
   sideFiles?: { CT?: string }
+  /** Dual-wield fire: the graph alternates the left-gun clip and the
+   *  right-gun clip per round fired (elite.glb: 'shoot' animates only
+   *  slide_l; 'shoot_right1_elite' fires the right pistol). */
+  dualWield?: boolean
   /** Whole-rig forward shift in CS units (negative = away from the eye).
    *  Some weapon rigs (Zeus taser) are authored with their model at the rig
    *  origin, straddling the camera; this pushes arms + weapon away together
@@ -125,7 +129,7 @@ export const WEAPON_VIEWMODELS: Record<string, WeaponViewmodelConfig> = {
   'PP-Bizon': { label: 'PP-Bizon', file: 'bizon.glb' },
   'CZ75-Auto': { label: 'CZ75-Auto', file: 'cz75a.glb' },
   'Deagle': { label: 'Deagle', file: 'deagle.glb' },
-  'Dual Berettas': { label: 'Dual Berettas', file: 'elite.glb' },
+  'Dual Berettas': { label: 'Dual Berettas', file: 'elite.glb', dualWield: true },
   'FAMAS': { label: 'FAMAS', file: 'famas.glb' },
   'Five-SeveN': { label: 'Five-SeveN', file: 'fiveseven.glb' },
   'G3SG1': { label: 'G3SG1', file: 'g3sg1.glb' },
@@ -213,7 +217,10 @@ const THROW_PULL_LEAD = 1.3
 type VmEvent = { t: number; kind: 'shot' | 'reload' | 'inspect' | 'plant' | 'planted' | 'throw'; silenced?: boolean; raw?: string
   /** For 'throw': the actual release time (path.points[0].t). The event fires
    *  THROW_LEAD earlier so the swing lands its hand-open on the release. */
-  releaseT?: number }
+  releaseT?: number
+  /** Reload synthesized from the HUD frames' clip refill (demos without the
+   *  weapon_reload game event). */
+  synthesized?: boolean }
 
 export class WeaponViewmodel {
   group = new THREE.Group()
@@ -239,6 +246,8 @@ export class WeaponViewmodel {
    *  the demo only records the release moment, so the swing is chained
    *  here to land its hand-open on the release. */
   private pendingThrow: { at: number; name: string } | null = null
+  /** Which barrel fires the next dual-wield round (0 = left). */
+  private shootParity = 0
   /** True while a pullpin/throw sequence is in flight — the manager keeps
    *  this viewmodel mounted even after the demo's weapon label has already
    *  cleared (the grenade left the inventory at the release). */
@@ -485,14 +494,24 @@ export class WeaponViewmodel {
       const ev = this.queue[this.queueIdx++]
       if (ev.kind === 'shot') {
         const anims = this.config.anims ?? {}
-        const name = ev.silenced ? (anims.shootSilenced ?? 'shoot') : (anims.shootUnsilenced ?? 'shoot_unsilenced')
-        vmLog('event', `${this.config.label}: shot @t=${ev.t.toFixed(2)} (${ev.silenced ? 'silenced' : 'loud'})`)
+        let name = ev.silenced ? (anims.shootSilenced ?? 'shoot') : (anims.shootUnsilenced ?? 'shoot_unsilenced')
+        // Dual-wield: the graph alternates barrels round by round — the base
+        // 'shoot' clip only cycles the LEFT pistol's slide; the right gun
+        // fires through the separate shoot_right1 clip. Each mag starts on
+        // the left side (reload/draw resets the parity).
+        if (this.config.dualWield) {
+          const right = Object.keys(this.actions).find(k => k.startsWith('shoot_right1'))
+          if (right) name = this.shootParity === 1 ? right : name
+          this.shootParity ^= 1
+        }
+        vmLog('event', `${this.config.label}: shot @t=${ev.t.toFixed(2)} (${ev.silenced ? 'silenced' : 'loud'}${this.config.dualWield ? `, ${this.shootParity === 1 ? 'right' : 'left'} barrel` : ''}) -> ${name}`)
         this.playState(name)
 
         if (this.silencer) this.silencer.visible = !!ev.silenced
       } else if (ev.kind === 'reload') {
         const a = this.actions[this.config.anims?.reload ?? 'reload']
-        vmLog('event', `${this.config.label}: reload @t=${ev.t.toFixed(2)}`)
+        vmLog('event', `${this.config.label}: reload @t=${ev.t.toFixed(2)}${(ev as { synthesized?: boolean }).synthesized ? ' (from clip refill)' : ''}`)
+        this.shootParity = 0
         this.playState(this.config.anims?.reload ?? 'reload')
       } else if (ev.kind === 'inspect') {
         vmLog('event', `${this.config.label}: inspect @t=${ev.t.toFixed(2)}`)
@@ -890,7 +909,48 @@ export class ViewmodelManager {
         out.push({ t: e.t, kind: 'planted' })
       }
     }
+    out.push(...ViewmodelManager.synthesizedReloads(round, followId, config, out))
     out.sort((a, b) => a.t - b.t)
+    return out
+  }
+
+  /** Some GOTV demos (e.g. natus-vincere-vs-falcons-m3-mirage) never carry
+   *  the `weapon_reload` game event, so the reload animation never played.
+   *  The HUD frames still show the outcome: m_iClip1 refills while the
+   *  reserve drops — only a reload does that. Synthesize the reload event
+   *  from the refill and back-date it to the animation's start using the
+   *  reload clip's first Clipin soundevent cycle (m_iClip1 seats the new
+   *  mag part-way through the clip, so refillT - lead ≈ the actual press). */
+  private static synthesizedReloads(
+    round: Round | undefined,
+    followId: string,
+    config: WeaponViewmodelConfig,
+    real: VmEvent[],
+  ): VmEvent[] {
+    if (!round || !followId || !round.frames.length) return []
+    const db = animEventsData?.[config.file]
+    const clip = db?.['reload'] ?? db?.['reload_silent']
+    const dur = clip?.duration ?? 2.4
+    const cycles = (clip?.events ?? []).filter(e => /clipin/i.test(e.soundevent)).map(e => e.cycle).filter(c => c > 0.05)
+    const lead = dur * (cycles.length ? Math.min(...cycles) : 0.5)
+    const out: VmEvent[] = []
+    let prev: { t: number; weapon: string; ammo: number | null; reserve: number | null } | undefined
+    for (const frame of round.frames) {
+      const cur = frame.players.find(p => p.steamId === followId)
+      if (cur && cur.weapon === config.label && prev && cur.weapon === prev.weapon
+        && cur.ammo != null && prev.ammo != null && cur.ammo > prev.ammo
+        && prev.reserve != null && cur.reserve != null && cur.reserve < prev.reserve) {
+        // No prev.t clamp: the refill frame is only ~0.12s after the last
+        // sample, so clamping to it would eat the whole back-dating.
+        const t = frame.t - lead
+        // A demo WITH weapon_reload events already carries the real start
+        // (the refill observation lands ~lead later) — don't double up.
+        if (!real.some(e => e.kind === 'reload' && Math.abs(e.t - t) < 1.2)) {
+          out.push({ t, kind: 'reload', synthesized: true })
+        }
+      }
+      if (cur) prev = { t: frame.t, weapon: cur.weapon, ammo: cur.ammo ?? null, reserve: cur.reserve ?? null }
+    }
     return out
   }
 
