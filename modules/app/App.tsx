@@ -1418,6 +1418,13 @@ function App() {
   // Live countdown for the defuse cell: time until the attempt finishes
   // (real end when aborted early, full duration otherwise), 0.00s format.
   const defuseTimeLeft=activeDefuse?Math.max(0,(activeDefuse.defused?activeDefuse.endT:activeDefuse.startT+defuseDuration)-time):0
+  // CS2 flips the scoreboard the instant the round is decided (defuse,
+  // elimination, explosion) — the parser's score snapshot is taken at the
+  // round's START, so add the decided round's point as soon as the decision
+  // time passes: CT 0 | 0 T flips to 1 - 0 immediately on the defuse.
+  const roundWinnerNow=time>=decisionTime?activeRound?.winner??null:null
+  const displayScoreCt=activeRound?String(activeRound.scoreCt+(roundWinnerNow==='CT'?1:0)):'--'
+  const displayScoreT=activeRound?String(activeRound.scoreT+(roundWinnerNow==='T'?1:0)):'--'
   const hudPlayerId=followId||selected?.path.throwerSteamId||''
   const crosshairCode=replaySummary?.players.find(player=>player.steamId===hudPlayerId)?.crosshairCode
   const livePlayers=samplePlayers(activeRound??undefined,time)
@@ -2334,7 +2341,37 @@ function App() {
             <div className="hud-space">
               {replaySummary&&activeRadar&&<MiniRadar map={replaySummary.map} radar={activeRadar} hasLower={!!radarCal?.lower} showLower={radarLower} paths={activeRound?.grenadePaths??EMPTY_GRENADE_PATHS} round={activeRound??undefined} trailTime={(activeRound?.grenadePaths?.length??0)?time:0} players={livePlayers} playerKey={radarPlayerKey} playerMeta={playerMeta} containerRef={radarMapRef}/>}
               {cameraMode==='pov'&&!sniperScoped&&<RecordedCrosshair code={crosshairCode}/>}
-              {replaySummary&&<><div className="cs-hud"><div className="broadcast-team"><span className="team-name">{activeRound?.ctName||'CT'}</span><b>{activeRound?.scoreCt??'--'}</b></div><div className="round-clock"><strong>{clockText}</strong><span className={`phase-tag ${clockPhase.toLowerCase().replace(' ','-')}`}>{clockPhase}</span><small>ROUND {activeRound?.number??'--'}</small>{activeDefuse&&<div className="defuse-status" aria-label={activeDefuse.hasKit?'Defusing with a defuse kit':'Defusing without a defuse kit'}><div className="defuse-name">{playerMeta(activeDefuse.steamId)}</div><div className="defuse-head"><span className="defuse-label">DEFUSING — {defuseTimeLeft.toFixed(2)}s</span>{activeDefuse.hasKit&&<img src="/icons/cs2/defuser.svg" alt="Defuse kit" title="Defuse kit"/>}</div><div className="defuse-progress"><i style={{width:`${defuseDone?100:defuseProgress}%`}}/></div></div>}</div>{(bombActive||bombDefused)&&<div className={`bomb-status${bombDefused?' defused':''}`}><div className={`bomb-progress${bombDefused?' defused':''}`} aria-label={bombDefused?'Bomb defused':`Bomb time remaining ${formatClock(clockSeconds)}`}><i style={{width:`${bombProgress}%`}}/></div>{bombDefused&&<div className="bomb-defused-label">BOMB DEFUSED</div>}</div>}<div className="broadcast-team right"><b>{activeRound?.scoreT??'--'}</b><span className="team-name">{activeRound?.tName||'T'}</span></div></div>
+              {replaySummary&&<><div className="cs-hud">
+                <div className="broadcast-team"><span className="team-name">{activeRound?.ctName||'CT'}</span><b>{displayScoreCt}</b></div>
+                <div className="round-clock">
+                  {clockPhase==='BOMB'&&<img className="clock-bomb-icon" src="/icons/cs2/planted_c4.svg" alt="Bomb planted"/>}
+                  <strong className={clockPhase==='BOMB'?'bomb-timer':undefined}>{clockText}</strong>
+                  {clockPhase!=='BOMB'&&<span className={`phase-tag ${clockPhase.toLowerCase().replace(' ','-')}`}>{clockPhase}</span>}
+                  {clockPhase!=='BOMB'&&<small>ROUND {activeRound?.number??'--'}</small>}
+                </div>
+                <div className="broadcast-team right"><b>{displayScoreT}</b><span className="team-name">{activeRound?.tName||'T'}</span></div>
+                {/* Planted C4 fuse bar: full-width strip attached under the scoreboard. */}
+                {(bombActive||bombDefused)&&<div className={`bomb-status${bombDefused?' defused':''}`}><div className={`bomb-progress${bombDefused?' defused':''}`} aria-label={bombDefused?'Bomb defused':`Bomb time remaining ${formatClock(clockSeconds)}`}><i style={{width:`${bombProgress}%`}}/></div></div>}
+                {/* CS2 defuse indicator: full scoreboard-width cyan bar beneath the fuse strip. */}
+                {activeDefuse&&<div className="defuse-status" aria-label={activeDefuse.hasKit?'Defusing with a defuse kit':'Defusing without a defuse kit'}>
+                  <div className="defuse-head">
+                    {activeDefuse.hasKit&&<img src="/icons/cs2/defuser.svg" alt="Defuse kit" title="Defuse kit"/>}
+                    <span className="defuse-name">{playerMeta(activeDefuse.steamId)}</span>
+                    <span className="defuse-label">— DEFUSING</span>
+                    <span className="defuse-time">{defuseTimeLeft.toFixed(1)}s</span>
+                  </div>
+                  <div className="defuse-progress"><i style={{width:`${defuseDone?100:defuseProgress}%`}}/></div>
+                </div>}
+                {/* Full-width WIN banner (replaces the old rounded pill). */}
+                {bombDefused&&<div className="bomb-win-banner"><img src="/icons/cs2/defuser.svg" alt=""/><span>COUNTER-TERRORISTS WIN · BOMB DEFUSED</span></div>}
+              </div>
+              {/* CS2's classic center defuse bar: only when the POV follows the defusing player. */}
+              {cameraMode==='pov'&&activeDefuse&&followId===activeDefuse.steamId&&<div className="pov-defuse-bar">
+                <img src="/icons/cs2/defuser.svg" alt=""/>
+                <span className="pov-defuse-label">{activeDefuse.hasKit?'Defusing with a Defuse Kit':'Defusing...'}</span>
+                <span className="pov-defuse-time">{'0:'+String(Math.max(0,Math.ceil(defuseTimeLeft))).padStart(2,'0')}</span>
+                <div className="pov-defuse-progress"><i style={{width:`${defuseDone?100:defuseProgress}%`}}/></div>
+              </div>}
                 <div className="broadcast-rosters"><div className="roster-side ct-roster"><div className="roster-title">{activeRound?.ctName||'CT'}</div>{ctRoster.map(p=>renderRosterPlayer(p,'left'))}</div><div className="roster-side t-roster"><div className="roster-title">{activeRound?.tName||'T'}</div>{tRoster.map(p=>renderRosterPlayer(p,'right'))}</div></div>
                 <div className="killfeed">{recentFeed.map(item=>{
                   if(item.kind==='disconnect')return <div key={item.id} data-kill-id={item.id} style={{opacity:item.opacity}}><span style={{'--feed-team-color':sideAtTick(item.steamId,item.tick)==='CT'?'#6f9ce6':'#eabe54'} as React.CSSProperties}>{playerMeta(item.steamId)}</span><b className="killfeed-weapon"><img src="/icons/cs2/disconnect.svg" alt="Disconnected" title="Disconnected"/></b></div>
