@@ -804,6 +804,47 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             });
         }
     }
+    // Demos without the bomb_beginplant/bomb_abortplant game events (2026
+    // majors: event-scan verified — only bomb_dropped/pickup/planted carry):
+    // synthesize the plant start CS2's arm time (3.2 s) before the planted
+    // tick, so the planting viewmodel animation and the plant foley begin
+    // with the motion instead of firing at the planted confirmation. The
+    // planter id comes straight from the bomb_planted event.
+    for round in rounds.iter_mut() {
+        let (planted_tick, planter) = match round.events.iter().find(|e| matches!(e, Event::BombPlanted { .. })) {
+            Some(Event::BombPlanted { tick, player_steam_id, .. }) => (*tick, player_steam_id.clone().unwrap_or_default()),
+            _ => continue,
+        };
+        if planter.is_empty() || round.events.iter().any(|e| matches!(e, Event::PlantStart { .. })) {
+            continue;
+        }
+        // Prefer the observed C4 draw: the sampled frames carry the planter's
+        // active-weapon switch. Arming can't start before the C4 is out, and
+        // runs at most 3.2 s — take the later of the two estimates. The draw
+        // is the START of the planter's final C4 stretch (they may draw the
+        // bomb long before arming at the site).
+        let arm_fixed = planted_tick.saturating_sub((3.2 * DEMO_TICK_RATE as f64) as u32);
+        let mut draw_tick = 0u32;
+        for f in round.frames.iter().filter(|f| f.tick <= planted_tick) {
+            let c4 = f.players.iter().any(|p| p.steam_id == planter && p.weapon == "C4");
+            if c4 {
+                if draw_tick == 0 { draw_tick = f.tick; }
+            } else {
+                // Walked off the C4 (holstered/knife out): the current hold
+                // ended — reset so the next C4 run starts a fresh draw.
+                draw_tick = 0;
+            }
+        }
+        let arm_tick = arm_fixed.max(draw_tick);
+        let start = round.freeze_start_tick;
+        round.events.push(Event::PlantStart {
+            tick: arm_tick,
+            t: round1((arm_tick as f64 - start as f64) / DEMO_TICK_RATE),
+            steam_id: Some(planter),
+            site: 0,
+            abort: false,
+        });
+    }
     for (tick, kind) in &c.round_notices {
         if let Some(idx) = round_of(*tick, &rounds) {
             let start = rounds[idx].freeze_start_tick;
