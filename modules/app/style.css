@@ -723,3 +723,13 @@ button,input,select,summary{-webkit-tap-highlight-color:transparent}
 /* POV flashbang whiteout: full-screen white fading over 1.6s tail; HUD
    overlays render above it (higher z-index inside .hud-space). */
 .pov-flash-overlay{position:absolute;inset:0;background:#ffffff;pointer-events:none;z-index:4}
+
+/* ===== Final roster gear layout (user spec): the armor icon centered
+   exactly under the health number, kit icon immediately LEFT of the armor.
+   Both cards share one 7-column grid so the hp and armor cells line up;
+   the left card previously had no explicit column track (areas-only), so
+   its 7 columns resolved implicitly and drifted off the health cell. ===== */
+.roster-player.left{grid-template-columns:minmax(0,1.5fr) minmax(0,1.5fr) minmax(0,2fr) minmax(0,2fr) minmax(0,.7fr) minmax(0,1fr) clamp(34px,3.1cqw,42px)!important;grid-template-areas:"name name . weapon weapon . hp" "kd kd utility utility . kit armor" "money money utility utility . kit armor"!important;}
+.roster-player.left>.roster-health,.roster-player.left>.roster-armor-icon-slot{justify-self:stretch!important;margin:0!important;}
+.roster-player.left>.roster-armor-icon-slot,.roster-player.left>.roster-kit-slot{width:100%!important;min-width:0!important;}
+.roster-player>.roster-armor-icon-slot{width:clamp(34px,3.1cqw,42px)!important;min-width:clamp(34px,3.1cqw,42px)!important;}

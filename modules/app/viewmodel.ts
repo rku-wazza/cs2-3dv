@@ -207,6 +207,8 @@ const GRENADE_PATH_KIND: Record<string, GrenadeKind> = { HE: 'he', Smoke: 'smoke
 /** Start the throw swing this long before the release so the clip's
  *  hand-open (roughly mid-clip; the clip is 0.767 s) lands on t0. */
 const THROW_LEAD = 0.4
+/** Throw event lead: fire press → pullpin (~1 s) → release. */
+const THROW_PULL_LEAD = 1.3
 
 type VmEvent = { t: number; kind: 'shot' | 'reload' | 'inspect' | 'plant' | 'planted' | 'throw'; silenced?: boolean; raw?: string
   /** For 'throw': the actual release time (path.points[0].t). The event fires
@@ -232,6 +234,15 @@ export class WeaponViewmodel {
   private bodyMeshes: THREE.Mesh[] = []
   /** Release time of the throw currently in progress (null = none). */
   private throwReleaseT: number | null = null
+  /** Chained swing while the pullpin wind-up is still running: the game
+   *  plays pullpin (~1 s, grenade held up) and only swings on release —
+   *  the demo only records the release moment, so the swing is chained
+   *  here to land its hand-open on the release. */
+  private pendingThrow: { at: number; name: string } | null = null
+  /** True while a pullpin/throw sequence is in flight — the manager keeps
+   *  this viewmodel mounted even after the demo's weapon label has already
+   *  cleared (the grenade left the inventory at the release). */
+  isThrowing() { return this.throwReleaseT != null || this.pendingThrow != null }
   /** Weapon meshes that live in the shared arms tree after the rebind —
    *  hidden/shown with the viewmodel (group visibility does NOT cover them). */
   private sharedHolders: THREE.Mesh[] = []
@@ -387,6 +398,7 @@ export class WeaponViewmodel {
   setEvents(events: VmEvent[], nowT = -Infinity) {
     this.queue = events
     this.plantOffset = null
+    this.pendingThrow = null
     // Start AFTER the current time: rebuilding the queue used to restart from
     // round start and replay historical events — switching knife->USP fired
     // the stale reload the player had done BEFORE the switch over the fresh
@@ -487,16 +499,33 @@ export class WeaponViewmodel {
         vmLog('event', `${this.config.label}: bomb planted @t=${ev.t.toFixed(2)}`)
         this.playState('planted')
       } else if (ev.kind === 'throw') {
-        const name = Object.keys(this.actions).find(k => k.startsWith('throw_overhand'))
-        vmLog('event', `${this.config.label}: throw @t=${ev.t.toFixed(2)} (release ${ev.releaseT?.toFixed(2)}) -> ${name ?? 'MISSING'}`)
-        if (name) {
+        const overhand = Object.keys(this.actions).find(k => k.startsWith('throw_overhand'))
+        const pullpin = Object.keys(this.actions).find(k => k.startsWith('pullpin'))
+        vmLog('event', `${this.config.label}: throw @t=${ev.t.toFixed(2)} (release ${ev.releaseT?.toFixed(2)}) -> ${pullpin ?? '-'} + ${overhand ?? 'MISSING'}`)
+        if (overhand) {
           // Fresh grenade in hand for the wind-up (a previous throw left the
           // body hidden; the demo's weapon label can lag behind the throw).
           for (const m of this.bodyMeshes) m.visible = true
           this.throwReleaseT = ev.releaseT ?? ev.t + THROW_LEAD
-          this.playState(name)
+          if (pullpin) {
+            // The game pulls the pin on the fire press (~1 s held pose) and
+            // only swings on release; the demo records the release moment,
+            // so start the pull one pull duration before it and chain the
+            // swing to land its hand-open on the release.
+            this.playState(pullpin)
+            this.pendingThrow = { at: this.throwReleaseT - 0.25, name: overhand }
+          } else {
+            this.pendingThrow = null
+            this.playState(overhand)
+          }
         }
       }
+    }
+    if (this.pendingThrow && t >= this.pendingThrow.at) {
+      const name = this.pendingThrow.name
+      this.pendingThrow = null
+      vmLog('throw', `${this.config.label}: swing starts (release ${this.throwReleaseT?.toFixed(2)})`)
+      this.playState(name)
     }
     if (this.throwReleaseT != null) {
       if (t >= this.throwReleaseT) {
@@ -504,7 +533,7 @@ export class WeaponViewmodel {
       }
       const throwName = Object.keys(this.actions).find(k => k.startsWith('throw_overhand'))
       const running = throwName ? (this.actions[throwName]?.isRunning() ?? false) : false
-      if (!running) {
+      if (!running && this.pendingThrow == null) {
         // Clip done: the hands stay empty until the demo's weapon label
         // switches (the game auto-deploys the next weapon) or a new throw
         // starts. Leave the grenade hidden.
@@ -657,6 +686,9 @@ export class ViewmodelManager {
   private ready = new Map<string, WeaponViewmodel>()
   private camera: THREE.Camera | null = null
   private lastKey = ''
+  /** Viewmodel mounted in the last normal frame — the throw follow-through
+   *  keeps it visible after the weapon label clears. */
+  private lastActive: WeaponViewmodel | null = null
   private lastWeapon: string | null = null
   private preloading = false
   private arms: ArmsModel | null = null
@@ -815,7 +847,10 @@ export class ViewmodelManager {
         if (path.throwerSteamId !== followId || path.kind !== pathKind) continue
         const t0 = path.points[0]?.t
         if (t0 == null) continue
-        out.push({ t: t0 - THROW_LEAD, kind: 'throw', releaseT: t0 })
+        // The pullpin wind-up starts ~1.3 s before the release (the game
+        // pulls the pin on the fire press and holds it ~1 s before the
+        // swing); the release never comes sooner than that.
+        out.push({ t: t0 - THROW_PULL_LEAD, kind: 'throw', releaseT: t0 })
       }
     }
     for (const e of round.events) {
@@ -865,7 +900,18 @@ export class ViewmodelManager {
     }
 
     if (!config) {
+      // The demo's weapon label clears the instant the grenade is released,
+      // but the game still plays the pull/swing follow-through. Keep the
+      // throwing viewmodel mounted until the sequence finishes.
+      const vm = this.lastActive
+      if (vm?.isThrowing()) {
+        if (this.arms) this.arms.root.visible = true
+        vm.update(t, dt, true, opts.side, this.soundHandler ?? undefined)
+        this.sweepArmsGhost(vm)
+        return
+      }
       if (this.arms) this.arms.root.visible = false
+      this.lastActive = null
         this.lastKey = `${opts.round?.number ?? -1}|${opts.followId}|`
         return
     }
@@ -896,6 +942,7 @@ export class ViewmodelManager {
         }
       }
       vm.update(t, dt, true, opts.side, this.soundHandler ?? undefined)
+      this.lastActive = vm
       this.sweepArmsGhost(vm)
   }
 

@@ -1692,11 +1692,11 @@ export function c4BeepSchedule(plantT: number, detonationT: number, position: Po
     }
     cues.push(c4BeepCue(t, position, urgent, (beepIndex % 2) === 1))
     beepIndex++
-    // CS2's full-timer acceleration: the interval tapers continuously from
-    // ~1.0 s when armed down to ~0.11 s at detonation (not a flat 1.0 s
-    // step that only compresses inside the last 10 seconds).
-    const fraction = Math.max(0, Math.min(1, remaining / total))
-    const interval = Math.max(0.11, 0.11 + 0.89 * fraction ** 1.4)
+    // CS2's timer: ~1 s beeps through most of the count; the acceleration
+    // only kicks in over the FINAL 10 s, tapering continuously down to
+    // ~0.11 s at detonation (verified against the game at 24 s remaining:
+    // still 1 Hz, not the mid-timer rush the old whole-fraction curve gave).
+    const interval = remaining >= 10 ? 1.0 : Math.max(0.11, 0.11 + 0.89 * (remaining / 10) ** 1.4)
     t += interval
   }
   // C4.ExplodeTriggerTrip: the trigger snap exactly at detonation.
