@@ -465,11 +465,14 @@ SND_FILES = [
 def resolve_audio(rel):
     """'sounds/weapons/ak47/ak47_02.vsnd' -> existing file path under ROOT,
     preferring playable conversions (.wav/.mp3/.ogg) over the raw .vsnd.
-    Returns the relative path or None."""
+    Falls back to ASSETS_SOUNDS (the shipped assets/sounds tree) when the
+    export root no longer holds the file, so re-running the script never
+    wipes already-shipped vsnd_files to []. Returns the relative path or
+    None."""
     base = rel[:-5] if rel.endswith('.vsnd') else rel
     for ext in ('.wav', '.mp3', '.ogg', '.vsnd'):
         p = base + ext
-        if os.path.isfile(os.path.join(ROOT, p)):
+        if os.path.isfile(os.path.join(ROOT, p)) or os.path.isfile(os.path.join(ASSETS_SOUNDS, p)):
             # Consumers fetch clips under /sounds/ — emit paths relative to
             # that root, dropping the redundant 'sounds/' VPK prefix
             # ('sounds/weapons/ak47/ak47_02.wav' -> 'weapons/ak47/ak47_02.wav').

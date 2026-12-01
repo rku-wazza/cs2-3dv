@@ -1137,7 +1137,12 @@ function App() {
       const goneT=activeRound.bomb.find(k=>k.state==='gone'&&k.t>plantedEvent.t)?.t
       const endT=explodedEvent?explodedEvent.t:(defusedEvent?defusedEvent.t:(goneT??plantedEvent.t+40))
       if(plantStart&&!plantAborted){
-        cues.push(...c4PlantCue(plantStart.t,bombPos,plantedEvent.t))
+        // POV on the planter: their own plant_c4 viewmodel animation already
+        // plays the keypad + initiate through anim-events.json, so the world
+        // cue keeps only c4.plant (no double foley).
+        const planterId=plantStart.type==='plant_start'?plantStart.steamId:undefined
+        const localPlanter=cameraMode==='pov'&&!!planterId&&planterId===followId
+        cues.push(...c4PlantCue(plantStart.t,bombPos,localPlanter?undefined:plantedEvent.t,localPlanter))
       }else{
         // Older demos without a usable plant_start: foley at the arm time.
         cues.push(...c4PlantCue(plantedEvent.t,bombPos,plantedEvent.t))
@@ -1244,9 +1249,14 @@ function App() {
   let scopeBlurPx=0,scopeOpacity=1
   if(scopeMotion){
     const {vh,vz}=scopeMotion
-    if(Math.abs(vz)>25){scopeBlurPx=13;scopeOpacity=.55}
-    else if(vh>150){scopeBlurPx=13;scopeOpacity=.6}
-    else if(vh>20){scopeBlurPx=1+(vh-20)/130*9;scopeOpacity=1}
+    // Crouching sharpens the scope like the game (ducked inaccuracy is a
+    // fraction of standing); full duck keeps the reticle nearly crisp even
+    // while moving.
+    const duck=hudPlayer?.duck??0
+    const duckScale=1-0.75*Math.min(1,duck)
+    if(Math.abs(vz)>25){scopeBlurPx=13*duckScale;scopeOpacity=duck>0.5?.75:.55}
+    else if(vh>150){scopeBlurPx=13*duckScale;scopeOpacity=duck>0.5?.8:.6}
+    else if(vh>20){scopeBlurPx=(1+(vh-20)/130*9)*duckScale;scopeOpacity=1}
   }
   const scopeStyle={'--scope-blur':`${scopeBlurPx.toFixed(2)}px`,'--scope-opacity':scopeOpacity} as React.CSSProperties
   const povBlind=cameraMode==='pov'&&hudPlayer?.alive
@@ -1645,10 +1655,14 @@ function App() {
       const dist=audioDir.length()
       if(dist<=12)return 0
       audioDir.multiplyScalar(1/dist)
-      // Horizontal right vector (cross(dir, up)) for the lateral ears.
+      // Horizontal right vector (cross(dir, up)) for the lateral ears;
+      // near-vertical source direction (ladders, drop spots) has no
+      // meaningful horizontal right — skip the ear offsets.
       audioRight.set(audioDir.z,0,-audioDir.x)
+      const rightLen=Math.hypot(audioRight.x,audioRight.z)
+      if(rightLen>0.05)audioRight.multiplyScalar(1/rightLen)
+      const probes=rightLen>0.05?[0,14,-14]:[0]
       let blocked=0
-      const probes=[0,14,-14]
       for(const off of probes){
         audioFrom.set(from.x,from.z??0,-from.y).addScaledVector(audioRight,off)
         audioDir.copy(audioTo).sub(audioFrom).normalize()
@@ -1808,7 +1822,10 @@ function App() {
         merged.setAttribute('position', new THREE.BufferAttribute(positions, 3))
         merged.setIndex(new THREE.BufferAttribute(indices, 1))
       }
-      const collision = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ visible: false }))
+      // DoubleSide: the merged positions keep their export winding, and a
+      // FrontSide BVH lets audio/label rays pass through walls seen from
+      // their back side (leaving through the far wall of a building).
+      const collision = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }))
       collision.visible = false
       collision.name = 'map-collision'
       ;(merged as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(merged)

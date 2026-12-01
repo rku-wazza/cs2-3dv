@@ -1141,14 +1141,21 @@ export class DemoAudio {
       const db = await ensureSoundevents()
       if (db?.soundevents[cue.soundevent]) {
         audioLog(`[SOUNDEVENT] ${cue.kind} ${cue.soundevent} t=${cue.t.toFixed(2)}`)
-        await this.playSoundevent(cue.soundevent, {
+        // Map-wide cues (curve 'flat': c4.explode, shockwave, C4 milestones)
+        // bypass occlusion/attenuation on the soundevent path, like the
+        // legacy path.
+        const queued = await this.playSoundevent(cue.soundevent, {
           position: cue.position,
           listener,
           kind: cue.kind,
           seed: cue.seed,
+          flat: cue.curve === 'flat',
           local: cue.local === true || typeof cue.local === 'number' ? true : undefined,
         })
-        return
+        // Fall through to the legacy cue table only when the soundevent
+        // path actually queued audio (manifest present with playable
+        // vsnd_files); a silent resolution must not eat the cue.
+        if (queued) return
       }
     }
     if (!cue.sounds.length) return
@@ -1387,18 +1394,23 @@ export class DemoAudio {
    *  (POV viewmodel foley) cues play centered at the authored volume. Names
    *  that are not in the export (engine-internal Default.Reload, Radio.*,
    *  c4.click) are skipped silently. */
-  async playSoundevent(name: string, opts?: { local?: boolean; position?: Point3; listener?: ListenerPose; kind?: CueKind; seed?: number }) {
-    if (!this.enabled || !this.context) return
-    if (this.context.state !== 'running') return
+  /** Resolves + queues a CS2 soundevent's layers. Returns true when at least
+   *  one playable file was queued, so play() knows whether to fall through to
+   *  the legacy cue table. `flat` (map-wide cues: c4.explode, shockwave, C4
+   *  milestones) bypasses wall occlusion and distance attenuation entirely,
+   *  exactly like the legacy path treats curve:'flat'. */
+  async playSoundevent(name: string, opts?: { local?: boolean; position?: Point3; listener?: ListenerPose; kind?: CueKind; seed?: number; flat?: boolean }): Promise<boolean> {
+    if (!this.enabled || !this.context) return false
+    if (this.context.state !== 'running') return false
     const db = await ensureSoundevents()
-    if (!this.enabled || !this.context || this.context.state !== 'running') return
+    if (!this.enabled || !this.context || this.context.state !== 'running') return false
     const def = db?.soundevents[name]
     if (!def) {
       if (!this.missingSoundevents.has(name)) {
         this.missingSoundevents.add(name)
         audioLog(`[SOUNDEVENT_MISSING] ${name}`)
       }
-      return
+      return false
     }
     const generation = this.generation
     const kind: CueKind = opts?.kind ?? 'equip'
@@ -1428,7 +1440,7 @@ export class DemoAudio {
     // Wall occlusion probe once per cue (listener ear -> source head); every
     // layer of an occluded soundevent runs through the muffled filter.
     let wall: 0 | 1 | 2 = 0
-    if (!opts?.local && opts?.position && opts?.listener?.z !== undefined) {
+    if (!opts?.flat && !opts?.local && opts?.position && opts?.listener?.z !== undefined) {
       wall = DemoAudio.wallTier(this.occluded(
         { x: opts.listener.x, y: opts.listener.y, z: opts.listener.z },
         { x: opts.position.x, y: opts.position.y, z: (opts.position.z ?? 0) + 48 }))
@@ -1452,6 +1464,8 @@ export class DemoAudio {
         // POV viewmodel foley: centered, at the soundevent's own (foley-level)
         // volume; this.master applies the user's master volume.
         volume = layer.volume ?? Math.max(SE_BASE[kind], 0.5)
+      } else if (opts?.flat) {
+        // Map-wide cue: full volume at any distance, no panning.
       } else if (opts?.position && opts?.listener) {
         if (wall === 1) volume *= 0.78
         else if (wall === 2) volume *= (kind === 'footstep' || kind === 'jump' || kind === 'land' || kind === 'equip' || kind === 'reload' || kind === 'pickup') ? 0.5 : 0.68
@@ -1489,15 +1503,18 @@ export class DemoAudio {
       if (volume <= 0.001) continue
       prepared.push({ file: files[variant], gain: volume, rate, pan: panValue, wall })
     }
-    if (!prepared.length) return
+    if (!prepared.length) return false
     const loaded = await Promise.all(prepared.map(p => this.load(p.file)))
-    if (generation !== this.generation || !this.enabled || !this.context || this.context.state !== 'running') return
+    if (generation !== this.generation || !this.enabled || !this.context || this.context.state !== 'running') return false
+    let queued = 0
     loaded.forEach((buffer, i) => {
       if (!buffer) return
+      queued++
       const p = prepared[i]
       audioLog(`[SOUNDEVENT_PLAY] ${opts?.local ? 'local' : 'world'} ${name} -> ${p.file} gain=${p.gain.toFixed(2)} wall=${p.wall ? 1 : 0}`)
       this.startVoice(buffer, p.gain, p.rate, p.pan, kind, p.file, p.wall)
     })
+    return queued > 0
   }
 
   /** Round-robin variant pick keyed by the file list (shot playback uses the
@@ -1572,18 +1589,24 @@ const C4_BEEP_FAST = ['c4/c4_beep2_10sec.wav', 'c4/c4_beep3_10sec.wav']
 /** Plant sequence: the c4.plant foley and the keypad presses spread across
  *  the ~3.2s plant (bomb_beginplant), then c4.initiate right when the timer
  *  starts (bomb_planted) — no artificial +0.4s delay. The keypad sequence
- *  uses the game's c4.keypressquiet soundevent (10 key-press takes). */
-export function c4PlantCue(t: number, position: Point3, initiateT?: number): DemoSoundCue[] {
+ *  uses the game's c4.keypressquiet soundevent (10 key-press takes).
+ *  `localPlanter` (POV following the planter) suppresses the keypad presses
+ *  and c4.initiate: the followed player's own c4.glb plant_c4 animation
+ *  already fires those through anim-events.json — only c4.plant stays so
+ *  it doesn't double-play on top of the viewmodel tracks. */
+export function c4PlantCue(t: number, position: Point3, initiateT?: number, localPlanter?: boolean): DemoSoundCue[] {
   const cues: DemoSoundCue[] = [
     // c4.plant: volume 0.6, flat to ~105u, fading to 0.397 by 1089u, 0 at 4100u.
-    { t, sounds: ['c4/c4_plant.wav'], position, kind: 'bomb', gain: 0.6, pitch: 1, curve: 'c4plant', soundevent: 'c4.plant' },
+    { t, sounds: ['c4/c4_plant.wav'], position, kind: 'bomb', gain: localPlanter ? 0.8 : 0.6, pitch: 1, curve: 'c4plant', soundevent: 'c4.plant', local: localPlanter ? 1 : undefined },
   ]
-  for (let i = 0; i < 5; i++) {
-    cues.push({ t: t + 0.5 + i * 0.55, sounds: ['c4/key_press1.mp3'], position, kind: 'bomb', gain: 0.7, pitch: 1, curve: 'c4plant', soundevent: 'c4.keypressquiet' })
-  }
-  if (initiateT !== undefined) {
-    // c4.initiate: volume 0.8, audible to ~1100u.
-    cues.push({ t: initiateT, sounds: ['c4/c4_initiate.wav'], position, kind: 'bomb', gain: 0.8, pitch: 1, curve: 'c4arm', soundevent: 'c4.initiate' })
+  if (!localPlanter) {
+    for (let i = 0; i < 5; i++) {
+      cues.push({ t: t + 0.5 + i * 0.55, sounds: ['c4/key_press1.mp3'], position, kind: 'bomb', gain: 0.7, pitch: 1, curve: 'c4plant', soundevent: 'c4.keypressquiet' })
+    }
+    if (initiateT !== undefined) {
+      // c4.initiate: volume 0.8, audible to ~1100u.
+      cues.push({ t: initiateT, sounds: ['c4/c4_initiate.wav'], position, kind: 'bomb', gain: 0.8, pitch: 1, curve: 'c4arm', soundevent: 'c4.initiate' })
+    }
   }
   return cues
 }
@@ -1641,6 +1664,10 @@ export function c4BeepSchedule(plantT: number, detonationT: number, position: Po
   let t = plantT + 1.0
   let warned10 = false
   let warning = false
+  // Alternation counter for A/B beep takes: milestones join the same cue
+  // list, so cues.length % 2 flips wrongly when a milestone lands between
+  // beeps.
+  let beepIndex = 0
   while (t < detonationT - 0.05) {
     const remaining = detonationT - t
     const urgent = remaining <= 10
@@ -1654,10 +1681,13 @@ export function c4BeepSchedule(plantT: number, detonationT: number, position: Po
       cues.push(c4MilestoneCue(t, 'C4.ExplodeWarning', position))
       warning = true
     }
-    cues.push(c4BeepCue(t, position, urgent, (cues.length % 2) === 1))
-    // Calm phase: 1.0 s apart. Final 10 s: CS2's acceleration curve —
-    // intervals shrink smoothly from 1.0 s down to ~0.11 s at detonation.
-    const interval = urgent ? Math.max(0.11, 0.11 + 0.89 * (remaining / 10) ** 1.4) : 1.0
+    cues.push(c4BeepCue(t, position, urgent, (beepIndex % 2) === 1))
+    beepIndex++
+    // CS2's full-timer acceleration: the interval tapers continuously from
+    // ~1.0 s when armed down to ~0.11 s at detonation (not a flat 1.0 s
+    // step that only compresses inside the last 10 seconds).
+    const fraction = Math.max(0, Math.min(1, remaining / total))
+    const interval = Math.max(0.11, 0.11 + 0.89 * fraction ** 1.4)
     t += interval
   }
   // C4.ExplodeTriggerTrip: the trigger snap exactly at detonation.

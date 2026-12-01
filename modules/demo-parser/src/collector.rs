@@ -675,7 +675,11 @@ impl Collector {
             });
             let weapon = {
                 let entry = self.weapon_debounce.entry(steam_id.clone()).or_insert((raw_weapon.clone(), 0));
-                if entry.0 == raw_weapon || (plant_window && raw_weapon == "C4") {
+                if raw_weapon == "C4" && plant_window {
+                    // Plant window: the C4 draw lands immediately (it is part
+                    // of the plant animation), bypassing the debounce.
+                    *entry = (raw_weapon.clone(), 0);
+                } else if entry.0 == raw_weapon {
                     entry.1 = 0;
                 } else {
                     entry.1 += 1;
@@ -1291,11 +1295,11 @@ const ANIM_STRIDE: u32 = 32;
 
 /// Synthetic footstep derivation (demos rarely emit player_footstep for
 /// running): CS2 demos run at 64 tps; run speed is 250 u/s so a full-speed
-/// step lands every ~110u ≈ 0.34 s. Speed threshold ~135 u/s separates
-/// running from the silent walk/crouch gaits; ≥500u in one tick is a
-/// respawn/teleport, never a step.
+/// step lands every ~85u ≈ 0.34 s (matching the 22-tick quiet interval).
+/// Speed threshold ~135 u/s separates running from the silent walk/crouch
+/// gaits; ≥500u in one tick is a respawn/teleport, never a step.
 const TICK_RATE_HZ: f64 = 64.0;
-const FOOTSTEP_DIST: f64 = 110.0;
+const FOOTSTEP_DIST: f64 = 85.0;
 const FOOTSTEP_RUN_SPEED: f64 = 135.0;
 const FOOTSTEP_MIN_TICKS: u32 = 22;
 const FOOTSTEP_TELEPORT: f64 = 500.0;
