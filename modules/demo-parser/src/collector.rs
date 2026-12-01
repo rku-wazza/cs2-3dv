@@ -150,6 +150,12 @@ pub(crate) struct Collector {
     pub(crate) proj_points: Vec<(u32, u32, GrenadeKind, f64, f64, f64, Option<String>)>,
     /// C4 state per sampled tick (carried/on ground), for keyframes.
     pub(crate) c4_samples: Vec<(u32, C4Sample)>,
+    /// Planted C4 (CPlantedC4 entity) origin samples: (tick, x, y, z). The
+    /// planted keyframe from the bomb_planted event only knows the planter's
+    /// pawn position — the entity origin is the exact bombsite spot.
+    pub(crate) planted_c4_samples: Vec<(u32, f64, f64, f64)>,
+    /// Last pushed planted-C4 position, to dedupe per-tick samples.
+    pub(crate) planted_c4_last: Option<(f64, f64, f64)>,
     /// Dropped item samples: (entity index, tick, label, x, y, z). Grouped into
     /// ground-weapon intervals at build time.
     pub(crate) ground_samples: Vec<(u32, u32, String, f64, f64, f64)>,
@@ -773,6 +779,21 @@ impl Collector {
                     )),
                 };
                 if let Some(sample) = sample { self.c4_samples.push((tick, sample)); }
+            }
+            // Planted bomb: its own entity with the exact bombsite origin.
+            // The bomb_planted event only reports the planter pawn position,
+            // so prefer this when assembling planted keyframes.
+            if cls == "CPlantedC4" {
+                let x = world_coord(e, "CBodyComponent.m_cellX", "CBodyComponent.m_vecX");
+                let y = world_coord(e, "CBodyComponent.m_cellY", "CBodyComponent.m_vecY");
+                if x != 0.0 || y != 0.0 {
+                    let z = world_coord(e, "CBodyComponent.m_cellZ", "CBodyComponent.m_vecZ");
+                    let sample = (round1(x), round1(y), round1(z));
+                    if self.planted_c4_last != Some(sample) {
+                        self.planted_c4_last = Some(sample);
+                        self.planted_c4_samples.push((tick, sample.0, sample.1, sample.2));
+                    }
+                }
             }
             // Dropped weapons/grenades on the ground; projectiles are handled above.
             if cls.ends_with("Projectile") {

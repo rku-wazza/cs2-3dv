@@ -178,6 +178,11 @@ fn is_non_gun_label(label: &str) -> bool {
 /// (-> "Faca"), grenades and the most common weapons; the rest returns empty.
 pub(crate) fn weapon_label(raw: &str) -> String {
     let s = raw.to_lowercase();
+    // Dropped defuse kits: entity class CItemDefuser / CItem_Defuser, event
+    // strings item_defuser. Rendered on the ground like a dropped weapon.
+    if s.contains("defuser") {
+        return "Defuse Kit".into();
+    }
     if KNIFE_NEEDLES.iter().any(|k| s.contains(k)) {
         // The frame-active weapon entity class is a generic "CKnife" for every
         // knife; the SPECIFIC knife comes from disambiguate_weapon's

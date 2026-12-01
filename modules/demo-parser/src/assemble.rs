@@ -877,6 +877,35 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
         rounds[idx].bomb.push(kf);
     }
 
+    // Planted keyframes: prefer the exact CPlantedC4 entity origin (sampled
+    // per tick) over the bomb_planted event's planter pawn position. Match
+    // the sample nearest the keyframe's tick (the entity usually spawns on
+    // the event tick, at most a couple later).
+    if !c.planted_c4_samples.is_empty() {
+        for round in &mut rounds {
+            if round.bomb.iter().all(|k| k.state != "planted") {
+                continue;
+            }
+            let start = round.freeze_start_tick;
+            let samples = &c.planted_c4_samples;
+            for kf in &mut round.bomb {
+                if kf.state != "planted" {
+                    continue;
+                }
+                let kf_tick = start as f64 + kf.t * DEMO_TICK_RATE;
+                let best = samples
+                    .iter()
+                    .filter(|(tick, ..)| (*tick as f64 - kf_tick).abs() <= 8.0)
+                    .min_by_key(|(tick, ..)| ((*tick as f64) - kf_tick).abs() as i64);
+                if let Some((_, x, y, z)) = best {
+                    kf.x = Some(*x);
+                    kf.y = Some(*y);
+                    kf.z = Some(*z);
+                }
+            }
+        }
+    }
+
     // Ground weapons: a dropped item sits still until picked up, so we collapse the
     // per-tick samples into intervals. Samples are grouped by entity index (recycled
     // across rounds), sorted by tick; a run breaks when the tick gap is large (pickup
@@ -943,6 +972,66 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
     }
     if let Some((_, rlabel, rx, ry, rz, rstart, rlast)) = run.take() {
         flush(&mut rounds, &rlabel, rx, ry, rz, rstart, rlast);
+    }
+
+    // Dropped defuse kits: the defuser item is not networked as an entity in
+    // these demos (class-scan: no CItemDefuser), so reconstruct ground kits
+    // from player state. A CT carrying a kit drops it where they die; the
+    // kit disappears when another CT gains m_bHasDefuser while close to it
+    // (a pickup — purchases at spawn are far away and don't consume it), or
+    // at the end of the round window.
+    const KIT_PICKUP_RANGE: f64 = 150.0;
+    for round in &mut rounds {
+        if round.frames.iter().all(|f| f.players.iter().all(|p| p.side != "CT")) {
+            continue;
+        }
+        let start = round.freeze_start_tick;
+        let round_end = round.post_end_tick;
+        // (drop_tick, x, y, z, end_tick once picked up)
+        let mut outstanding: Vec<(u32, f64, f64, f64, Option<u32>)> = Vec::new();
+        let mut prev: HashMap<String, (bool, bool)> = HashMap::new();
+        for frame in &round.frames {
+            for p in &frame.players {
+                if p.side != "CT" {
+                    continue;
+                }
+                let entry = prev.entry(p.steam_id.clone()).or_insert((p.alive, p.defuser));
+                let (was_alive, was_kit) = *entry;
+                if was_alive && !p.alive && was_kit {
+                    // Death drop: the corpse position is the death spot.
+                    outstanding.push((frame.tick, p.x, p.y, p.z, None));
+                } else if !was_kit && p.defuser && p.alive && outstanding.iter().any(|(_, _, _, _, e)| e.is_none()) {
+                    // A CT just gained a kit while alive: pickup when close,
+                    // otherwise a purchase at spawn — consume the nearest
+                    // open kit within range.
+                    let best = outstanding
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, (_, x, y, _, e))| e.is_none() && (p.x - x).hypot(p.y - y) <= KIT_PICKUP_RANGE)
+                        .min_by(|a, b| {
+                            let da = (p.x - a.1.1).hypot(p.y - a.1.2);
+                            let db = (p.x - b.1.1).hypot(p.y - b.1.2);
+                            da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                        })
+                        .map(|(i, _)| i);
+                    if let Some(i) = best {
+                        outstanding[i].4 = Some(frame.tick);
+                    }
+                }
+                *entry = (p.alive, p.defuser);
+            }
+        }
+        for (drop_tick, x, y, z, end_tick) in outstanding {
+            let end_tick = end_tick.unwrap_or(round_end);
+            round.ground_weapons.push(GroundWeapon {
+                label: "Defuse Kit".into(),
+                x,
+                y,
+                z,
+                start_t: round1((drop_tick as f64 - start as f64) / DEMO_TICK_RATE),
+                end_t: round1((end_tick as f64 - start as f64) / DEMO_TICK_RATE),
+            });
+        }
     }
 
     // Bucket pickups into their round, keeping only those within the buy window

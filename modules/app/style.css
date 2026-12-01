@@ -590,6 +590,16 @@ button,input,select,summary{-webkit-tap-highlight-color:transparent}
 
 .bomb-defused-label{position:absolute;z-index:3;top:100%;left:50%;transform:translate(-50%,-12px);margin-top:6px;padding:5px 12px;border:1px solid #2a6548;border-radius:3px;background:#163c2b;color:#d8ffe7;font:700 9px/1 'Segoe UI',Arial,sans-serif;letter-spacing:.06em;white-space:nowrap;opacity:0;pointer-events:none;transition:transform 320ms cubic-bezier(.2,.75,.25,1),opacity 220ms ease}
 .bomb-status.defused .bomb-defused-label{transform:translate(-50%,0);opacity:1}
+/* CS2-style defuse indicator: its own cell dropping below the HUD bar,
+   exactly where BOMB DEFUSED appears (they never show at the same time).
+   Blue-teal fill like the game, kit icon when the defuser carries one. */
+.defuse-status{position:absolute;z-index:3;top:100%;left:50%;transform:translate(-50%,0);margin-top:5px;padding:5px 12px;display:grid;gap:3px;min-width:96px;border:1px solid #2f5a78;border-radius:3px;background:#132630;color:#cfeeff;font:700 9px/1 'Segoe UI',Arial,sans-serif;letter-spacing:.06em;white-space:nowrap;pointer-events:none}
+.defuse-status .defuse-name{text-align:center;font-size:10px;color:#eaf6ff}
+.defuse-head{display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+.defuse-head .defuse-label{font:inherit;letter-spacing:.06em;color:#7fd4ff}
+.defuse-head img{width:12px;height:12px;object-fit:contain}
+.defuse-progress{height:5px;border:1px solid #ffffff2e;border-radius:2px;background:#0d141bcc;overflow:hidden}
+.defuse-progress i{display:block;height:100%;background:#3fc0ff;box-shadow:0 0 8px #3fc0ff99}
 
 /* Killfeed rows keep their identity so newly inserted kills can push older rows down. */
 .killfeed>div{display:flex;align-items:center;white-space:nowrap;will-change:transform,opacity;background:rgba(23,23,21,.82);border-radius:0;padding:5px 10px;width:max-content}

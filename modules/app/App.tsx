@@ -15,7 +15,9 @@ import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
 // The parsed replaySummary (MessagePack) + voice blob live on disk keyed by the demo
 // file's identity; re-opening the same demo skips parsing entirely. Bump
 // SCHEMA_TAG whenever the Replay format changes so stale entries stop matching.
-const SCHEMA_TAG='replay2-msgpack-6'
+// 7: groundWeapons now carry dropped Defuse Kits and planted C4 keyframes
+// take the exact CPlantedC4 entity origin.
+const SCHEMA_TAG='replay2-msgpack-7'
 const cacheKeyFor=(name:string,size:number,modified:number)=>`${SCHEMA_TAG}|${name}|${size}|${modified}`
 type TauriInvoke=(cmd:string,args?:unknown)=>Promise<unknown>
 import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, handlingCues, c4PlantCue, c4BeepSchedule, c4DefuseCue, c4ExplosionCue, weaponSoundevent, killSoundCue, setAudioMap } from './demoAudio'
@@ -100,7 +102,7 @@ type FpsStats = { enabled:boolean; startedAt:number; endedAt:number; sampleStart
 // a replaySummary loads; the render loop applies the followed player's own framing.
 const vmPlayerSettings = new Map<string, { fov: number; offset: [number, number, number] }>()
 
-type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; collisionMesh: THREE.Mesh | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; hideViewmodelForScope: boolean }
+type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; collisionMesh: THREE.Mesh | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; hideViewmodelForScope: boolean; bombMesh: THREE.Group; bombLed: THREE.Mesh; bombGlow: THREE.Sprite|null; kitTemplate: THREE.Mesh|null; kitMeshes: Map<string, THREE.Group> }
 type SceneRuntime = { round?: Round; row?: ThrowRow; timeRef: React.MutableRefObject<number>; cameraMode: string; followId: string; playing: boolean; speed:number; fpsEnabled:boolean; xrayEnabled:boolean; lookOffset:React.MutableRefObject<{yaw:number;pitch:number}>; movementKeys:React.MutableRefObject<Set<string>>; connectionHistory:Map<string,PlayerConnectionEvent[]>; demoTickRate:number; zoomEventCache?: { round: Round; index: Map<string, GameEvent[]> } }
 
 const RecordedCrosshair=memo(function RecordedCrosshair({code}:{code?:string}) {
@@ -310,7 +312,7 @@ function radarTrail(path: GrenadePath, time: number, map: string, lower: boolean
   if (!roundCache) { roundCache = new WeakMap(); radarImpactCache.set(round, roundCache) }
   let impact = roundCache.get(path)
   if (!roundCache.has(path)) {
-    impact = round.events.filter((event): event is GrenadeImpact => event.type === 'grenade' && event.kind === path.kind)
+    impact = (round.events ?? []).filter((event): event is GrenadeImpact => event.type === 'grenade' && event.kind === path.kind)
       .map(event => ({ event, distance: Math.hypot(event.x - last.x, event.y - last.y), delta: Math.abs(event.t - last.t) }))
     .filter(candidate => candidate.delta <= 3 && candidate.distance <= 500)
       .sort((a, b) => (a.delta * 100 + a.distance) - (b.delta * 100 + b.distance))[0]?.event
@@ -344,7 +346,9 @@ function samplePlayers(round: Round | undefined, t: number): PlayerState[] {
   const poses=motion[Math.max(0,lo-1)].players
   if(!poses.length)return states
   const byId=new Map(poses.map(p=>[p.steamId,p]))
-  return states.map(state=>{const pose=byId.get(state.steamId);return pose?{...state,x:pose.x,y:pose.y,z:pose.z,yaw:pose.yaw,pitch:pose.pitch,alive:pose.alive,duck:pose.duck}:state})
+  // scoped rides the 64 Hz pose so the POV scope overlay switches exactly
+  // with the pawn's m_bIsScoped, not just at the coarser frame rate.
+  return states.map(state=>{const pose=byId.get(state.steamId);return pose?{...state,x:pose.x,y:pose.y,z:pose.z,yaw:pose.yaw,pitch:pose.pitch,alive:pose.alive,duck:pose.duck,scoped:pose.scoped??state.scoped}:state})
 }
 
 function motionFrameAt(round: Round | undefined, t: number): MotionFrame | undefined {
@@ -381,6 +385,116 @@ function ensureProjectileModel(api: SceneApi, kind: string) {
     } catch { /* keep the sphere marker for this kind */ }
   })()
   projectileModelLoads.set(kind, load)
+}
+
+// World C4 bomb: the real /models/c4.glb body (+ its screen), loaded lazily
+// like the projectile models. Until it resolves, the scene keeps a small dark
+// box fallback so the dropped/planted bomb is never invisible. The C4's LED
+// also gets the game's own glow sprite (c4_bomb_led_cookie) as an additive
+// pulse synced with the beep acceleration.
+let c4ModelLoad: Promise<void> | null = null
+let c4GlowLoad: Promise<void> | null = null
+function ensureBombModel(api: SceneApi) {
+  if (c4ModelLoad) return
+  c4ModelLoad = (async () => {
+    try {
+      const gltf = await makeGltfLoader().loadAsync('/models/c4.glb')
+      // Non-arms C4 meshes only: body + screen (skip viewmodel arms/glove).
+      const parts: THREE.Mesh[] = []
+      gltf.scene.traverse(o => {
+        const mesh = o as THREE.Mesh
+        if (mesh.isMesh && /body|screen/i.test(mesh.name) && !/arms|glove|sleeve/i.test(mesh.name)) parts.push(mesh)
+      })
+      if (!parts.length) return
+      const group = new THREE.Group()
+      for (const part of parts) {
+        const geo = part.geometry
+        if (!geo.boundingSphere) geo.computeBoundingSphere()
+        const mat = part.material as THREE.MeshStandardMaterial
+        group.add(new THREE.Mesh(geo, mat))
+      }
+      // The GLB is the viewmodel prop but already lies flat in model space —
+      // the bomb's long axis is Z, its thin axis is Y, and the screen faces
+      // +Y (screen mesh Y is constant at the top face). No rotation needed:
+      // model space maps straight onto world space, screen up. Just normalize
+      // the footprint to the game's ~20u-wide bomb.
+      const box = new THREE.Box3().setFromObject(group)
+      const size = new THREE.Vector3(); box.getSize(size)
+      const maxDim = Math.max(size.x, size.y, size.z) || 1
+      group.scale.setScalar(20 / maxDim)
+      api.bombMesh.add(group)
+      api.bombMesh.userData.model = group
+    } catch { /* keep the box fallback */ }
+  })()
+  if (!c4GlowLoad) {
+    c4GlowLoad = (async () => {
+      try {
+        const tex = await new THREE.TextureLoader().loadAsync('/models/c4_led_cookie.png')
+        tex.colorSpace = THREE.SRGBColorSpace
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: tex, color: '#ff2a1a', transparent: true, opacity: 0,
+          blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
+        }))
+        sprite.scale.setScalar(34)
+        sprite.visible = false
+        api.bombMesh.add(sprite)
+        api.bombGlow = sprite
+      } catch { /* sphere LED alone still reads */ }
+    })()
+  }
+}
+
+// Dropped defuse kit: the game's real w_eq_defuser model packed from the VPK
+// into /models/defuser.glb; the procedural pouch stays as the loading fallback.
+let defuserModelLoad: Promise<void> | null = null
+function ensureDefuserModel(api: SceneApi) {
+  if (defuserModelLoad) return
+  defuserModelLoad = (async () => {
+    try {
+      const gltf = await makeGltfLoader().loadAsync('/models/defuser.glb')
+      gltf.scene.updateMatrixWorld(true)
+      let mesh: THREE.Mesh | undefined
+      gltf.scene.traverse(o => { if (!mesh && (o as THREE.Mesh).isMesh && !/hand|arm|sleeve|glove/i.test(o.name)) mesh = o as THREE.Mesh })
+      if (!mesh) return
+      const geo = (mesh as THREE.Mesh).geometry.clone()
+      geo.applyMatrix4((mesh as THREE.Mesh).matrixWorld)
+      geo.computeBoundingSphere()
+      const template = new THREE.Mesh(geo, (mesh as THREE.Mesh).material as THREE.Material)
+      // Normalize to the game's kit footprint (~14u long pouch).
+      template.scale.setScalar(14 / ((geo.boundingSphere?.radius ?? 1) * 2))
+      api.kitTemplate = template
+    } catch { /* procedural pouch stays */ }
+  })()
+}
+
+// Dropped defuse kit: a small recognizable pouch — olive body, dark straps,
+// teal kit panel with a wire loop — rebuilt per ground item (few per round).
+function makeDefuseKitMesh(template: THREE.Mesh | undefined): THREE.Group {
+  const group = new THREE.Group()
+  if (template) {
+    // Independent instance: clone the geometry reference + material (shared
+    // buffers, cheap) so each ground item transforms independently.
+    const copy = new THREE.Mesh(template.geometry, template.material)
+    copy.scale.copy(template.scale)
+    group.add(copy)
+    return group
+  }
+  const olive = new THREE.MeshLambertMaterial({ color: '#5d6b43' })
+  const dark = new THREE.MeshLambertMaterial({ color: '#2e3524' })
+  const panel = new THREE.MeshLambertMaterial({ color: '#2fae9b' })
+  const body = new THREE.Mesh(new THREE.BoxGeometry(16, 8, 11), olive)
+  body.position.y = 4
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(16, 3, 11), dark)
+  lid.position.y = 9.5
+  const strap = new THREE.Mesh(new THREE.BoxGeometry(17, 2, 2), dark)
+  strap.position.set(0, 6, 4.5)
+  const badge = new THREE.Mesh(new THREE.BoxGeometry(6, 2, 1), panel)
+  badge.position.set(0, 4, 5.8)
+  const wire = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.5, 6, 12), dark)
+  wire.rotation.x = Math.PI / 2
+  wire.position.set(-3, 11, 0)
+  group.add(body, lid, strap, badge, wire)
+  return group
 }
 
 // CS2 weapon FOVs are quoted as horizontal at 4:3; three.js fov is vertical,
@@ -462,8 +576,96 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
   // 2D label icon row (the demo never lists C4 in grenades). Keyframes are
   // in tick order, so a single forward scan picks the newest one.
   let bombFrame: BombKeyframe|undefined
-  for(const frame of runtime.round?.bomb??[]) if(frame.t<=t) bombFrame=frame
+  let lastPlanted: BombKeyframe|undefined
+  for(const frame of runtime.round?.bomb??[]){
+    if(frame.t>t)break
+    bombFrame=frame
+    if(frame.state==='planted')lastPlanted=frame
+  }
   api.bombCarrierId=bombFrame?.state==='carried'?bombFrame.carrierSteamId:undefined
+  // World bomb mesh: dropped/planted on the floor; after a successful defuse
+  // the bomb stays at its planted spot (the kit cut the wires, the device
+  // remains). Carried: in a player's hands. Exploded: nothing left.
+  const wasDefused=lastPlanted?(runtime.round?.events??[]).some(e=>e.type==='bomb_defused'&&e.t>=lastPlanted.t&&e.t<=t):false
+  const showBomb=bombFrame!=null&&(
+    bombFrame.state==='ground'||bombFrame.state==='planted'||
+    (bombFrame.state==='gone'&&wasDefused&&lastPlanted!=null))
+  if(showBomb){
+    const spot=bombFrame?.x!=null?bombFrame:lastPlanted
+    ensureBombModel(api)
+    // The loaded c4.glb group rides as a child; the box fallback is the
+    // direct child named 'bomb-fallback'. Show exactly one.
+    const model=api.bombMesh.userData.model as THREE.Group|undefined
+    const fallback=api.bombMesh.children.find(c=>c.name==='bomb-fallback')
+    if(fallback)fallback.visible=!model
+    api.bombMesh.visible=true
+    api.bombMesh.position.set(spot!.x!,spot!.z!+1.5,-spot!.y!)
+  } else {
+    api.bombMesh.visible=false
+  }
+  // Status LED: off while carried/dropped; blinking red while planted —
+  // the game accelerates the blink with the timer (1 Hz -> ~9 Hz at
+  // detonation, mirroring c4BeepSchedule) — and solid green once defused.
+  if(bombFrame?.state==='planted'&&!wasDefused){
+    const plantT=bombFrame.t
+    let detonateT=plantT+40
+    for(const frame of runtime.round?.bomb??[])if(frame.state==='gone'&&frame.t>plantT){detonateT=frame.t;break}
+    // Beep-curve sync: the LED blinks at the same accelerating cadence as
+    // c4BeepSchedule (interval = 0.11 + 0.89*(remaining/total)^1.4), driven
+    // from t so scrubbing replays the identical blink phase.
+    const total=Math.max(.001,detonateT-plantT)
+    const remaining=Math.max(0,detonateT-t)
+    const progress=THREE.MathUtils.clamp(1-remaining/total,0,1)
+    const interval=Math.max(0.11,0.11+0.89*(remaining/total)**1.4)
+    const phase=(t-plantT)/interval
+    const blink=phase%1<0.55
+    api.bombLed.visible=blink
+    ;(api.bombLed.material as THREE.MeshBasicMaterial).color.set('#ff2a2a')
+    // Sit the LED just above the active bomb body (real model ~6u tall
+    // after scaling, the box fallback 8u).
+    const model=api.bombMesh.userData.model as THREE.Group|undefined
+    api.bombLed.position.y=model?6.5:10
+    // The game's c4_bomb_led_cookie glow: additive sprite pulsing with the
+    // blink, growing slightly as the timer winds down.
+    const glow=api.bombGlow
+    if(glow){
+      glow.visible=blink
+      glow.position.copy(api.bombLed.position)
+      const pulse=0.55+0.45*progress
+      ;(glow.material as THREE.SpriteMaterial).opacity=0.5+0.5*pulse
+      glow.scale.setScalar(26+18*progress)
+      ;(glow.material as THREE.SpriteMaterial).color.set('#ff2a1a')
+    }
+  } else if(bombFrame?.state==='gone'&&wasDefused&&showBomb){
+    api.bombLed.visible=true
+    ;(api.bombLed.material as THREE.MeshBasicMaterial).color.set('#3fbf5f')
+    const glow=api.bombGlow
+    if(glow){glow.visible=true;glow.position.copy(api.bombLed.position);glow.scale.setScalar(22);(glow.material as THREE.SpriteMaterial).opacity=0.35;(glow.material as THREE.SpriteMaterial).color.set('#3fd45f')}
+  } else {
+    api.bombLed.visible=false
+    if(api.bombGlow)api.bombGlow.visible=false
+  }
+  // Dropped defuse kits lying on the ground (label 'Defuse Kit' from the
+  // parser's CItemDefuser samples). Persistent meshes keyed by item interval.
+  if(runtime.round){
+    const wanted=new Set<string>()
+    for(const item of runtime.round.groundWeapons??[]){
+      if(item.label!=='Defuse Kit'||t<item.startT||t>=item.endT)continue
+      const key=`${item.startT.toFixed(2)}@${item.x.toFixed(0)},${item.y.toFixed(0)}`
+      wanted.add(key)
+      let mesh=api.kitMeshes.get(key)
+      if(!mesh){
+        ensureDefuserModel(api)
+        mesh=makeDefuseKitMesh(api.kitTemplate ?? undefined)
+        mesh.position.set(item.x,item.z+2,-item.y)
+        mesh.rotation.y=((item.x*7+item.y*13)%360)*Math.PI/180
+        api.scene.add(mesh)
+        api.kitMeshes.set(key,mesh)
+      }
+      mesh.visible=true
+    }
+    for(const [key,mesh] of api.kitMeshes)if(!wanted.has(key))mesh.visible=false
+  }
   for(const mesh of api.playerMeshes.values()){mesh.visible=false;const xg=mesh.children.find(c=>c.userData.isXray) as THREE.Group|undefined;if(xg)xg.visible=false}
   for(const state of players){const mesh=api.playerMeshes.get(state.steamId);if(!mesh)continue;const connection=latestAtOrBefore(runtime.connectionHistory.get(state.steamId),demoTick);if(connection?.connected===false)continue;mesh.visible=state.alive;if(mode==='pov'&&state.steamId===id)mesh.visible=false;if(mesh.userData.side!==state.side){(mesh.material as THREE.MeshStandardMaterial).color.set(state.side==='CT'?'#75a9e7':'#e9a05e');mesh.userData.side=state.side;const xg2=mesh.children.find(c=>c.userData.isXray) as THREE.Group|undefined;const xmat=xg2?.userData.material as THREE.ShaderMaterial|undefined;xmat?.uniforms.uColor.value.set(state.side==='CT'?XRAY_CT_COLOR:XRAY_T_COLOR)}const xrayGroup=mesh.children.find(c=>c.userData.isXray) as THREE.Group|undefined; if(xrayGroup) xrayGroup.visible=runtime.xrayEnabled&&mesh.visible;const duck=state.duck??0;mesh.scale.y=1-0.25*duck;mesh.position.set(state.x,state.z+29*mesh.scale.y,-state.y);mesh.rotation.y=THREE.MathUtils.degToRad(state.yaw)}
   for(const object of api.trajectories.children){const line=object as THREE.Line;line.visible=t>=line.userData.startTime&&t<=line.userData.endTime+4}
@@ -556,10 +758,9 @@ const UtilityPanel=memo(function UtilityPanel({visibleThrows,selected,onWatch,pl
 // needs to re-render when the set of shown players, the round's grenade
 // paths, or the floor level changes. `trailTime` only moves when a grenade
 // is actually in flight; `playerKey` is the identity of the shown icons.
-const MiniRadar=memo(function MiniRadar({map,radar,hasLower,showLower,paths,roundNumber,trailTime,players,playerKey,playerMeta,containerRef}: {map:string;radar:string;hasLower:boolean;showLower:boolean;paths:GrenadePath[];roundNumber:number;trailTime:number;players:PlayerState[];playerKey:string;playerMeta:(id:string|null)=>string;containerRef:React.Ref<HTMLDivElement>}) {
+const MiniRadar=memo(function MiniRadar({map,radar,hasLower,showLower,paths,round,trailTime,players,playerKey,playerMeta,containerRef}: {map:string;radar:string;hasLower:boolean;showLower:boolean;paths:GrenadePath[];round:Round|undefined;trailTime:number;players:PlayerState[];playerKey:string;playerMeta:(id:string|null)=>string;containerRef:React.Ref<HTMLDivElement>}) {
   const shownPlayers=useMemo(()=>players.filter(p=>p.alive),[playerKey]) // eslint-disable-line react-hooks/exhaustive-deps
-  const round=useMemo(()=>({number:roundNumber} as Round),[roundNumber])
-  return <div className="mini-radar"><div className="mini-radar-head"><div className="mini-radar-map-title"><img className="mini-radar-map-icon" src={`/map_icons/map_icon_${map}.svg`} alt="" aria-hidden="true" onError={e=>{e.currentTarget.style.display='none'}}/><span>{map.replace('de_','').toUpperCase()}</span></div>{hasLower&&<span>{showLower?'LOWER':'UPPER'}</span>}</div><div className="mini-radar-map" ref={containerRef}><img src={radar} alt={`${map} radar`} draggable={false}/><svg className="radar-trails" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Utility trajectories">{paths.map((path,index)=>{const trail=radarTrail(path,trailTime,map,showLower,round);if(!trail)return null;const color=kindColor[path.kind]??'#fff';return <g key={`${path.kind}-${index}`}>{trail.lineVisible&&<><polyline points={trail.projected.map(p=>`${p.x*100},${p.y*100}`).join(' ')} fill="none" stroke={color} strokeWidth=".85" strokeLinejoin="round" strokeLinecap="round"/><circle cx={trail.start.x*100} cy={trail.start.y*100} r="1.3" fill={color}/></>}{trail.landingVisible?<><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="3.1" fill="none" stroke={color} strokeWidth=".7"/><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="1.7" fill={color}/></>:<circle cx={trail.current.x*100} cy={trail.current.y*100} r="1.2" fill={color}/>}</g>})}</svg>{shownPlayers.map(p=>{const point=radarPoint(map,p.x,p.y);const isOtherFloor=!!(radarCalibration[map]?.lower&&(p.z<radarCalibration[map]!.lower!.maxZ)!==showLower);if(!point||point.x<0||point.x>1||point.y<0||point.y>1||isOtherFloor)return null;const color=p.side==='CT'?'#78b9ed':'#f0ae69';return <span key={p.steamId} className="radar-player" data-player-id={p.steamId} title={`${playerMeta(p.steamId)} · ${p.side}`} style={{left:`${point.x*100}%`,top:`${point.y*100}%`,borderColor:color,color:color,transform:`translate(-50%,-50%) rotate(${90-p.yaw}deg)`}}><i style={{backgroundColor:color}}/></span>})}</div></div>
+  return <div className="mini-radar"><div className="mini-radar-head"><div className="mini-radar-map-title"><img className="mini-radar-map-icon" src={`/map_icons/map_icon_${map}.svg`} alt="" aria-hidden="true" onError={e=>{e.currentTarget.style.display='none'}}/><span>{map.replace('de_','').toUpperCase()}</span></div>{hasLower&&<span>{showLower?'LOWER':'UPPER'}</span>}</div><div className="mini-radar-map" ref={containerRef}><img src={radar} alt={`${map} radar`} draggable={false}/><svg className="radar-trails" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Utility trajectories">{paths.map((path,index)=>{if(!round)return null;const trail=radarTrail(path,trailTime,map,showLower,round);if(!trail)return null;const color=kindColor[path.kind]??'#fff';return <g key={`${path.kind}-${index}`}>{trail.lineVisible&&<><polyline points={trail.projected.map(p=>`${p.x*100},${p.y*100}`).join(' ')} fill="none" stroke={color} strokeWidth=".85" strokeLinejoin="round" strokeLinecap="round"/><circle cx={trail.start.x*100} cy={trail.start.y*100} r="1.3" fill={color}/></>}{trail.landingVisible?<><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="3.1" fill="none" stroke={color} strokeWidth=".7"/><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="1.7" fill={color}/></>:<circle cx={trail.current.x*100} cy={trail.current.y*100} r="1.2" fill={color}/>}</g>})}</svg>{shownPlayers.map(p=>{const point=radarPoint(map,p.x,p.y);const isOtherFloor=!!(radarCalibration[map]?.lower&&(p.z<radarCalibration[map]!.lower!.maxZ)!==showLower);if(!point||point.x<0||point.x>1||point.y<0||point.y>1||isOtherFloor)return null;const color=p.side==='CT'?'#78b9ed':'#f0ae69';return <span key={p.steamId} className="radar-player" data-player-id={p.steamId} title={`${playerMeta(p.steamId)} · ${p.side}`} style={{left:`${point.x*100}%`,top:`${point.y*100}%`,borderColor:color,color:color,transform:`translate(-50%,-50%) rotate(${90-p.yaw}deg)`}}><i style={{backgroundColor:color}}/></span>})}</div></div>
 })
 
 function App() {
@@ -1220,6 +1421,12 @@ function App() {
   const bombProgress=bombActive?Math.max(0,Math.min(100,bombRemaining/40*100)):bombDefused&&plantedAt!==undefined?Math.max(0,Math.min(100,(40-(defusedAt!-plantedAt))/40*100)):0
   const clockText=formatClock(clockSeconds)
   const bombState=activeRound?.bomb.filter(frame=>frame.t<=time).at(-1)
+  // Active defuse attempt: the bar runs from startT over the kit duration
+  // (5s with kit, 10s without) and stops at the actual end when aborted.
+  const activeDefuse=activeRound?.defuses.find(d=>time>=d.startT&&time<d.endT)
+  const defuseDuration=activeDefuse?(activeDefuse.hasKit?5:10):0
+  const defuseProgress=activeDefuse?Math.min(100,(time-activeDefuse.startT)/defuseDuration*100):0
+  const defuseDone=activeDefuse?Math.min(1,(time-activeDefuse.startT)/defuseDuration)>=1&&activeDefuse.defused:false
   const hudPlayerId=followId||selected?.path.throwerSteamId||''
   const crosshairCode=replaySummary?.players.find(player=>player.steamId===hudPlayerId)?.crosshairCode
   const livePlayers=samplePlayers(activeRound??undefined,time)
@@ -1524,7 +1731,21 @@ function App() {
     }
     const observer = new ResizeObserver(resize); observer.observe(host); resize()
     const trajectories=new THREE.Group();scene.add(trajectories)
-    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, collisionMesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined, hideViewmodelForScope:false }
+    // World bomb: dark box fallback (replaced by the c4.glb body when it
+    // loads) + the blinking status LED sitting on top.
+    const bombGroup = new THREE.Group()
+    const bombBox = new THREE.Mesh(new THREE.BoxGeometry(20, 8, 14), new THREE.MeshLambertMaterial({ color: '#3a3a36' }))
+    bombBox.position.y = 4
+    bombBox.name = 'bomb-fallback'
+    const bombLed = new THREE.Mesh(new THREE.SphereGeometry(1.6, 8, 6), new THREE.MeshBasicMaterial({ color: '#ff2a2a' }))
+    bombLed.position.y = 10
+    bombLed.visible = false
+    bombGroup.add(bombBox, bombLed)
+    bombGroup.visible = false
+    scene.add(bombGroup)
+    // Warm the world bomb model so the box fallback shows for at most one frame.
+    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, collisionMesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined, hideViewmodelForScope:false, bombMesh: bombGroup, bombLed, bombGlow: null, kitTemplate: null, kitMeshes: new Map() }
+    ensureBombModel(api)
     sceneApi.current = api
     // Weapon viewmodels: the manager attaches loaded models to the camera
     // itself (camera must be in the scene graph for children to render).
@@ -1580,7 +1801,16 @@ function App() {
     const onUp=(e:PointerEvent)=>{if(pointerId===e.pointerId){const clicked=Math.hypot(e.clientX-startX,e.clientY-startY)<6;pointerId=-1;if(renderer.domElement.hasPointerCapture(e.pointerId))renderer.domElement.releasePointerCapture(e.pointerId);if(clicked){const rect=renderer.domElement.getBoundingClientRect(),pointer=new THREE.Vector2((e.clientX-rect.left)/rect.width*2-1,-((e.clientY-rect.top)/rect.height)*2+1),picker=new THREE.Raycaster();picker.setFromCamera(pointer,camera);const hit=picker.intersectObjects([...api.playerMeshes.values()],true).find(item=>item.object.visible);if(hit){for(const[id,root]of api.playerMeshes){if(hit.object===root||root.children.includes(hit.object as THREE.Object3D)){setFollowId(id);setCameraMode('pov');break}}}}}}
     renderer.domElement.style.touchAction='none';renderer.domElement.addEventListener('pointerdown',onDown);renderer.domElement.addEventListener('pointerup',onUp);renderer.domElement.addEventListener('pointercancel',onUp)
     const render = () => {
-      api.raf=0
+      const runtimeProbe=runtimeRef.current
+      // Decide the loop continuation FIRST and hold a non-zero api.raf for
+      // the whole frame: OrbitControls.update() fires its 'change' event
+      // mid-render (damping reacts to the manual WASD camera move), and an
+      // invalidate() seeing raf==0 there would spawn a SECOND parallel
+      // render loop — every WASD frame rendered twice, the free camera's
+      // stutter. Schedule-first makes invalidate() a no-op mid-frame.
+      const keepLooping=runtimeProbe.playing||(runtimeProbe.cameraMode==='free'&&runtimeProbe.movementKeys.current.size>0)
+      if(keepLooping)api.raf=requestAnimationFrame(render)
+      else api.raf=0
       const now=performance.now(),dt=Math.min(.05,(now-api.lastFrameAt)/1000),runtime=runtimeRef.current
       const frameMs=Math.max(0,now-api.lastFrameAt)
       api.lastFrameAt=now
@@ -1633,11 +1863,9 @@ function App() {
       const lc = labelsCanvasRef.current
       if (lc) drawPlayerLabels(api, lc, runtime)
 
-      const freeMoving = runtime.cameraMode === 'free' && runtime.movementKeys.current.size > 0
       // Continuous loop only while there is motion (playback or free-camera
-    // input); a paused/idle scene renders on invalidate() alone — previously
-    // the loop also kept spinning whenever the FPS monitor was on.
-    if (runtime.playing || freeMoving) api.raf = requestAnimationFrame(render)
+      // input); a paused/idle scene renders on invalidate() alone. The
+      // next-frame decision already happened at the top of render().
     }
     api.invalidate=()=>{if(!api.raf)api.raf=requestAnimationFrame(render)}
     // Audio wall occlusion: multi-point MeshBVH probe against the solid map
@@ -1877,6 +2105,9 @@ function App() {
     }
     for(const smoke of api.smokes){api.scene.remove(smoke.mesh);smoke.mesh.geometry.dispose();(smoke.mesh.material as THREE.Material).dispose()}
     api.smokes=[]
+    // Defuse-kit meshes belong to the round's ground items; rebuild them fresh.
+    for(const mesh of api.kitMeshes.values()){api.scene.remove(mesh);mesh.traverse(o=>{const m=o as THREE.Mesh;if(m.isMesh){m.geometry.dispose();(m.material as THREE.Material).dispose()}})}
+    api.kitMeshes.clear()
     for(const path of activeRound?.grenadePaths??[]){
       if(path.points.length<2)continue
       const geo=new THREE.BufferGeometry().setFromPoints(path.points.map(p=>new THREE.Vector3(p.x,p.z,-p.y)))
@@ -2110,9 +2341,9 @@ function App() {
               {povFlashOpacity>0.005&&<div className="pov-flash-overlay" style={{opacity:povFlashOpacity}} aria-hidden="true"/>}
               {sniperScoped&&<div className="pov-scope-overlay" aria-hidden="true" style={scopeStyle}><div className="pov-scope-lines"><span className="scope-dot" style={{left:'calc(50% - 4cqh)',top:'50%'}}/><span className="scope-dot" style={{left:'calc(50% + 4cqh)',top:'50%'}}/><span className="scope-dot" style={{left:'50%',top:'calc(50% - 4cqh)'}}/><span className="scope-dot" style={{left:'50%',top:'calc(50% + 4cqh)'}}/></div></div>}
             <div className="hud-space">
-              {replaySummary&&activeRadar&&<MiniRadar map={replaySummary.map} radar={activeRadar} hasLower={!!radarCal?.lower} showLower={radarLower} paths={activeRound?.grenadePaths??EMPTY_GRENADE_PATHS} roundNumber={activeRound?.number??0} trailTime={(activeRound?.grenadePaths?.length??0)?time:0} players={livePlayers} playerKey={radarPlayerKey} playerMeta={playerMeta} containerRef={radarMapRef}/>}
+              {replaySummary&&activeRadar&&<MiniRadar map={replaySummary.map} radar={activeRadar} hasLower={!!radarCal?.lower} showLower={radarLower} paths={activeRound?.grenadePaths??EMPTY_GRENADE_PATHS} round={activeRound??undefined} trailTime={(activeRound?.grenadePaths?.length??0)?time:0} players={livePlayers} playerKey={radarPlayerKey} playerMeta={playerMeta} containerRef={radarMapRef}/>}
               {cameraMode==='pov'&&!sniperScoped&&<RecordedCrosshair code={crosshairCode}/>}
-              {replaySummary&&<><div className="cs-hud"><div className="broadcast-team"><span className="team-name">{activeRound?.ctName||'CT'}</span><b>{activeRound?.scoreCt??'--'}</b></div><div className="round-clock"><strong>{clockText}</strong><span className={`phase-tag ${clockPhase.toLowerCase().replace(' ','-')}`}>{clockPhase}</span><small>ROUND {activeRound?.number??'--'}</small></div>{(bombActive||bombDefused)&&<div className={`bomb-status${bombDefused?' defused':''}`}><div className={`bomb-progress${bombDefused?' defused':''}`} aria-label={bombDefused?'Bomb defused':`Bomb time remaining ${formatClock(clockSeconds)}`}><i style={{width:`${bombProgress}%`}}/></div>{bombDefused&&<div className="bomb-defused-label">BOMB DEFUSED</div>}</div>}<div className="broadcast-team right"><b>{activeRound?.scoreT??'--'}</b><span className="team-name">{activeRound?.tName||'T'}</span></div></div>
+              {replaySummary&&<><div className="cs-hud"><div className="broadcast-team"><span className="team-name">{activeRound?.ctName||'CT'}</span><b>{activeRound?.scoreCt??'--'}</b></div><div className="round-clock"><strong>{clockText}</strong><span className={`phase-tag ${clockPhase.toLowerCase().replace(' ','-')}`}>{clockPhase}</span><small>ROUND {activeRound?.number??'--'}</small>{activeDefuse&&<div className="defuse-status" aria-label={activeDefuse.hasKit?'Defusing with a defuse kit':'Defusing without a defuse kit'}><div className="defuse-name">{playerMeta(activeDefuse.steamId)}</div><div className="defuse-head"><span className="defuse-label">DEFUSING — {activeDefuse.hasKit?'5s KIT':'10s NO KIT'}</span>{activeDefuse.hasKit&&<img src="/icons/cs2/defuser.svg" alt="Defuse kit" title="Defuse kit"/>}</div><div className="defuse-progress"><i style={{width:`${defuseDone?100:defuseProgress}%`}}/></div></div>}</div>{(bombActive||bombDefused)&&<div className={`bomb-status${bombDefused?' defused':''}`}><div className={`bomb-progress${bombDefused?' defused':''}`} aria-label={bombDefused?'Bomb defused':`Bomb time remaining ${formatClock(clockSeconds)}`}><i style={{width:`${bombProgress}%`}}/></div>{bombDefused&&<div className="bomb-defused-label">BOMB DEFUSED</div>}</div>}<div className="broadcast-team right"><b>{activeRound?.scoreT??'--'}</b><span className="team-name">{activeRound?.tName||'T'}</span></div></div>
                 <div className="broadcast-rosters"><div className="roster-side ct-roster"><div className="roster-title">{activeRound?.ctName||'CT'}</div>{ctRoster.map(p=>renderRosterPlayer(p,'left'))}</div><div className="roster-side t-roster"><div className="roster-title">{activeRound?.tName||'T'}</div>{tRoster.map(p=>renderRosterPlayer(p,'right'))}</div></div>
                 <div className="killfeed">{recentFeed.map(item=>{
                   if(item.kind==='disconnect')return <div key={item.id} data-kill-id={item.id} style={{opacity:item.opacity}}><span style={{'--feed-team-color':sideAtTick(item.steamId,item.tick)==='CT'?'#6f9ce6':'#eabe54'} as React.CSSProperties}>{playerMeta(item.steamId)}</span><b className="killfeed-weapon"><img src="/icons/cs2/disconnect.svg" alt="Disconnected" title="Disconnected"/></b></div>
