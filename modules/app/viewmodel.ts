@@ -8,7 +8,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK, captureIKChainRest, glbBytes, makeGltfLoader, VIEWMODEL_LAYER, type ArmsModel } from './viewmodelArms'
+import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK, captureIKChainRest, glbBytes, makeGltfLoader, convertViewmodelMaterials, VIEWMODEL_LAYER, type ArmsModel } from './viewmodelArms'
 export { applyHandIK, captureIKChainRest }
 import type { GrenadeKind, Round, ShotEvent } from './schema'
 import { vmLog, vmLogStart, installVmLogGlobals } from './vmLog'
@@ -230,6 +230,7 @@ export class WeaponViewmodel {
   private root: THREE.Object3D
   private ikRoot: THREE.Object3D
   private arms: ArmsModel | null
+  private teamSide: 'CT' | 'T' | undefined = undefined
   private queue: VmEvent[] = []
   private queueIdx = 0
   private lastT = -1
@@ -270,6 +271,9 @@ export class WeaponViewmodel {
   private constructor(private config: WeaponViewmodelConfig, gltfScene: THREE.Object3D, animations: THREE.AnimationClip[], arms: ArmsModel | null) {
     this.root = gltfScene
     this.group.add(gltfScene)
+    // GLTFLoader's PBR (MeshStandardMaterial) is wasted shader work on the
+    // viewmodel: convert to Lambert to match the baked world shading.
+    convertViewmodelMaterials(this.group)
     // Viewmodels are always in front of the camera: never frustum-cull them.
     // SkinnedMesh bounding spheres get computed from a transient skinned pose
     // and cached, which could otherwise cull the mesh for good (invisible
@@ -452,6 +456,16 @@ export class WeaponViewmodel {
    *  onSoundEvent receives every CNmSoundEvent the running clips' poses
    *  crossed this frame (frame-perfect, from anim-events.json). */
   update(t: number, dt: number, visible: boolean, side: 'CT' | 'T' | undefined, onSoundEvent?: (soundevent: string) => void) {
+    // Track the followed player's side even while HIDDEN: a weapon hidden
+    // through a team switch must still sync teamSide, or its per-instance
+    // gate compares equal when shown again while the shared arms state moved
+    // on via another viewmodel — arms then show the wrong side. setTeam
+    // (→ setArmsTeam) only fires for the visible viewmodel; hidden ones
+    // just sync their gate value.
+    if (side !== this.teamSide) {
+      this.teamSide = side
+      if (visible) this.setTeam(side)
+    }
     if (!visible) {
       if (this.group.visible) {
         this.group.visible = false
@@ -471,7 +485,6 @@ export class WeaponViewmodel {
       this.throwReleaseT = null
     }
     this.group.visible = true
-    this.setTeam(side)
     // The held Idle is the base layer. Hiding the viewmodel (weapon switch,
     // round change) stops every action — bring the idle back before
     // anything else plays, or the hands are left without a home pose.

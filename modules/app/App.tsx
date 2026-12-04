@@ -10,7 +10,8 @@ import { decodeMsgpack } from './msgpack'
 import { ViewmodelManager, viewmodelRuntime, WEAPON_VIEWMODELS, VIEWMODEL_CAMERA_FOV } from './viewmodel'
 import { initKTX2, makeGltfLoader } from './viewmodelArms'
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
-import { chunkMapMeshes, convertMapMaterial, findMapLights } from './mapChunks'
+import { chunkMapMeshes, convertMapMaterial, findMapLights, ChunkPvs } from './mapChunks'
+import type { DetailCullEntry } from './mapChunks'
 
 // ---- parse cache (Tauri) ----------------------------------------------------
 // The parsed replaySummary (MessagePack) + voice blob live on disk keyed by the demo
@@ -98,12 +99,32 @@ type HudPlayerState = PlayerState & { disconnected?: boolean }
 type SmokeCloud = { mesh: THREE.Mesh; start: number; end: number }
 type GrenadeImpact = Extract<Round['events'][number], { type: 'grenade' }>
 type ErrorDiagnostic = { fileName:string; fileSize:number|null; fileLastModified:string; stage:string; progressPercent:number; errorName:string; errorStack:string; message:string; occurredAt:string }
-type FpsStats = { enabled:boolean; startedAt:number; endedAt:number; sampleStart:number; sampleFrames:number; frames:number; current:number; average:number; min:number; max:number; playingFrames:number; playingMs:number; pausedFrames:number; pausedMs:number; motionTickTransitions:number; repeatedPoseFrames:number; skippedMotionTicks:number; followedTransformChanges:number; playbackClockAdvances:number; playbackClockSameRenders:number; playbackTimelineDelta:number; lastClockTime:number|null; lastMotionRound:number|null; lastMotionTick:number|null; lastFollowId:string; lastFollowTransform:string|null; rafIntervals:number[] }
+type FpsStats = { enabled:boolean; startedAt:number; endedAt:number; sampleStart:number; sampleFrames:number; frames:number; current:number; average:number; min:number; max:number; playingFrames:number; playingMs:number; pausedFrames:number; pausedMs:number; motionTickTransitions:number; repeatedPoseFrames:number; skippedMotionTicks:number; followedTransformChanges:number; playbackClockAdvances:number; playbackClockSameRenders:number; playbackTimelineDelta:number; lastClockTime:number|null; lastMotionRound:number|null; lastMotionTick:number|null; lastFollowId:string; lastFollowTransform:string|null; rafIntervals:number[]; stageMs:{scene:number[];world:number[];vm:number[];labels:number[]} }
+// Per-stage frame-time samples (ms): scene = updateSceneFrame + camera,
+// world = first renderer.render, vm = viewmodel pass, labels = 2D overlay.
+// Capped at 480 samples like rafIntervals; p95/avg printed by copyFpsLog.
+const FPS_STAGE_CAP = 480
+function pushStage(bucket:number[],ms:number){if(bucket.length<FPS_STAGE_CAP)bucket.push(ms)}
+function stageLines(stats:FpsStats):string[]{
+  const line=(name:string,values:number[])=>{
+    if(!values.length)return `${name}: no samples`
+    const sorted=[...values].sort((a,b)=>a-b)
+    const avg=values.reduce((s,v)=>s+v,0)/values.length
+    const p95=sorted[Math.min(sorted.length-1,Math.floor(sorted.length*0.95))]
+    return `${name}: avg ${avg.toFixed(2)} ms / p95 ${p95.toFixed(2)} ms / max ${sorted[sorted.length-1].toFixed(2)} ms over ${values.length} frames`
+  }
+  return [
+    line('Scene update (updateSceneFrame + camera)',stats.stageMs.scene),
+    line('World renderer.render',stats.stageMs.world),
+    line('Viewmodel renderer.render',stats.stageMs.vm),
+    line('Player labels (drawPlayerLabels)',stats.stageMs.labels),
+  ]
+}
 // Per-player viewmodel settings (steamId -> fov + offsets), refilled whenever
 // a replaySummary loads; the render loop applies the followed player's own framing.
 const vmPlayerSettings = new Map<string, { fov: number; offset: [number, number, number] }>()
 
-type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; collisionMesh: THREE.Mesh | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; lastDemoT: number; lastVmFov: number; hideViewmodelForScope: boolean; bombMesh: THREE.Group; bombGlow: THREE.Sprite|null; kitTemplate: THREE.Mesh|null; kitMeshes: Map<string, THREE.Group> }
+type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; collisionMesh: THREE.Mesh | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; lastDemoT: number; lastVmFov: number; hideViewmodelForScope: boolean; bombMesh: THREE.Group; bombGlow: THREE.Sprite|null; kitTemplate: THREE.Mesh|null; kitMeshes: Map<string, THREE.Group>; detailCullMeshes: DetailCullEntry[]; pvs: ChunkPvs|null }
 type SceneRuntime = { round?: Round; row?: ThrowRow; timeRef: React.MutableRefObject<number>; cameraMode: string; followId: string; playing: boolean; speed:number; fpsEnabled:boolean; xrayEnabled:boolean; lookOffset:React.MutableRefObject<{yaw:number;pitch:number}>; movementKeys:React.MutableRefObject<Set<string>>; connectionHistory:Map<string,PlayerConnectionEvent[]>; demoTickRate:number; zoomEventCache?: { round: Round; index: Map<string, GameEvent[]> } }
 
 const RecordedCrosshair=memo(function RecordedCrosshair({code}:{code?:string}) {
@@ -162,6 +183,131 @@ function activeTrailTime(round: Round | undefined, time: number): number {
 function formatClock(seconds:number){const n=Math.max(0,Math.floor(seconds));return`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`}
 function roundGameClock(meta:Pick<RoundMeta,'startTick'|'freezeStartTick'>,t:number,demoTickRate:number){const rate=demoTickRate||64,freeze=Math.max(0,(meta.startTick-meta.freezeStartTick)/rate);return formatClock(t<freeze?freeze-t:115-(t-freeze))}
 
+// Live playback tick store: during playback the transport (seek slider +
+// timecode) follows the clock through these imperative subscriptions — every
+// rendered frame, zero React re-renders. React state (`time`) only advances
+// when the discrete HUD signature changes (see hudTickSignature below).
+const playbackTickListeners = new Set<(t: number) => void>()
+function emitPlaybackTime(t: number) { for (const l of playbackTickListeners) l(t) }
+
+// Discrete HUD signature, evaluated by the playback step at its 12 Hz tick:
+// everything the React HUD displays that can change while playing. The step
+// compares it against the last-rendered signature and only calls setTime (a
+// full App re-render) when it actually changed — so App, UtilityPanel and the
+// static controls stop re-rendering at 12 Hz while playing. Everything here
+// must cover every render-time derivation of `time`:
+// - roster cells (health/weapon/money/armor/helmet/kit/grenades/alive/side/
+//   disconnect) — same fields as the render-time rosterSig,
+// - round clock text + phase, bomb fuse bar, defuse bar + countdown,
+// - kill count (K/D table) and the killfeed fade bucket (0.25 s steps),
+// - POV zoom stage, scope blur buckets, flash fade buckets,
+// - radar grenade trails (they only move while one is in flight).
+export function hudTickSignature(
+  round: Round | undefined,
+  t: number,
+  sampled: PlayerState[],
+  opts: {
+    hudPlayerId: string
+    cameraMode: string
+    demoTickRate: number
+    freezeDuration: number
+    decisionTime: number
+    killTimes: number[]
+    povEvents: GameEvent[] | undefined
+    connectionHistory: Map<string, PlayerConnectionEvent[]>
+  },
+): string {
+  const tick = Math.floor((round?.freezeStartTick ?? 0) + t * opts.demoTickRate)
+  // NOTE: the tick itself is NOT part of the signature — it moves every step.
+  // Only the DISPLAYED values it feeds (connection flags below) belong here.
+  let sig = ''
+  for (const state of sampled) {
+    const connection = latestAtOrBefore(opts.connectionHistory.get(state.steamId), tick)
+    sig += `${state.steamId}:${state.side}:${state.alive ? 1 : 0}:${state.health}:${state.weapon}:${state.primary ?? ''}:${state.money}:${state.equipValue}:${state.armor}:${state.helmet ? 1 : 0}:${state.defuser ? 1 : 0}:${state.grenades?.length ?? 0}:${connection?.connected === false ? 0 : 1};`
+  }
+  // Round clock phase + text + bomb fuse bar (the render-time bombTimeline
+  // scan, replicated here against the SAME event list at the step's time).
+  let plantedAt: number | undefined, defusedAt: number | undefined, bombEnded = false
+  for (const e of round?.events ?? []) {
+    if (e.t > t) break
+    if (e.type === 'bomb_planted') plantedAt = e.t
+    else if (e.type === 'bomb_defused') { if (plantedAt !== undefined && e.t >= plantedAt) defusedAt = e.t; bombEnded = true }
+    else if (e.type === 'bomb_exploded') { if (plantedAt !== undefined && e.t >= plantedAt) bombEnded = true }
+  }
+  const liveElapsed = Math.max(0, t - opts.freezeDuration)
+  const bombRemaining = plantedAt === undefined ? 0 : Math.max(0, 40 - (t - plantedAt))
+  const bombActive = plantedAt !== undefined && !bombEnded && bombRemaining > 0
+  const phase = t < opts.freezeDuration ? 'FREEZETIME' : t >= opts.decisionTime ? 'ROUND END' : bombActive ? 'BOMB' : 'LIVE'
+  const clockSeconds = phase === 'FREEZETIME' ? Math.max(0, Math.ceil(opts.freezeDuration - t)) : phase === 'BOMB' ? bombRemaining : phase === 'LIVE' ? Math.max(0, 115 - liveElapsed) : 0
+  const bombProgressQ = bombActive ? Math.round(bombRemaining / 40 * 200) : defusedAt !== undefined ? -1 : 0
+  // Latest C4 keyframe at or before t — drives the roster bomb icon (the
+  // render-time bombState forward scan, replicated here; the keyframe list
+  // is tiny). The marker itself is drawn imperatively by the radar effect.
+  let bombStateSig = ''
+  for (const frame of round?.bomb ?? []) {
+    if (frame.t > t) break
+    bombStateSig = `${frame.state}:${frame.carrierSteamId ?? ''}`
+  }
+  sig += `${phase}:${formatClock(clockSeconds)}:${bombProgressQ}:${bombStateSig}|`
+  // Active defuse bar (2 % steps) + the 0.00 s countdown (0.1 s steps).
+  let defuseSig = '0'
+  for (const d of round?.defuses ?? []) {
+    if (t >= d.startT && t < d.endT) {
+      const dur = d.hasKit ? 5 : 10
+      defuseSig = `${d.startT}:${d.endT}:${d.hasKit ? 1 : 0}:${d.defused ? 1 : 0}:${Math.round((t - d.startT) / dur * 50)}:${(Math.max(0, (d.defused ? d.endT : d.startT + dur) - t) * 10).toFixed(0)}`
+      break
+    }
+  }
+  sig += `${defuseSig}|`
+  // Kills landed (K/D table) + killfeed fade: every kill in its final 1.35 s
+  // window gets its own 0.25 s opacity bucket in the signature, so staggered
+  // fades (double kills) each keep stepping.
+  const killTimes = opts.killTimes
+  let lo = 0, hi = killTimes.length
+  while (lo < hi) { const mid = (lo + hi) >>> 1; if (killTimes[mid] <= t) lo = mid + 1; else hi = mid }
+  let fadeSig = ''
+  for (let i = lo - 1; i >= 0; i--) {
+    const kt = killTimes[i]
+    if (t - kt >= 7) break
+    const rem = 7 - (t - kt)
+    if (rem < 1.35) fadeSig += `${Math.ceil(rem * 4)},`
+  }
+  sig += `${lo}:${fadeSig}|`
+  // Spectator card ammo/reserve for the followed player (health/weapon/kit
+  // are already in the roster scan above).
+  const hud = sampled.find(p => p.steamId === opts.hudPlayerId)
+  if (hud) sig += `${hud.ammo ?? '--'}:${hud.reserve ?? '--'}`
+  // POV overlays: zoom stage (discrete), sniper flag, duck bucket, scope
+  // blur buckets (velocity quantized to 10 u/s horizontal / 50 u/s vertical),
+  // flash fade in 0.05 opacity steps.
+  if (opts.cameraMode === 'pov' && hud) {
+    const stage = playerZoomStage(opts.povEvents ?? [], opts.hudPlayerId, t, hud.weapon, hud.alive, hud.scoped)
+    let blurQ = '0,0'
+    const motion = round?.motion
+    if (motion && motion.length >= 2) {
+      let mLo = 0, mHi = motion.length
+      while (mLo < mHi) { const mid = (mLo + mHi) >>> 1; if (motion[mid].t <= t) mLo = mid + 1; else mHi = mid }
+      const i2 = Math.min(motion.length - 1, Math.max(1, mLo))
+      const f2 = motion[i2], f1 = motion[i2 - 1]
+      if (f2.t > f1.t) {
+        const p1 = f1.players.find(p => p.steamId === opts.hudPlayerId)
+        const p2 = f2.players.find(p => p.steamId === opts.hudPlayerId)
+        if (p1 && p2) {
+          const dt = f2.t - f1.t
+          blurQ = `${Math.round(Math.hypot(p2.x - p1.x, p2.y - p1.y) / dt / 10)},${Math.round((p2.z - p1.z) / dt / 50)}`
+        }
+      }
+    }
+    const blind = hud.alive ? round?.blinds.filter(b => b.steamId === opts.hudPlayerId && t >= b.t && t < b.t + b.duration).at(-1) : undefined
+    const flashQ = blind ? Math.round(Math.max(0, Math.min(1, (blind.t + blind.duration - t) / 1.6)) * 20) : 0
+    sig += `|${stage}:${isSniperWeapon(hud.weapon) ? 1 : 0}:${(hud.duck ?? 0).toFixed(1)}:${blurQ}:${flashQ}`
+  } else sig += '|-'
+  // Radar grenade trails move continuously only while one is in flight.
+  const trail = activeTrailTime(round, t)
+  sig += `|${trail === 0 ? 0 : Math.ceil(trail * 12)}`
+  return sig
+}
+
 // 2D label scratch objects (reused every frame, zero allocations)
 const labelWorld = new THREE.Vector3()
 const labelTarget = new THREE.Vector3()
@@ -179,9 +325,18 @@ const camRight = new THREE.Vector3()
 const camMove = new THREE.Vector3()
 const camUp = new THREE.Vector3(0, 1, 0)
 
-// 2D label overlay throttle (ms) during playback; paused frames always draw.
-let lastLabelDrawAt = 0
-labelRaycaster.firstHitOnly = true
+// Per-player label occlusion cache: the BVH wall ray is the expensive part
+// of the label pass, and it only gates a boolean. While playing, each
+// player's ray is re-checked on a ~57 ms cadence staggered across frames
+// (at most LABEL_OCCLUSION_BUDGET raycasts per drawn frame); seek and x-ray
+// toggles clear the cache so labels snap back instantly. Paused frames
+// raycast directly (invalidate-driven one-shots, no budget needed).
+type LabelOcclusion = { checkedAt: number; occluded: boolean }
+const labelOcclusionCache = new Map<string, LabelOcclusion>()
+const LABEL_OCCLUSION_INTERVAL_MS = 57
+const LABEL_OCCLUSION_BUDGET = 3
+let labelOcclusionBudget = 0
+function clearLabelOcclusion() { labelOcclusionCache.clear() }
 const labelHits: THREE.Intersection[] = []
 // Audio wall occlusion: same MeshBVH-accelerated raycast against the map
 // mesh, probing listener ear -> source head (+48u) in Three.js space.
@@ -201,8 +356,11 @@ const LABEL_T_COLOR = '#f2c94c'
 // onto the label canvas. SVG sources rasterize once here instead of paying
 // WebKit's per-drawImage SVG decode every frame. The on-disk SVGs already
 // fill with white, so the blit yields crisp icons (2× oversampled).
-const labelIconCache = new Map<string, HTMLCanvasElement | null>()
-function getLabelIcon(src: string, onLoad?: () => void) {
+const labelIconCache = new Map<string, HTMLCanvasElement | null | false>()
+// Cached rasterized equipment icon. Contract: HTMLCanvasElement = ready,
+// null = still decoding, false = permanently failed (so badge builders can
+// distinguish "render provisionally and retry" from "drop this slot").
+function getLabelIcon(src: string, onLoad?: () => void): HTMLCanvasElement | null | false {
   let canvas = labelIconCache.get(src)
   if (canvas !== undefined) return canvas
   const img = new Image()
@@ -212,11 +370,11 @@ function getLabelIcon(src: string, onLoad?: () => void) {
     c.height = Math.max(1, img.naturalHeight * 2)
     const g = c.getContext('2d')
     if (g) g.drawImage(img, 0, 0, c.width, c.height)
-    labelIconCache.set(src, g ? c : null)
+    labelIconCache.set(src, g ? c : false)
     onLoad?.()
   }
   img.onload = rasterize
-  img.onerror = () => labelIconCache.set(src, null)
+  img.onerror = () => labelIconCache.set(src, false)
   img.src = src
   labelIconCache.set(src, null) // pending decode
   return null
@@ -272,21 +430,132 @@ function getLabelNameSprite(name: string, color: string): HTMLCanvasElement | nu
   return sprite
 }
 
-function drawPlayerLabels(api: SceneApi, canvas: HTMLCanvasElement, runtime: SceneRuntime) {
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return
-  const dpr = window.devicePixelRatio || 1
-  const w = canvas.clientWidth, h = canvas.clientHeight
-  if (!w || !h) return
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-  ctx.clearRect(0, 0, w, h)
+// Cached/staggered occlusion check for one label (see the cache block above).
+// Returns true when the label must be hidden behind a wall. When the frame's
+// raycast budget is exhausted or the cached value is still fresh, the stale
+// boolean is kept for that player (refreshed on a later frame).
+function labelOccluded(api: SceneApi, runtime: SceneRuntime, state: PlayerState, cam: THREE.PerspectiveCamera): boolean {
+  if (!api.mesh) return false
+  const now = performance.now()
+  const cached = labelOcclusionCache.get(state.steamId)
+  if (runtime.playing && cached && now - cached.checkedAt < LABEL_OCCLUSION_INTERVAL_MS) return cached.occluded
+  let occluded = false
+  labelTarget.set(state.x, state.z + 56 - 18 * (state.duck ?? 0), -state.y)
+  labelDir.copy(labelTarget).sub(cam.position)
+  const rayDist = labelDir.length()
+  if (rayDist > 0.001) {
+    if (runtime.playing && labelOcclusionBudget <= 0) return cached?.occluded ?? false
+    labelOcclusionBudget--
+    labelDir.multiplyScalar(1 / rayDist)
+    labelRaycaster.set(cam.position, labelDir)
+    labelRaycaster.far = rayDist - 12
+    labelHits.length = 0
+    // One BVH traversal against the merged solid collision mesh (falls
+    // back to the full map for the legacy mesh.bin.gz loader).
+    const hits = labelRaycaster.intersectObject(api.collisionMesh ?? api.mesh, true, labelHits)
+    labelRaycaster.far = Infinity
+    occluded = hits.length > 0 && hits[0].distance < rayDist - 12
+  }
+  labelOcclusionCache.set(state.steamId, { checkedAt: now, occluded })
+  return occluded
+}
 
+// ============================================================================
+// Player label HUD — pre-rendered badges on THREE.Sprite in a tiny ortho
+// pass. The old path cleared + redrew a full-viewport 1364x766 2D canvas
+// every frame (≈2.4 ms CPU + a ~4 MB/frame WebKitGTK layer composite).
+// Now each player's WHOLE badge (▼ + hp% + name + equipment strip) renders
+// once into a small cached offscreen canvas keyed by the player's discrete
+// state, uploaded as a CanvasTexture on a pooled Sprite; the per-frame work
+// is one projection + one position/scale write per visible player.
+// ============================================================================
+type LabelBadge = { canvas: HTMLCanvasElement; texture: THREE.CanvasTexture; w: number; h: number }
+const labelBadgeCache = new Map<string, LabelBadge>()
+const LABEL_BADGE_CACHE_MAX = 64
+// Per-steamId scratch badge for the provisional window (an equipment icon is
+// still decoding): re-rendered + re-uploaded each frame, never cached.
+const labelScratchBadges = new Map<string, LabelBadge>()
+type LabelSpriteEntry = { sprite: THREE.Sprite; material: THREE.SpriteMaterial; key: string }
+const labelSpritePool = new Map<string, LabelSpriteEntry>()
+const hudScene = new THREE.Scene()
+const hudCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -10, 10)
+let hudViewport = { w: 0, h: 0 }
+
+// Paints one badge at 2× into `canvas`: origin = the ▼ tip at
+// bottom-center, identical local layout to the old per-frame 2D path
+// (rows at -9 / -26 / -41).
+function paintLabelBadge(canvas: HTMLCanvasElement, state: PlayerState, color: string, name: string, icons: { img: HTMLCanvasElement; h: number; w: number }[], nameSprite: HTMLCanvasElement | null) {
+  const ctx = canvas.getContext('2d')!
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  // 2× supersample; the tip sits 1 local unit above the bottom edge.
+  ctx.setTransform(2, 0, 0, 2, canvas.width / 2, canvas.height - 2)
+  ctx.lineJoin = 'round'
+  ctx.miterLimit = 2
+  ctx.textAlign = 'center'
+  // Row 4 — ▼ marker, tip touching the head anchor.
+  ctx.beginPath()
+  ctx.moveTo(0, 0)
+  ctx.lineTo(-4.5, -6)
+  ctx.lineTo(4.5, -6)
+  ctx.closePath()
+  ctx.lineWidth = 1.5
+  ctx.strokeStyle = '#000000'
+  ctx.stroke()
+  ctx.fillStyle = color
+  ctx.fill()
+  // Row 3 — health percentage.
+  const hp = Math.max(0, Math.min(100, Math.round(state.health)))
+  ctx.font = '500 11px Arial, sans-serif'
+  ctx.textBaseline = 'bottom'
+  ctx.lineWidth = 2
+  ctx.strokeStyle = '#000000'
+  ctx.strokeText(`${hp}%`, 0, -9)
+  ctx.fillStyle = hp <= 25 ? '#ff4d4d' : '#d6e6f5'
+  ctx.fillText(`${hp}%`, 0, -9)
+  // Row 2 — name blitted from the cached outlined sprite.
+  if (nameSprite) {
+    const baseline = (nameSprite as NameSprite).baselineOffset ?? nameSprite.height / 2
+    ctx.drawImage(nameSprite, -nameSprite.width / 2, LABEL_NAME_BASELINE - baseline)
+  }
+  // Row 1 — equipment icon strip (defuser/C4 · grenades · main gun).
+  if (icons.length) {
+    let totalWidth = 0
+    for (const icon of icons) { icon.w = icon.h * (icon.img.width / icon.img.height); totalWidth += icon.w }
+    totalWidth += 3 * (icons.length - 1)
+    let x = -totalWidth / 2
+    for (const icon of icons) {
+      ctx.drawImage(icon.img, x, -41 - icon.h, icon.w, icon.h)
+      x += icon.w + 3
+    }
+  }
+}
+
+function badgeTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.minFilter = THREE.LinearFilter
+  tex.magFilter = THREE.LinearFilter
+  tex.generateMipmaps = false
+  return tex
+}
+
+function updatePlayerLabels(api: SceneApi, runtime: SceneRuntime) {
+  const w = hudViewport.w, h = hudViewport.h
+  if (!w || !h) return
+  if (hudCamera.right !== w / 2) {
+    hudCamera.left = -w / 2; hudCamera.right = w / 2
+    hudCamera.top = h / 2; hudCamera.bottom = -h / 2
+    hudCamera.updateProjectionMatrix()
+  }
   const mode = runtime.cameraMode
   const followedId = api.labelFollowId
   const followedSide = api.labelFollowedSide
   const cam = api.camera
   const bombCarrierId = api.bombCarrierId
-
+  // Per-frame raycast budget for the staggered occlusion cache.
+  labelOcclusionBudget = LABEL_OCCLUSION_BUDGET
+  const shown = new Set<string>()
   for (const state of api.labelPlayers) {
     if (!state.alive) continue
     if (mode === 'pov' && state.steamId === followedId) continue
@@ -297,101 +566,104 @@ function drawPlayerLabels(api: SceneApi, canvas: HTMLCanvasElement, runtime: Sce
     const dist = cam.position.distanceTo(labelTarget)
     labelWorld.copy(labelTarget).project(cam)
     if (labelWorld.z > 1 || labelWorld.z < -1) continue
-    const sx = (labelWorld.x * 0.5 + 0.5) * w
-    const sy = (-labelWorld.y * 0.5 + 0.5) * h
-    if (sx < -120 || sx > w + 120 || sy < -120 || sy > h + 120) continue
+    const ox = labelWorld.x * w / 2, oy = labelWorld.y * h / 2
+    if (ox < -140 || ox > w + 140 || oy < -140 || oy > h + 140) continue
 
     // CS2 visibility rule: occluded labels are hidden unless x-ray is on.
+    // The wall probe itself is cached/staggered per player while playing.
     if (!runtime.xrayEnabled && api.mesh && (mode !== 'pov' || state.side !== followedSide)) {
-      labelTarget.set(state.x, state.z + 56 - 18 * (state.duck ?? 0), -state.y)
-      labelDir.copy(labelTarget).sub(cam.position)
-      const rayDist = labelDir.length()
-      if (rayDist > 0.001) {
-        labelDir.multiplyScalar(1 / rayDist)
-        labelRaycaster.set(cam.position, labelDir)
-        labelRaycaster.far = rayDist - 12
-        labelHits.length = 0
-        // One BVH traversal against the merged solid collision mesh (falls
-        // back to the full map for the legacy mesh.bin.gz loader).
-        const hits = labelRaycaster.intersectObject(api.collisionMesh ?? api.mesh, true, labelHits)
-        labelRaycaster.far = Infinity
-        if (hits.length > 0 && hits[0].distance < rayDist - 12) continue
-      }
+      if (labelOccluded(api, runtime, state, cam)) continue
     }
-
+    shown.add(state.steamId)
     const meta = api.labelNames.get(state.steamId)
     const name = meta?.name ?? 'Player'
     const color = state.side === 'CT' ? LABEL_CT_COLOR : LABEL_T_COLOR
-
     const scale = THREE.MathUtils.clamp(1.15 - (dist - 200) / 2200 * 0.55, 0.55, 1.15)
-    ctx.save()
-    ctx.translate(sx, sy)
-    ctx.scale(scale, scale)
-    ctx.lineJoin = 'round'
-    ctx.miterLimit = 2
-    ctx.textAlign = 'center'
-
-    // Row 4 — ▼ marker, tip touching the head anchor.
-    ctx.beginPath()
-    ctx.moveTo(0, 0)
-    ctx.lineTo(-4.5, -6)
-    ctx.lineTo(4.5, -6)
-    ctx.closePath()
-    ctx.lineWidth = 1.5
-    ctx.strokeStyle = '#000000'
-    ctx.stroke()
-    ctx.fillStyle = color
-    ctx.fill()
-
-    // Row 3 — health percentage.
-    const hp = Math.max(0, Math.min(100, Math.round(state.health)))
-    ctx.font = '500 11px Arial, sans-serif'
-    ctx.textBaseline = 'bottom'
-    ctx.lineWidth = 2
-    ctx.strokeStyle = '#000000'
-    ctx.strokeText(`${hp}%`, 0, -9)
-    ctx.fillStyle = hp <= 25 ? '#ff4d4d' : '#d6e6f5'
-    ctx.fillText(`${hp}%`, 0, -9)
-
-    // Row 2 — player name, blitted from the cached outlined sprite. The
-    // sprite stores its internal baseline offset, so the glyphs' baseline
-    // (visible bottom edge incl. stroke) lands exactly on the row anchor.
-    const nameSprite = getLabelNameSprite(name, color)
-    if (nameSprite) {
-      const baseline = (nameSprite as NameSprite).baselineOffset ?? nameSprite.height / 2
-      ctx.drawImage(nameSprite, -nameSprite.width / 2, LABEL_NAME_BASELINE - baseline)
-    } else {
-      ctx.font = LABEL_NAME_FONT
-      ctx.lineWidth = 2.5
-      ctx.textBaseline = 'alphabetic'
-      ctx.strokeStyle = '#000000'
-      ctx.strokeText(name, 0, LABEL_NAME_BASELINE)
-      ctx.fillStyle = color
-      ctx.fillText(name, 0, LABEL_NAME_BASELINE)
-    }
-
-    // Row 1 — equipment icon strip (defuser/C4 · grenades · main gun).
+    // Equipment icon strip sources (defuser/C4 · grenades · main gun) — the
+    // src list IS the discrete gear key. false = permanently failed; null =
+    // still decoding (the badge renders provisionally until it resolves).
+    const iconSrcs: string[] = []
+    let provisional = false
     const icons: { img: HTMLCanvasElement; h: number; w: number }[] = []
-    const push = (src: string, h: number) => {
+    const push = (src: string, iconH: number) => {
+      iconSrcs.push(src)
       const img = getLabelIcon(src, () => api.invalidate())
-      if (img) icons.push({ img, h, w: 0 })
+      if (img === null) { provisional = true; return }
+      if (img === false) return
+      icons.push({ img, h: iconH, w: 0 })
     }
     if (state.side === 'CT' && state.defuser) push('/icons/cs2/defuser.svg', 12)
     else if (state.steamId === bombCarrierId || state.weapon === 'C4') push('/icons/cs2/c4.svg', 12)
     for (const g of state.grenades ?? []) { const src = equipmentIcon(g); if (src) push(src, 12) }
     const gun = rosterGun(state)
     if (gun !== '--') { const src = equipmentIcon(gun); if (src) push(src, 14) }
+    const nameSprite = getLabelNameSprite(name, color)
+    // Badge size: widest row + margin; 58 local units tall, 2× supersampled.
+    const nameW = nameSprite?.width ?? 0
+    let iconsW = 0
     if (icons.length) {
-      let totalWidth = 0
-      for (const icon of icons) { icon.w = icon.h * (icon.img.width / icon.img.height); totalWidth += icon.w }
-      totalWidth += 3 * (icons.length - 1)
-      let x = -totalWidth / 2
-      for (const icon of icons) {
-        ctx.drawImage(icon.img, x, -41 - icon.h, icon.w, icon.h)
-        x += icon.w + 3
-      }
+      iconsW = -3
+      for (const icon of icons) iconsW += icon.h * (icon.img.width / icon.img.height) + 3
     }
-    ctx.restore()
+    const widthLocal = Math.max(30, nameW, iconsW) + 8
+    const W = Math.ceil(widthLocal * 2), H = 120
+    const key = `${state.side}|${Math.round(state.health)}|${name}|${iconSrcs.join(',')}`
+    let entry: LabelSpriteEntry | undefined = labelSpritePool.get(state.steamId)
+    if (!entry) {
+      const material = new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false })
+      const sprite = new THREE.Sprite(material)
+      sprite.renderOrder = 10
+      hudScene.add(sprite)
+      entry = { sprite, material, key: '' }
+      labelSpritePool.set(state.steamId, entry)
+    }
+    if (entry.key !== key) {
+      entry.key = key
+      let badge = labelBadgeCache.get(key)
+      if (badge) {
+        // LRU refresh
+        labelBadgeCache.delete(key); labelBadgeCache.set(key, badge)
+        entry.material.map = badge.texture
+      } else if (provisional) {
+        let scratch = labelScratchBadges.get(state.steamId)
+        if (!scratch || scratch.canvas.width !== W) {
+          if (scratch) scratch.texture.dispose()
+          const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H
+          scratch = { canvas, texture: badgeTexture(canvas), w: W, h: H }
+          labelScratchBadges.set(state.steamId, scratch)
+        }
+        paintLabelBadge(scratch.canvas, state, color, name, icons, nameSprite)
+        scratch.texture.needsUpdate = true
+        entry.material.map = scratch.texture
+      } else {
+        const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H
+        badge = { canvas, texture: badgeTexture(canvas), w: W, h: H }
+        paintLabelBadge(canvas, state, color, name, icons, nameSprite)
+        labelBadgeCache.set(key, badge)
+        while (labelBadgeCache.size > LABEL_BADGE_CACHE_MAX) {
+          const oldest = labelBadgeCache.keys().next().value as string | undefined
+          if (oldest === undefined) break
+          const old = labelBadgeCache.get(oldest)!
+          old.texture.dispose()
+          labelBadgeCache.delete(oldest)
+        }
+        entry.material.map = badge.texture
+      }
+      entry.material.needsUpdate = true
+    }
+
+    const cssH = H / 2, cssW = W / 2
+    entry.sprite.scale.set(cssW * scale, cssH * scale, 1)
+    // The badge's ▼ tip lands on the head anchor: the sprite center sits
+    // half a badge height above it (ortho y grows up).
+    entry.sprite.position.set(ox, oy + cssH * scale / 2, 0)
+    entry.sprite.visible = true
+  }
+  for (const [steamId, entry] of labelSpritePool) {
+    if (!shown.has(steamId)) {
+      entry.sprite.visible = false
+      entry.key = '' // rebuild the badge on re-show (state may have changed)
+    }
   }
 }
 
@@ -506,6 +778,10 @@ const radarPlayerScratch: PlayerState[] = []
 const radarPoseScratch = new Map<string, PlayerMotion>()
 const listenerPlayerScratch: PlayerState[] = []
 const listenerPoseScratch = new Map<string, PlayerMotion>()
+// Scratch for the playback step's discrete-HUD signature sample (separate
+// from the listener scratch above — both fill inside the same frame).
+const hudSigPlayers: PlayerState[] = []
+const hudSigPoses = new Map<string, PlayerMotion>()
 
 function motionFrameAt(round: Round | undefined, t: number): MotionFrame | undefined {
   const frames=round?.motion??[];if(!frames.length)return undefined
@@ -591,7 +867,7 @@ function ensureBombModel(api: SceneApi) {
         // (~3.5u), additive so it glows over the bomb body.
         const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
           map: tex, color: '#ff2a1a', transparent: true, opacity: 0,
-          blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
+          blending: THREE.AdditiveBlending, depthWrite: false, depthTest: true,
         }))
         sprite.scale.setScalar(3.5)
         sprite.visible = false
@@ -977,7 +1253,10 @@ function App() {
   },[])
   useEffect(()=>{
     const onError=(event:ErrorEvent)=>reportError(event.message||'Uncaught application error',{stage:'Window error',errorName:event.error?.name??'Error',errorStack:event.error?.stack??''})
-    const onRejection=(event:PromiseRejectionEvent)=>{const err=event.reason instanceof Error?event.reason:new Error(String(event.reason));reportError(err.message||'Unhandled promise rejection',{stage:'Unhandled promise rejection',errorName:err.name,errorStack:err.stack??''})}
+    // Preserve the load phase the rejection interrupted: the old handler
+    // overwrote the stage, hiding WHICH call rejected (e.g. a WebKitGTK
+    // InvalidStateError from a fullscreen request during a long parse).
+    const onRejection=(event:PromiseRejectionEvent)=>{const err=event.reason instanceof Error?event.reason:new Error(String(event.reason));const phase=errorDiagnostic.current.stage;reportError(err.message||'Unhandled promise rejection',{stage:`Unhandled promise rejection during: ${phase||'(no phase recorded)'}`,errorName:err.name,errorStack:err.stack??''})}
     window.addEventListener('error',onError)
     window.addEventListener('unhandledrejection',onRejection)
     return()=>{window.removeEventListener('error',onError);window.removeEventListener('unhandledrejection',onRejection)}
@@ -994,6 +1273,14 @@ function App() {
     setMasterVolume(audioEngine.current.getMasterVolume())
   }
   const [time, setTime] = useState(0)
+  // Playback transport refs: the seek slider + timecode follow the clock
+  // through the imperative tick store (emitPlaybackTime) with no React
+  // re-render; hudSigRef gates the 12 Hz setTime to discrete HUD changes
+  // (hudTickSignature) so App/UtilityPanel/static chrome stop re-rendering
+  // at 12 Hz during playback.
+  const seekSliderRef=useRef<HTMLInputElement>(null)
+  const timecodeRef=useRef<HTMLSpanElement>(null)
+  const hudSigRef=useRef('')
   const [filter, setFilter] = useState('all')
   const [roundFilter, setRoundFilter] = useState('all')
   const [isDropping,setIsDropping]=useState(false)
@@ -1050,14 +1337,14 @@ function App() {
   // Per-frame pass counters captured in render() (world + viewmodel passes
   // are two render() calls; renderer.info accumulates across both).
   const renderPassRef=useRef<{pass1:{calls:number;tris:number};pass2:{calls:number;tris:number}}>({pass1:{calls:0,tris:0},pass2:{calls:0,tris:0}})
-  const fpsStatsRef=useRef<FpsStats>({enabled:false,startedAt:0,endedAt:0,sampleStart:0,sampleFrames:0,frames:0,current:0,average:0,min:Infinity,max:0,playingFrames:0,playingMs:0,pausedFrames:0,pausedMs:0,motionTickTransitions:0,repeatedPoseFrames:0,skippedMotionTicks:0,followedTransformChanges:0,playbackClockAdvances:0,playbackClockSameRenders:0,playbackTimelineDelta:0,lastClockTime:null,lastMotionRound:null,lastMotionTick:null,lastFollowId:"",lastFollowTransform:null,rafIntervals:[]})
+  const fpsStatsRef=useRef<FpsStats>({enabled:false,startedAt:0,endedAt:0,sampleStart:0,sampleFrames:0,frames:0,current:0,average:0,min:Infinity,max:0,playingFrames:0,playingMs:0,pausedFrames:0,pausedMs:0,motionTickTransitions:0,repeatedPoseFrames:0,skippedMotionTicks:0,followedTransformChanges:0,playbackClockAdvances:0,playbackClockSameRenders:0,playbackTimelineDelta:0,lastClockTime:null,lastMotionRound:null,lastMotionTick:null,lastFollowId:"",lastFollowTransform:null,rafIntervals:[],stageMs:{scene:[],world:[],vm:[],labels:[]}})
   const [cameraMode, setCameraMode] = useState<'pov'|'follow'|'tactical'|'free'>('pov')
   // Surfaces revision: bumped when the map's .surfaces.bin.gz finishes loading
   // so soundCues recomputes — until then resolveSurface() returns null and
   // every footstep stays on the legacy concrete fallback instead of the real
   // per-surface soundevents.
   const [surfacesRev, setSurfacesRev] = useState(0)
-  const [xrayEnabled, setXrayEnabled] = useState(true)
+  const [xrayEnabled, setXrayEnabled] = useState(false)
   const [topChromeVisible,setTopChromeVisible]=useState(true)
   const [bottomChromeVisible,setBottomChromeVisible]=useState(true)
   const topChromeTimer=useRef<number|undefined>(undefined)
@@ -1092,7 +1379,6 @@ function App() {
   },[])
   const inputRef = useRef<HTMLInputElement>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
-  const labelsCanvasRef = useRef<HTMLCanvasElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<HTMLDivElement>(null)
   const radarMapRef = useRef<HTMLDivElement>(null)
@@ -1214,7 +1500,11 @@ function App() {
             summary=decodeMsgpack(arr) as ReplaySummary
           }
         }
-      }catch{ /* cache miss, fall through to parse */ }
+      }catch(e){
+        // Cache miss/corruption falls through to a fresh parse; log so a
+        // poisoned cache entry is visible instead of silently re-parsing.
+        console.warn('[demo] cached summary unreadable, parsing fresh',e)
+      }
 
       if(!summary){
         // 2) Parse
@@ -1342,7 +1632,14 @@ function App() {
     lookOffset.current={yaw:0,pitch:0}
     setPlaying(false)
     let round = roundCacheRef.current.get(row.roundIndex) ?? null
-    if (!round) round = await fetchRound(row.roundIndex)
+    if (!round) {
+      try { round = await fetchRound(row.roundIndex) }
+      catch (e) {
+        const err = e instanceof Error ? e : new Error(String(e))
+        reportError(`Round ${row.roundIndex + 1} could not be loaded: ${err.message}`, { stage: 'Throw watch', errorName: err.name, errorStack: err.stack ?? '' })
+        return
+      }
+    }
     const roundStart = round?.frames[0]?.t ?? 0
     seekTo(Math.max(roundStart, releaseTime - 2))
   },[fetchRound])
@@ -1375,7 +1672,7 @@ function App() {
     lookOffset.current={yaw:0,pitch:0}
   }
 
-  function seekTo(value:number){timeRef.current=value;setTime(value)}
+  function seekTo(value:number){timeRef.current=value;setTime(value);clearLabelOcclusion()}
 
   const activeRoundIndex = selected?.roundIndex ?? roundIndex
   activeRoundIndexRef.current = activeRoundIndex
@@ -1385,7 +1682,7 @@ function App() {
     if (idx < 0 || idx >= replaySummary.rounds.length) { setActiveRound(null); return }
     const prefetchNext = () => {
       const next = idx + 1
-      if (next < replaySummary.rounds.length && !roundCacheRef.current.has(next)) setTimeout(() => { void fetchRound(next) }, 150)
+      if (next < replaySummary.rounds.length && !roundCacheRef.current.has(next)) setTimeout(() => { fetchRound(next).catch(err=>console.warn('[demo] round prefetch failed',err)) }, 150)
     }
     const cached = roundCacheRef.current.get(idx)
     if (cached) { cacheRound(idx,cached); setActiveRound(cached); prefetchNext(); return }
@@ -1608,6 +1905,21 @@ function App() {
   },[replaySummary])
   const roundEnd=activeRound?.frames.at(-1)?.t ?? activeRound?.postEndTick ?? 1
   const freezeDuration=activeRound&&replaySummary?Math.max(0,(activeRound.startTick-activeRound.freezeStartTick)/replaySummary.demoTickRate):15
+  // Transport subscription: every rendered playback frame updates the seek
+  // slider + timecode directly from the tick store. While the user drags the
+  // slider (:active) the store stands down so the thumb never fights the
+  // pointer; paused frames never tick (React renders the seeked value).
+  useEffect(()=>{
+    const update=(t:number)=>{
+      const slider=seekSliderRef.current
+      if(slider&&!slider.matches(':active'))slider.value=String(Math.min(t,roundEnd))
+      const code=timecodeRef.current
+      if(code)code.textContent=`${formatClock(t)} / ${formatClock(roundEnd)}`
+    }
+    playbackTickListeners.add(update)
+    update(timeRef.current)
+    return()=>{playbackTickListeners.delete(update)}
+  },[roundEnd])
   const liveElapsed=Math.max(0,time-freezeDuration)
   const decisionTime=activeRound&&replaySummary?(activeRound.decidedTick-activeRound.freezeStartTick)/replaySummary.demoTickRate:Infinity
   // Single forward scan over the round's time-sorted event list, stopping at
@@ -1891,14 +2203,33 @@ function App() {
     const row=throws.find(x=>x.meta.number===meta.number)
     setSelected(row??null)
     setPlaying(false)
-    const round = await fetchRound(next)
+    let round:Round|null=null
+    try{
+      round = await fetchRound(next)
+    }catch(e){
+      const err=e instanceof Error?e:new Error(String(e))
+      reportError(`Round ${meta?.number??next} could not be loaded: ${err.message}`,{stage:'Round switch',errorName:err.name,errorStack:err.stack??''})
+      seekTo(0)
+      return
+    }
     if(!round){ seekTo(0); return }
     seekTo(round.frames[0]?.t??0)
     if(row){ setFollowId(row.path.throwerSteamId??''); setCameraMode('pov') }
     else { const firstAlive=round.frames.flatMap(frame=>frame.players).find(player=>player.alive); setFollowId(firstAlive?.steamId??replaySummary.players[0]?.steamId??''); setCameraMode('pov') }
   }
   function changeRound(direction:number) { gotoRound(roundIndex+direction) }
-  async function toggleFullscreen(){const target=viewerRef.current;if(!target)return;if(document.fullscreenElement)await document.exitFullscreen();else await target.requestFullscreen()}
+  // WebKitGTK rejects exitFullscreen()/requestFullscreen() with
+  // InvalidStateError when the document isn't activatable (e.g. pressed
+  // while a large demo parse keeps the view busy) — a benign user action,
+  // so log to console instead of surfacing the error banner.
+  async function toggleFullscreen(){
+    const target=viewerRef.current
+    if(!target)return
+    try{
+      if(document.fullscreenElement)await document.exitFullscreen()
+      else await target.requestFullscreen()
+    }catch(err){console.warn('[app] fullscreen toggle rejected',err)}
+  }
 
   useEffect(()=>{
     const handler=(event:KeyboardEvent)=>{
@@ -1917,7 +2248,7 @@ function App() {
       const releaseFocus=()=>{const el=document.activeElement;if(el instanceof HTMLButtonElement||el instanceof HTMLSelectElement||(el instanceof HTMLInputElement&&el.type==='range'))el.blur()}
       if(event.code==='Space'||key===' '){event.preventDefault();event.stopPropagation();releaseFocus();if(!event.repeat)togglePlayback();return}
       if(key==='f'){event.preventDefault();event.stopPropagation();releaseFocus();if(!event.repeat)void toggleFullscreen();return}
-      if(key==='x'){event.preventDefault();event.stopPropagation();releaseFocus();if(!event.repeat)setXrayEnabled(v=>!v);return}
+      if(key==='x'){event.preventDefault();event.stopPropagation();releaseFocus();if(!event.repeat){setXrayEnabled(v=>!v);clearLabelOcclusion()}return}
       if(cameraMode==='free'&&['w','a','s','d','shift'].includes(key)){movementKeys.current.add(key);event.preventDefault();event.stopPropagation();return}
       if(key==='arrowup'||key==='arrowdown'){event.preventDefault();event.stopPropagation();releaseFocus();const rt=runtimeRef.current;const list=(replaySummary?.players??[]).filter(p=>samplePlayers(rt.round,rt.timeRef.current).find(s=>s.steamId===p.steamId)?.alive);if(list.length){const cur=list.findIndex(p=>p.steamId===followId);const next=cur<0?0:(cur+(key==='arrowup'?1:-1)+list.length)%list.length;setFollowId(list[next].steamId);if(cameraMode!=='pov')setCameraMode('pov')}}
       else if(key==='arrowleft'||key==='arrowright'){event.preventDefault();event.stopPropagation();releaseFocus();if(event.shiftKey)changeRound(key==='arrowleft'?-1:1);else seekTo(Math.max(0,Math.min(roundEnd,timeRef.current+(key==='arrowleft'?-5:5))))}
@@ -1959,9 +2290,16 @@ function App() {
     // viewmodel meshes live on layer 1, the world on layer 0.
     const vmCamera = new THREE.PerspectiveCamera(VIEWMODEL_CAMERA_FOV, 1, 1, 12000)
     vmCamera.layers.set(1)
-    scene.add(vmCamera)
+    // The viewmodel lives in its own scene: the old dual-pass rendered the
+    // whole WORLD scene with vmCamera and skipped layer-0 objects per object,
+    // which still traversed + matrix-updated all 300+ map chunks every frame.
+    // vmScene holds only the rig (10-30 objects).
+    const vmScene = new THREE.Scene()
+    vmScene.add(vmCamera)
     const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', alpha: false })
     renderer.autoClear = false
+    // Static map is never shadowed (baked lighting): keep the shadow pass off.
+    renderer.shadowMap.enabled = false
     const controls=new OrbitControls(camera,renderer.domElement);controls.enabled=false;controls.enableDamping=true;controls.dampingFactor=.08;controls.addEventListener('change',()=>{if(controls.enabled)api.invalidate()})
     renderer.setPixelRatio(1); renderer.outputColorSpace = THREE.SRGBColorSpace
     // A frame is TWO render() calls (world pass + viewmodel pass); autoReset
@@ -1989,14 +2327,7 @@ function App() {
       renderer.setSize(w, h, false)
       camera.aspect = w / h; camera.updateProjectionMatrix()
       vmCamera.aspect = w / h; vmCamera.updateProjectionMatrix()
-      const lc = labelsCanvasRef.current
-      if (lc) {
-        const dpr = window.devicePixelRatio || 1
-        const lw = Math.round(w * dpr), lh = Math.round(h * dpr)
-      lc.style.width = w+'px'
-      lc.style.height = h+'px'
-        if (lc.width !== lw || lc.height !== lh) { lc.width = lw; lc.height = lh }
-      }
+      hudViewport = { w, h } // the label badge sprites' ortho frustum
       sceneApi.current?.invalidate()
     }
     const observer = new ResizeObserver(resize); observer.observe(host); resize()
@@ -2014,7 +2345,7 @@ function App() {
     bombGroup.userData.ledY = 10
     scene.add(bombGroup)
     // Warm the world bomb model so the box fallback shows for at most one frame.
-    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, collisionMesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined,lastDemoT:-1, lastVmFov:-1, hideViewmodelForScope:false, bombMesh: bombGroup, bombGlow: null, kitTemplate: null, kitMeshes: new Map() }
+    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, collisionMesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined,lastDemoT:-1, lastVmFov:-1, hideViewmodelForScope:false, bombMesh: bombGroup, bombGlow: null, kitTemplate: null, kitMeshes: new Map(), detailCullMeshes: [], pvs: null }
     ensureBombModel(api)
     // Warm the defuser kit model too, so the first dropped kit never waits on
     // a network fetch that starts only when a CT with a kit dies.
@@ -2033,8 +2364,14 @@ function App() {
     // KTX2 decode support must be probed before any viewmodel loads.
     initKTX2(renderer)
     api.viewmodel = viewmodels
-    scene.add(camera)
-    viewmodels.attach(camera)
+    viewmodels.attach(vmCamera)
+    // The vm scene needs its own lights (objects can only be in one parent;
+    // the world hemi+sun stay with `scene`). Same direction/intensity as the
+    // world pair, and enabled on the viewmodel layer.
+    const vmHemi = new THREE.HemisphereLight(0xcce4ff, 0x35302a, 2.1)
+    vmHemi.layers.enable(1); vmScene.add(vmHemi)
+    const vmSun = new THREE.DirectionalLight(0xffe5c4, 2.3); vmSun.position.set(-700, 1500, 800)
+    vmSun.layers.enable(1); vmScene.add(vmSun)
     // Eagerly load every weapon model behind a startup loading screen so
     // demo playback never stalls on a first-time load (each GLB now carries
     // both arm sets, ~10-20 MB; ensure() reuses the same promises, so lazy
@@ -2099,7 +2436,27 @@ function App() {
       const pausedSeekDelta=runtime.playing?0:Math.max(-5,Math.min(5,runtime.timeRef.current-api.lastDemoT))
       const demoDt=runtime.playing?dt*runtime.speed:pausedSeekDelta
       api.lastDemoT=runtime.timeRef.current
+      // Per-stage frame timing for the FPS log (only while monitoring).
+      const stats=fpsStatsRef.current
+      const measure=runtime.fpsEnabled&&stats.enabled
+      const tScene=measure?performance.now():0
       updateSceneFrame(api,runtime,dt,demoDt);if(controls.enabled)controls.update()
+      if(measure)pushStage(stats.stageMs.scene,performance.now()-tScene)
+      // Detail-only distance cull (mapChunks): MASK + small-prop chunks drop
+      // past ~2400u — a plain sphere test against the camera position, after
+      // the camera pose is final and before the world pass. Structural
+      // geometry is untouched, so long sightlines stay sharp with no fog.
+      const cullMeshes=api.detailCullMeshes
+      if(cullMeshes.length){
+        const px=camera.position.x,py=camera.position.y,pz=camera.position.z
+        for(const entry of cullMeshes){
+          const dx=entry.x-px,dy=entry.y-py,dz=entry.z-pz
+          entry.mesh.visible=dx*dx+dy*dy+dz*dz<entry.r2
+        }
+      }
+      // PVS: conservative cell occlusion for structural chunks (budgeted,
+      // cached per 300x160x300u cell — cheap steady-state).
+      api.pvs?.update(camera.position.x,camera.position.y,camera.position.z)
       // Radar markers at 30 Hz (registered by the marker effect).
       if(now-lastMarkerAt>=33){lastMarkerAt=now;radarMarkersRef.current?.()}
       // Dual pass: world, then depth-cleared viewmodel pass. The viewmodel
@@ -2108,7 +2465,9 @@ function App() {
       vmCamera.position.copy(camera.position); vmCamera.quaternion.copy(camera.quaternion)
       renderer.info.reset()
       renderer.clear()
+      const tWorld=measure?performance.now():0
       renderer.render(scene,camera)
+      if(measure)pushStage(stats.stageMs.world,performance.now()-tWorld)
       const pass1Calls=renderer.info.render.calls, pass1Tris=renderer.info.render.triangles
       // The scene background would be repainted by the second render call
       // and wipe the world pass — suppress it for the viewmodel pass.
@@ -2116,16 +2475,17 @@ function App() {
       scene.background = null
       // Scoped snipers render no viewmodel pass at all (the scope overlay
       // replaces the gun, like the game).
+      const tVm=measure?performance.now():0
       if (!api.hideViewmodelForScope) {
         renderer.clearDepth()
-        renderer.render(scene,vmCamera)
+        renderer.render(vmScene,vmCamera)
       }
+      if(measure)pushStage(stats.stageMs.vm,performance.now()-tVm)
       scene.background = sceneBackground
       const infoNow=renderer.info.render
       // Only read when the FPS overlay is on; skip the object churn otherwise.
       if(runtime.fpsEnabled)renderPassRef.current={pass1:{calls:pass1Calls,tris:pass1Tris},pass2:{calls:infoNow.calls-pass1Calls,tris:infoNow.triangles-pass1Tris}}
-      const stats=fpsStatsRef.current
-      if(runtime.fpsEnabled&&stats.enabled){stats.frames++;stats.sampleFrames++;if(stats.rafIntervals.length<480)stats.rafIntervals.push(frameMs);if(runtime.playing){stats.playingFrames++;stats.playingMs+=frameMs;const clockTime=runtime.timeRef.current;if(stats.lastClockTime===null)stats.lastClockTime=clockTime;else if(clockTime>stats.lastClockTime){stats.playbackClockAdvances++;stats.playbackTimelineDelta+=clockTime-stats.lastClockTime;stats.lastClockTime=clockTime}else if(clockTime===stats.lastClockTime)stats.playbackClockSameRenders++}else{stats.pausedFrames++;stats.pausedMs+=frameMs;stats.lastClockTime=null}const sampleMs=now-stats.sampleStart;if(sampleMs>=500){stats.current=stats.sampleFrames*1000/sampleMs;stats.average=stats.frames*1000/Math.max(1,now-stats.startedAt);stats.min=Math.min(stats.min,stats.current);stats.max=Math.max(stats.max,stats.current);stats.sampleFrames=0;stats.sampleStart=now;setFpsDisplay({current:stats.current,average:stats.average})}}
+      if(measure){stats.frames++;stats.sampleFrames++;if(stats.rafIntervals.length<480)stats.rafIntervals.push(frameMs);if(runtime.playing){stats.playingFrames++;stats.playingMs+=frameMs;const clockTime=runtime.timeRef.current;if(stats.lastClockTime===null)stats.lastClockTime=clockTime;else if(clockTime>stats.lastClockTime){stats.playbackClockAdvances++;stats.playbackTimelineDelta+=clockTime-stats.lastClockTime;stats.lastClockTime=clockTime}else if(clockTime===stats.lastClockTime)stats.playbackClockSameRenders++}else{stats.pausedFrames++;stats.pausedMs+=frameMs;stats.lastClockTime=null}const sampleMs=now-stats.sampleStart;if(sampleMs>=500){stats.current=stats.sampleFrames*1000/sampleMs;stats.average=stats.frames*1000/Math.max(1,now-stats.startedAt);stats.min=Math.min(stats.min,stats.current);stats.max=Math.max(stats.max,stats.current);stats.sampleFrames=0;stats.sampleStart=now;setFpsDisplay({current:stats.current,average:stats.average})}}
       if(runtime.fpsEnabled&&stats.enabled&&runtime.playing&&runtime.round){
         const round=runtime.round,poseFrame=motionFrameAt(round,runtime.timeRef.current)
         const fallbackFrames=round.frames;let lo=0,hi=fallbackFrames.length;while(lo<hi){const mid=(lo+hi)>>>1;if(fallbackFrames[mid].t<=runtime.timeRef.current)lo=mid+1;else hi=mid}
@@ -2147,18 +2507,15 @@ function App() {
         else if(transform&&stats.lastFollowTransform&&transform!==stats.lastFollowTransform)stats.followedTransformChanges++
         stats.lastFollowTransform=transform
       }
-      const lc = labelsCanvasRef.current
-      if (lc) {
-        // The full-viewport 2D overlay is expensive to composite over WebGL in
-        // WebKitGTK: during playback throttle the label pass (incl. its BVH
-        // occlusion rays) to ~30 Hz. Paused/idle frames are invalidate-driven
-        // one-shots (seek, camera move, state edits) — always draw those.
-        const now = performance.now()
-        if (!runtime.playing || now - lastLabelDrawAt >= 33) {
-          lastLabelDrawAt = now
-          drawPlayerLabels(api, lc, runtime)
-        }
-      }
+      // HUD pass: pre-rendered player badge sprites in a tiny ortho scene.
+      // Replaces the full-viewport 2D overlay canvas (its per-frame clear +
+      // redraw AND WebKit's ~4 MB layer composite are gone); the BVH wall
+      // probe stays cached/staggered per player (labelOcclusionCache).
+      const tLabels=measure?performance.now():0
+      updatePlayerLabels(api,runtime)
+      renderer.clearDepth()
+      renderer.render(hudScene,hudCamera)
+      if(measure)pushStage(stats.stageMs.labels,performance.now()-tLabels)
 
       // Continuous loop only while there is motion (playback or free-camera
       // input); a paused/idle scene renders on invalidate() alone. The
@@ -2203,7 +2560,7 @@ function App() {
       return blocked/probes.length
     })
     api.invalidate()
-    return () => { cancelAnimationFrame(api.raf);audioEngine.current?.setOccluder(null);api.viewmodel?.dispose(camera);observer.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointercancel',onUp);controls.dispose();renderer.dispose();if(labelsCanvasRef.current){labelsCanvasRef.current.remove();labelsCanvasRef.current=null}host.removeChild(renderer.domElement);api.kitTemplate?.geometry.dispose();(api.kitTemplate?.material as THREE.Material|undefined)?.dispose();api.kitTemplate=null;api.kitMeshes.clear();defuserModelLoad=null;sceneApi.current=null }
+    return () => { cancelAnimationFrame(api.raf);audioEngine.current?.setOccluder(null);api.viewmodel?.dispose(vmCamera);observer.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointercancel',onUp);controls.dispose();renderer.dispose();host.removeChild(renderer.domElement);api.kitTemplate?.geometry.dispose();(api.kitTemplate?.material as THREE.Material|undefined)?.dispose();api.kitTemplate=null;api.kitMeshes.clear();defuserModelLoad=null;sceneApi.current=null }
   }, [])
 
   // Refill the per-player viewmodel settings whenever a replaySummary loads.
@@ -2351,8 +2708,13 @@ function App() {
       // Split the joined map meshes into spatial chunks LAST: the collision
       // merge above keyed vertices by whole-mesh geometry, which chunking
       // would duplicate. Chunking replaces large meshes with per-cell meshes
-      // that share the source attributes.
-      chunkMapMeshes(object)
+      // that share the source attributes; it also tags detail-only meshes
+      // (MASK material / merged small props) for the per-frame distance cull.
+      const chunks = chunkMapMeshes(object)
+      api.detailCullMeshes = chunks.detail
+      // Coarse-grid PVS over the structural chunks (conservative BVH cell
+      // occlusion — hides only whole-rooms-behind-walls, never a sightline).
+      api.pvs = new ChunkPvs(collision, chunks.structural)
       object.traverse(o => { o.matrixAutoUpdate = false })
       return object
     }
@@ -2463,6 +2825,8 @@ function App() {
 
   useEffect(() => {
     if(!playing||!activeRound)return
+    const hudPlayerId=followId||selected?.path.throwerSteamId||''
+    hudSigRef.current='' // force one render on (re)install so stale sigs never pin a stale HUD
     let last=performance.now(),uiTick=0
     const end=activeRound.frames.at(-1)?.t??time
     let cueIndex=soundCues.findIndex(cue=>cue.t>timeRef.current)
@@ -2502,7 +2866,7 @@ function App() {
           }
         }
         while(cueIndex<soundCues.length&&soundCues[cueIndex].t<=next){
-          if(soundCues[cueIndex].t>current)void audioEngine.current?.play(soundCues[cueIndex],listener)
+          if(soundCues[cueIndex].t>current)void audioEngine.current?.play(soundCues[cueIndex],listener)?.catch?.((err:unknown)=>console.warn('[demo-audio] cue failed',err))
           cueIndex++
         }
         while(effectIndex<damageEffects.length&&damageEffects[effectIndex].t<=next){
@@ -2521,16 +2885,28 @@ function App() {
         window.setTimeout(()=>{if(timeRef.current>=death.t&&cameraMode==='pov'&&followId===death.victimSteamId){setFollowId(killerId);setCameraMode('pov')}},1000)
       }
       timeRef.current=next
-      // Keep the 3D render loop and parser samples at 20 Hz, but avoid rebuilding
-      // the full React HUD and radar tree 20 times per second.
-      if(now-uiTick>=83){uiTick=now;setTime(next)}
+      // Transport first: the seek slider + timecode follow every rendered
+      // frame through the imperative tick store — no React re-render.
+      emitPlaybackTime(next)
+      // React re-render only when the discrete HUD signature changed
+      // (roster values, clock text, bomb/defuse bars, killfeed, POV scope
+      // and flash overlays, radar trails). A quiet stretch of gameplay —
+      // running, holding an angle — never touches the React tree now.
+      if(now-uiTick>=83){
+        uiTick=now
+        const sig=hudTickSignature(activeRound,next,samplePlayersInto(activeRound,next,hudSigPlayers,hudSigPoses),{
+          hudPlayerId,cameraMode,demoTickRate:replaySummary?.demoTickRate??64,freezeDuration,decisionTime,
+          killTimes:roundKillTimes,povEvents:povEventIndex.get(hudPlayerId),connectionHistory,
+        })
+        if(sig!==hudSigRef.current){hudSigRef.current=sig;setTime(next)}
+      }
     }
     // The step is driven by the scene effect's render rAF (single loop); no
     // rAF scheduling of our own.
     playbackStepRef.current=step
     timeRef.current=timeRef.current||time
     return()=>{playbackStepRef.current=null;audioEngine.current?.stopAll()}
-  },[playing,activeRound,speed,followId,cameraMode,soundCues,damageEffects,audioEnabled])
+  },[playing,activeRound,speed,followId,cameraMode,soundCues,damageEffects,audioEnabled,selected,roundKillTimes,povEventIndex,connectionHistory])
 
   async function copy(text: string, button?: HTMLButtonElement) {
     try {
@@ -2545,7 +2921,7 @@ function App() {
   function toggleFpsMonitor() {
     if(fpsStatsRef.current.enabled){fpsStatsRef.current.enabled=false;fpsStatsRef.current.endedAt=performance.now();setFpsEnabled(false);return}
     const now=performance.now()
-    fpsStatsRef.current={enabled:true,startedAt:now,endedAt:0,sampleStart:now,sampleFrames:0,frames:0,current:0,average:0,min:Infinity,max:0,playingFrames:0,playingMs:0,pausedFrames:0,pausedMs:0,motionTickTransitions:0,repeatedPoseFrames:0,skippedMotionTicks:0,followedTransformChanges:0,playbackClockAdvances:0,playbackClockSameRenders:0,playbackTimelineDelta:0,lastClockTime:null,lastMotionRound:null,lastMotionTick:null,lastFollowId:'',lastFollowTransform:null,rafIntervals:[]}
+    fpsStatsRef.current={enabled:true,startedAt:now,endedAt:0,sampleStart:now,sampleFrames:0,frames:0,current:0,average:0,min:Infinity,max:0,playingFrames:0,playingMs:0,pausedFrames:0,pausedMs:0,motionTickTransitions:0,repeatedPoseFrames:0,skippedMotionTicks:0,followedTransformChanges:0,playbackClockAdvances:0,playbackClockSameRenders:0,playbackTimelineDelta:0,lastClockTime:null,lastMotionRound:null,lastMotionTick:null,lastFollowId:'',lastFollowTransform:null,rafIntervals:[],stageMs:{scene:[],world:[],vm:[],labels:[]}}
     setFpsDisplay({current:0,average:0});setFpsEnabled(true)
   }
   function rafCadenceLines(stats:FpsStats):string {
@@ -2602,6 +2978,7 @@ function App() {
       `Followed-player transform changes: ${stats.followedTransformChanges}`,
       `Paused average FPS: ${stats.pausedMs? (stats.pausedFrames*1000/stats.pausedMs).toFixed(2):'--'} (${stats.pausedFrames} frames, ${(stats.pausedMs/1000).toFixed(2)} s)`,
       rafCadenceLines(stats),
+      ...stageLines(stats),
       `Camera: ${cameraMode}; playback: ${playing?'playing':'paused'} at ${speed}x`,
       `Canvas: ${canvasRef.current?.clientWidth??0}x${canvasRef.current?.clientHeight??0}; device pixel ratio: ${window.devicePixelRatio}`,
       `WebGL renderer: ${gpu}`,
@@ -2636,7 +3013,7 @@ function App() {
               <div className="copy-actions toolbar-copy-actions"><button disabled={!copyPos} data-preview={setposCommand} title="Copies position and view-angle commands: setpos + setang" onClick={e=>copyPos&&void copy(setposCommand,e.currentTarget)}>COPY SETPOS</button>{(replaySummary||busy)&&<button type="button" className="stop-replay-btn" onClick={stopReplay}>{busy?'CANCEL LOAD':'STOP REPLAY'}</button>}</div>
             </div>
             
-            <div className="viewer-frame" ref={frameRef}><div ref={canvasRef} className="scene-host"><canvas ref={labelsCanvasRef} className="player-labels-canvas"/></div>
+            <div className="viewer-frame" ref={frameRef}><div ref={canvasRef} className="scene-host"></div>
               {povFlashOpacity>0.005&&<div className="pov-flash-overlay" style={{opacity:povFlashOpacity}} aria-hidden="true"/>}
               {sniperScoped&&<div className="pov-scope-overlay" aria-hidden="true" style={scopeStyle}><div className="pov-scope-lines"><span className="scope-dot" style={{left:'calc(50% - 4cqh)',top:'50%'}}/><span className="scope-dot" style={{left:'calc(50% + 4cqh)',top:'50%'}}/><span className="scope-dot" style={{left:'50%',top:'calc(50% - 4cqh)'}}/><span className="scope-dot" style={{left:'50%',top:'calc(50% + 4cqh)'}}/></div></div>}
             <div className="hud-space">
@@ -2694,7 +3071,7 @@ function App() {
             </div>
               {!replaySummary&&<div className="empty-state">{busy?<div className="parsing-state"><h2>Parsing demo</h2><div className={`parse-track${progressPercent?'':' indeterminate'}`}><div style={progressPercent?{width:`${progressPercent}%`}:undefined}/></div><p>{progress||'Reading demo file'}</p><span>{progressPercent?`${progressPercent}%`:'working…'}</span></div>:<button className="load-btn" onClick={()=>{if(nativeReady)void nativePick();else inputRef.current?.click()}}>Choose .dem file</button>}</div>}
             </div>
-            <div className="transport">{replaySummary&&<button className="skip-freeze" disabled={time>=freezeDuration} title="Skip the remaining freezetime" onClick={()=>seekTo(freezeDuration)}>SKIP FREEZE</button>}<button title="Back five seconds" aria-label="Back five seconds" onClick={()=>seekTo(Math.max(0,timeRef.current-5))}>&#8592;</button><button className="play-control" aria-label={playing?'Pause':'Play'} onClick={togglePlayback}>{playing?<span aria-hidden="true">&#x23F8;</span>:<span aria-hidden="true">&#x25B6;</span>}</button><button title="Forward five seconds" aria-label="Forward five seconds" onClick={()=>seekTo(Math.min(roundEnd,timeRef.current+5))}>&#8594;</button><div className="seek"><input type="range" min={activeRound?.frames[0]?.t??0} max={roundEnd} step=".01" value={Math.min(time,roundEnd)} onChange={e=>seekTo(Number(e.target.value))}/></div><span className="timecode" title="Round clock. Timeline position is in seconds since freeze time started.">{formatClock(time)} / {formatClock(roundEnd)}</span><select aria-label="Playback speed" value={speed} onChange={e=>setSpeed(Number(e.target.value))}>{[.25,.5,1,1.5,2,4,8].map(v=><option key={v} value={v}>{v}x</option>)}</select>{replaySummary&&<div className="round-transport-controls"><button title="Previous round" aria-label="Previous round" onClick={()=>changeRound(-1)}>◀</button><button className="round-picker-toggle" title="Pick a round" aria-expanded={roundPickerOpen} onClick={()=>setRoundPickerOpen(o=>!o)}>R{activeRound?.number??'--'} / {replaySummary.rounds.length}</button><button title="Next round" aria-label="Next round" onClick={()=>changeRound(1)}>▶</button>{roundPickerOpen&&<div className="round-picker" role="menu" aria-label="Select a round">{replaySummary.rounds.map((r,i)=>(<button key={r.number} role="menuitem" className={i===roundIndex?'active':''} title={`Round ${r.number}`} onClick={()=>{setRoundPickerOpen(false);gotoRound(i)}}>R{r.number}</button>))}</div>}</div>}<button className="fullscreen-btn" title="Fullscreen" aria-label="Fullscreen" onClick={()=>void toggleFullscreen()}>⛶</button></div>
+            <div className="transport">{replaySummary&&<button className="skip-freeze" disabled={time>=freezeDuration} title="Skip the remaining freezetime" onClick={()=>seekTo(freezeDuration)}>SKIP FREEZE</button>}<button title="Back five seconds" aria-label="Back five seconds" onClick={()=>seekTo(Math.max(0,timeRef.current-5))}>&#8592;</button><button className="play-control" aria-label={playing?'Pause':'Play'} onClick={togglePlayback}>{playing?<span aria-hidden="true">&#x23F8;</span>:<span aria-hidden="true">&#x25B6;</span>}</button><button title="Forward five seconds" aria-label="Forward five seconds" onClick={()=>seekTo(Math.min(roundEnd,timeRef.current+5))}>&#8594;</button><div className="seek"><input ref={seekSliderRef} type="range" min={activeRound?.frames[0]?.t??0} max={roundEnd} step=".01" value={Math.min(timeRef.current,roundEnd)} onChange={e=>seekTo(Number(e.target.value))}/></div><span ref={timecodeRef} className="timecode" title="Round clock. Timeline position is in seconds since freeze time started.">{formatClock(timeRef.current)} / {formatClock(roundEnd)}</span><select aria-label="Playback speed" value={speed} onChange={e=>setSpeed(Number(e.target.value))}>{[.25,.5,1,1.5,2,4,8].map(v=><option key={v} value={v}>{v}x</option>)}</select>{replaySummary&&<div className="round-transport-controls"><button title="Previous round" aria-label="Previous round" onClick={()=>changeRound(-1)}>◀</button><button className="round-picker-toggle" title="Pick a round" aria-expanded={roundPickerOpen} onClick={()=>setRoundPickerOpen(o=>!o)}>R{activeRound?.number??'--'} / {replaySummary.rounds.length}</button><button title="Next round" aria-label="Next round" onClick={()=>changeRound(1)}>▶</button>{roundPickerOpen&&<div className="round-picker" role="menu" aria-label="Select a round">{replaySummary.rounds.map((r,i)=>(<button key={r.number} role="menuitem" className={i===roundIndex?'active':''} title={`Round ${r.number}`} onClick={()=>{setRoundPickerOpen(false);gotoRound(i)}}>R{r.number}</button>))}</div>}</div>}<button className="fullscreen-btn" title="Fullscreen" aria-label="Fullscreen" onClick={()=>void toggleFullscreen()}>⛶</button></div>
           </div>
           <UtilityPanel visibleThrows={visibleThrows} selected={selected} onWatch={watch} playerMeta={playerMeta} filter={filter} setFilter={setFilter} roundFilter={roundFilter} setRoundFilter={setRoundFilter} replaySummary={replaySummary}/>
         </div>

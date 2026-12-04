@@ -98,6 +98,7 @@ export function loadArmsModel(): Promise<ArmsModel | null> {
         o.layers.set(VIEWMODEL_LAYER)
       })
       root.layers.set(VIEWMODEL_LAYER)
+      convertViewmodelMaterials(root)
       return { root, skeleton: found, bonesByName }
     } catch (e) {
       console.warn('arms model failed to load', e)
@@ -109,9 +110,14 @@ export function loadArmsModel(): Promise<ArmsModel | null> {
 }
 
 /** Show the arm set matching the followed player's side ('ct_' nodes vs
- *  'weapon_arms' meshes). Called from WeaponViewmodel.setTeam. */
+ *  'weapon_arms' meshes). Called from WeaponViewmodel.setTeam — which used
+ *  to fire this EVERY FRAME (a fresh .then + full root traverse + regex per
+ *  call); team only changes on player switches, so the last applied side is
+ *  tracked and identical calls are no-ops. */
+let appliedArmsTeam: 'CT' | 'T' | undefined = undefined
 export function setArmsTeam(side: 'CT' | 'T' | undefined) {
-  if (!armsPromise) return
+  if (!armsPromise || side === appliedArmsTeam) return
+  appliedArmsTeam = side
   void armsPromise.then(arms => {
     if (!arms) return
     const ct = side === 'CT'
@@ -120,6 +126,32 @@ export function setArmsTeam(side: 'CT' | 'T' | undefined) {
       if (/^ct_/.test(name)) o.visible = ct
       else if (/weapon_arms/.test(name) && (o as THREE.Mesh).isMesh) o.visible = !ct
     })
+  })
+}
+
+// Viewmodel materials: GLTFLoader hands us MeshStandardMaterial (PBR: env
+// fresnel + roughness/metalness products per fragment over ~29k skinned tris
+// every frame). The world draws baked MeshBasic / Lambert; matching that on
+// the viewmodel removes the PBR cost with near-identical shading.
+export function convertViewmodelMaterials(root: THREE.Object3D) {
+  root.traverse(o => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh) return
+    const convert = (src: THREE.MeshStandardMaterial): THREE.MeshLambertMaterial => new THREE.MeshLambertMaterial({
+      color: src.color.clone(), map: src.map ?? null, normalMap: src.normalMap ?? null,
+      emissive: src.emissive?.clone() ?? new THREE.Color(0), emissiveMap: src.emissiveMap ?? null,
+      transparent: src.transparent, opacity: src.opacity, alphaTest: src.alphaTest, side: src.side,
+      depthWrite: src.depthWrite,
+    })
+    if (Array.isArray(mesh.material)) {
+      if (!mesh.material.some(m => (m as THREE.MeshStandardMaterial).isMeshStandardMaterial)) return
+      mesh.material = mesh.material.map(m => (m as THREE.MeshStandardMaterial).isMeshStandardMaterial ? convert(m as THREE.MeshStandardMaterial) : m)
+    } else {
+      const src = mesh.material as THREE.MeshStandardMaterial
+      if (!src?.isMeshStandardMaterial) return
+      mesh.material = convert(src)
+      src.dispose()
+    }
   })
 }
 
@@ -202,6 +234,17 @@ const ikPQ = new THREE.Quaternion()
 const ikV = Array.from({ length: 16 }, () => new THREE.Vector3())
 const ikQ = Array.from({ length: 10 }, () => new THREE.Quaternion())
 const ikUp = new THREE.Vector3(0, 1, 0)
+// The IK chain bones are fixed rig nodes — resolve them ONCE per rig root and
+// reuse the references. getObjectByName walks the whole subtree per call, so
+// nine of those per frame per viewmodel were real traversal cost.
+const ikBoneCache = new WeakMap<THREE.Object3D, Map<string, THREE.Object3D | null>>()
+function ikBone(root: THREE.Object3D, name: string): THREE.Object3D | null {
+  let byName = ikBoneCache.get(root)
+  if (!byName) { byName = new Map(); ikBoneCache.set(root, byName) }
+  let b = byName.get(name)
+  if (b === undefined) { b = root.getObjectByName(name) ?? null; byName.set(name, b) }
+  return b
+}
 // Track names are stable across frames; cache "track.path" -> bone prefix so
 // the animated-set build doesn't split() (array + strings) every frame.
 const ikTrackPrefix = new Map<string, string>()
@@ -346,15 +389,15 @@ export function applyHandIK(root: THREE.Object3D, leftIK = true, mixer?: THREE.A
     }
   }
   for (const n of IK_CHAIN_BONES) {
-    const b = root.getObjectByName(n)
+    const b = ikBone(root, n)
     const q0 = ikChainRest.get(n)
     if (b && q0 && mixer && !animated.has(n)) b.quaternion.copy(q0)
   }
-  const upR = root.getObjectByName('armUpperShoulder_R')
-  const loR = root.getObjectByName('arm_lower_R')
-  const haR = root.getObjectByName('hand_R')
-  const tgR = root.getObjectByName('wpnHand_R')
-  const pR = root.getObjectByName('armUpperShoulder_R')
+  const upR = ikBone(root, 'armUpperShoulder_R')
+  const loR = ikBone(root, 'arm_lower_R')
+  const haR = ikBone(root, 'hand_R')
+  const tgR = ikBone(root, 'wpnHand_R')
+  const pR = upR
   if (pR) logIkBranch('IK-R', pR ? 'ENABLED' : 'MISSING', '')
   if (upR && loR && haR && tgR) solveTwoBoneIK(upR, loR, haR, tgR.getWorldPosition(ikV[3]))
   else logIkBranch('IK-R', 'SKIP', 'missing chain bones')
@@ -368,10 +411,10 @@ export function applyHandIK(root: THREE.Object3D, leftIK = true, mixer?: THREE.A
     ikLeftPrev = leftIK
   }
   if (leftIK) {
-    const upL = root.getObjectByName('armUpperShoulder_L')
-    const loL = root.getObjectByName('arm_lower_L')
-    const haL = root.getObjectByName('hand_L')
-    const tgL = root.getObjectByName('wpnHand_L')
+    const upL = ikBone(root, 'armUpperShoulder_L')
+    const loL = ikBone(root, 'arm_lower_L')
+    const haL = ikBone(root, 'hand_L')
+    const tgL = ikBone(root, 'wpnHand_L')
     if (upL && loL && haL && tgL) {
       // Capture the FK pose before the solve so the blend can slerp between
       // the animated arm and the fully-solved arm while ramping in. Quats in
