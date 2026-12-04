@@ -4,12 +4,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { crosshairDrawing, decodeCrosshair, fitCrosshair } from '@setposgg/cs2-crosshair'
 import { crosshairToCanvas } from '@setposgg/cs2-crosshair/renderers'
-import type { Replay, ReplaySummary, Round, RoundMeta, GrenadePath, PlayerState, PlayerConnectionEvent, KillEvent, MotionFrame, GameEvent, ThrowIndexEntry, BombKeyframe } from './schema'
+import type { Replay, ReplaySummary, Round, RoundMeta, GrenadePath, PlayerState, PlayerMotion, PlayerConnectionEvent, KillEvent, MotionFrame, GameEvent, ThrowIndexEntry, BombKeyframe, PlayerMeta } from './schema'
 import { radarCalibration, radarPoint } from './mapCalibration'
 import { decodeMsgpack } from './msgpack'
 import { ViewmodelManager, viewmodelRuntime, WEAPON_VIEWMODELS, VIEWMODEL_CAMERA_FOV } from './viewmodel'
 import { initKTX2, makeGltfLoader } from './viewmodelArms'
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
+import { chunkMapMeshes, convertMapMaterial, findMapLights } from './mapChunks'
 
 // ---- parse cache (Tauri) ----------------------------------------------------
 // The parsed replaySummary (MessagePack) + voice blob live on disk keyed by the demo
@@ -20,7 +21,7 @@ import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
 const SCHEMA_TAG='replay2-msgpack-8'
 const cacheKeyFor=(name:string,size:number,modified:number)=>`${SCHEMA_TAG}|${name}|${size}|${modified}`
 type TauriInvoke=(cmd:string,args?:unknown)=>Promise<unknown>
-import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, handlingCues, c4PlantCue, c4BeepSchedule, c4DefuseCue, c4ExplosionCue, weaponSoundevent, killSoundCue, setAudioMap } from './demoAudio'
+import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, handlingCues, c4PlantCue, c4PlantedCue, c4BeepSchedule, c4DefuseCue, c4ExplosionCue, weaponSoundevent, killSoundCue, setAudioMap } from './demoAudio'
 import type { Side } from './schema'
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
 
@@ -102,7 +103,7 @@ type FpsStats = { enabled:boolean; startedAt:number; endedAt:number; sampleStart
 // a replaySummary loads; the render loop applies the followed player's own framing.
 const vmPlayerSettings = new Map<string, { fov: number; offset: [number, number, number] }>()
 
-type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; collisionMesh: THREE.Mesh | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; lastDemoT: number; hideViewmodelForScope: boolean; bombMesh: THREE.Group; bombGlow: THREE.Sprite|null; kitTemplate: THREE.Mesh|null; kitMeshes: Map<string, THREE.Group> }
+type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; collisionMesh: THREE.Mesh | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; lastDemoT: number; lastVmFov: number; hideViewmodelForScope: boolean; bombMesh: THREE.Group; bombGlow: THREE.Sprite|null; kitTemplate: THREE.Mesh|null; kitMeshes: Map<string, THREE.Group> }
 type SceneRuntime = { round?: Round; row?: ThrowRow; timeRef: React.MutableRefObject<number>; cameraMode: string; followId: string; playing: boolean; speed:number; fpsEnabled:boolean; xrayEnabled:boolean; lookOffset:React.MutableRefObject<{yaw:number;pitch:number}>; movementKeys:React.MutableRefObject<Set<string>>; connectionHistory:Map<string,PlayerConnectionEvent[]>; demoTickRate:number; zoomEventCache?: { round: Round; index: Map<string, GameEvent[]> } }
 
 const RecordedCrosshair=memo(function RecordedCrosshair({code}:{code?:string}) {
@@ -126,10 +127,38 @@ const RecordedCrosshair=memo(function RecordedCrosshair({code}:{code?:string}) {
   if(code&&decodeCrosshair(code))return <canvas ref={ref} className="recorded-crosshair" aria-label="Recorded player crosshair" title="Crosshair style and color read from this player's recorded CS2 crosshair code." />
   return <div className="crosshair" aria-label="Recorded aim direction" title="No supported crosshair code was found in the demo; showing a neutral center reticle." />
 })
-const radarImpactCache = new WeakMap<Round, WeakMap<GrenadePath, GrenadeImpact | undefined>>()
-// Stable empty list so the memoized MiniRadar's paths prop doesn't change
-// identity every playback tick when the round has no grenade paths.
 const EMPTY_GRENADE_PATHS: GrenadePath[] = []
+const radarImpactCache = new WeakMap<Round, WeakMap<GrenadePath, GrenadeImpact | undefined>>()
+// Cached per-round trail visibility windows [start, end] mirroring
+// radarTrail's own show/hide math (points[0].t -> max(last.t + 2, effect
+// end)). Lets the playback tick cheaply tell whether ANY grenade trail is
+// currently moving/visible: when none is, MiniRadar gets a stable trailTime
+// and the memoized subtree skips its re-render entirely.
+const radarTrailWindowsCache = new WeakMap<Round, { start: number; end: number }[]>()
+function radarTrailWindows(round: Round): { start: number; end: number }[] {
+  let windows = radarTrailWindowsCache.get(round)
+  if (!windows) {
+    windows = []
+    for (const path of round.grenadePaths ?? []) {
+      const points = path.points
+      if (points.length < 2) continue
+      const roundCache = radarImpactCache.get(round)
+      const impact = roundCache?.get(path)
+      const last = points[points.length - 1]
+      const impactT = impact?.t ?? last.t
+      const effectEnd = impact?.endT ?? impactT + (path.kind === 'smoke' ? 18 : path.kind === 'fire' ? 7 : .5)
+      windows.push({ start: points[0].t, end: Math.max(last.t + 2, effectEnd) })
+    }
+    radarTrailWindowsCache.set(round, windows)
+  }
+  return windows
+}
+function activeTrailTime(round: Round | undefined, time: number): number {
+  if (!round) return 0
+  for (const w of radarTrailWindows(round)) if (time >= w.start && time <= w.end) return time
+  // No trail moving/visible: a stable value so the memoized MiniRadar skips.
+  return 0
+}
 function formatClock(seconds:number){const n=Math.max(0,Math.floor(seconds));return`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`}
 function roundGameClock(meta:Pick<RoundMeta,'startTick'|'freezeStartTick'>,t:number,demoTickRate:number){const rate=demoTickRate||64,freeze=Math.max(0,(meta.startTick-meta.freezeStartTick)/rate);return formatClock(t<freeze?freeze-t:115-(t-freeze))}
 
@@ -138,6 +167,20 @@ const labelWorld = new THREE.Vector3()
 const labelTarget = new THREE.Vector3()
 const labelDir = new THREE.Vector3()
 const labelRaycaster = new THREE.Raycaster()
+labelRaycaster.firstHitOnly = true
+
+// Scratch camera-math vectors for updateSceneFrame (reused every frame, zero
+// per-frame GC allocations in the POV/follow/tactical/free camera branches).
+const camOrigin = new THREE.Vector3()
+const camDir = new THREE.Vector3()
+const camTarget = new THREE.Vector3()
+const camForward = new THREE.Vector3()
+const camRight = new THREE.Vector3()
+const camMove = new THREE.Vector3()
+const camUp = new THREE.Vector3(0, 1, 0)
+
+// 2D label overlay throttle (ms) during playback; paused frames always draw.
+let lastLabelDrawAt = 0
 labelRaycaster.firstHitOnly = true
 const labelHits: THREE.Intersection[] = []
 // Audio wall occlusion: same MeshBVH-accelerated raycast against the map
@@ -154,18 +197,79 @@ const audioHits: THREE.Intersection[] = []
 const LABEL_CT_COLOR = '#74b8ff'
 const LABEL_T_COLOR = '#f2c94c'
 
-// One shared <img> per icon src; the 2D label pass draws them onto the canvas.
-// The on-disk SVGs already fill with white, so drawImage yields crisp icons.
-const labelIconCache = new Map<string, HTMLImageElement>()
+// One rasterized offscreen canvas per icon src; the 2D label pass blits it
+// onto the label canvas. SVG sources rasterize once here instead of paying
+// WebKit's per-drawImage SVG decode every frame. The on-disk SVGs already
+// fill with white, so the blit yields crisp icons (2× oversampled).
+const labelIconCache = new Map<string, HTMLCanvasElement | null>()
 function getLabelIcon(src: string, onLoad?: () => void) {
-  let img = labelIconCache.get(src)
-  if (!img) {
-    img = new Image()
-    if (onLoad) img.onload = () => { onLoad() }
-    img.src = src
-    labelIconCache.set(src, img)
+  let canvas = labelIconCache.get(src)
+  if (canvas !== undefined) return canvas
+  const img = new Image()
+  const rasterize = () => {
+    const c = document.createElement('canvas')
+    c.width = Math.max(1, img.naturalWidth * 2)
+    c.height = Math.max(1, img.naturalHeight * 2)
+    const g = c.getContext('2d')
+    if (g) g.drawImage(img, 0, 0, c.width, c.height)
+    labelIconCache.set(src, g ? c : null)
+    onLoad?.()
   }
-  return img.complete && img.naturalWidth > 0 ? img : null
+  img.onload = rasterize
+  img.onerror = () => labelIconCache.set(src, null)
+  img.src = src
+  labelIconCache.set(src, null) // pending decode
+  return null
+}
+
+// Pre-rendered outlined player-name sprites: stroking + filling a name is
+// two text ops over possibly-long glyph paths per player per frame. Cache an
+// offscreen canvas per (steamId, side, name) — the drawn name never changes
+// within one — and blit it instead. Cheap because a name label is only
+// ever drawn in two colors (CT/T).
+const LABEL_NAME_FONT = '500 13px Arial, sans-serif'
+// Row 2 vertical anchor: the name's ALPHABETIC baseline. Sits cleanly above
+// the health text ('100%' bottoms at y=-9, 11px font, top ≈ -17) and below
+// the icon strip (bottoms at -41).
+const LABEL_NAME_BASELINE = -26
+const labelNameCache = new Map<string, HTMLCanvasElement | null>()
+type NameSprite = HTMLCanvasElement & { baselineOffset?: number }
+function getLabelNameSprite(name: string, color: string): HTMLCanvasElement | null {
+  const key = `${color}|${name}`
+  let cached = labelNameCache.get(key)
+  if (cached !== undefined) return cached
+  const measure = document.createElement('canvas').getContext('2d')
+  if (!measure) { labelNameCache.set(key, null); return null }
+  measure.font = LABEL_NAME_FONT
+  const lineWidth = 2.5
+  const pad = lineWidth + 1
+  const m = measure.measureText(name)
+  // Exact metrics: size the sprite to the INK extents (ascent/descent) plus
+  // stroke pad, and remember where the alphabetic baseline sits inside it so
+  // the blit lands the glyphs exactly on LABEL_NAME_BASELINE.
+  const ascent = Math.ceil(m.actualBoundingBoxAscent)
+  const descent = Math.ceil(m.actualBoundingBoxDescent)
+  const w = Math.ceil(m.width) + pad * 2
+  const h = ascent + descent + pad * 2
+  const baselineOffset = pad + ascent
+  if (w <= pad * 2 || w > 1024) { labelNameCache.set(key, null); return null }
+  const sprite = document.createElement('canvas') as NameSprite
+  sprite.width = w; sprite.height = h
+  const sctx = sprite.getContext('2d')
+  if (!sctx) { labelNameCache.set(key, null); return null }
+  sctx.font = LABEL_NAME_FONT
+  sctx.lineJoin = 'round'
+  sctx.miterLimit = 2
+  sctx.textAlign = 'center'
+  sctx.textBaseline = 'alphabetic'
+  sctx.lineWidth = lineWidth
+  sctx.strokeStyle = '#000000'
+  sctx.strokeText(name, w / 2, baselineOffset)
+  sctx.fillStyle = color
+  sctx.fillText(name, w / 2, baselineOffset)
+  sprite.baselineOffset = baselineOffset
+  labelNameCache.set(key, sprite)
+  return sprite
 }
 
 function drawPlayerLabels(api: SceneApi, canvas: HTMLCanvasElement, runtime: SceneRuntime) {
@@ -249,16 +353,25 @@ function drawPlayerLabels(api: SceneApi, canvas: HTMLCanvasElement, runtime: Sce
     ctx.fillStyle = hp <= 25 ? '#ff4d4d' : '#d6e6f5'
     ctx.fillText(`${hp}%`, 0, -9)
 
-    // Row 2 — player name.
-    ctx.font = '500 13px Arial, sans-serif'
-    ctx.lineWidth = 2.5
-    ctx.strokeStyle = '#000000'
-    ctx.strokeText(name, 0, -22)
-    ctx.fillStyle = color
-    ctx.fillText(name, 0, -22)
+    // Row 2 — player name, blitted from the cached outlined sprite. The
+    // sprite stores its internal baseline offset, so the glyphs' baseline
+    // (visible bottom edge incl. stroke) lands exactly on the row anchor.
+    const nameSprite = getLabelNameSprite(name, color)
+    if (nameSprite) {
+      const baseline = (nameSprite as NameSprite).baselineOffset ?? nameSprite.height / 2
+      ctx.drawImage(nameSprite, -nameSprite.width / 2, LABEL_NAME_BASELINE - baseline)
+    } else {
+      ctx.font = LABEL_NAME_FONT
+      ctx.lineWidth = 2.5
+      ctx.textBaseline = 'alphabetic'
+      ctx.strokeStyle = '#000000'
+      ctx.strokeText(name, 0, LABEL_NAME_BASELINE)
+      ctx.fillStyle = color
+      ctx.fillText(name, 0, LABEL_NAME_BASELINE)
+    }
 
     // Row 1 — equipment icon strip (defuser/C4 · grenades · main gun).
-    const icons: { img: HTMLImageElement; h: number; w: number }[] = []
+    const icons: { img: HTMLCanvasElement; h: number; w: number }[] = []
     const push = (src: string, h: number) => {
       const img = getLabelIcon(src, () => api.invalidate())
       if (img) icons.push({ img, h, w: 0 })
@@ -270,11 +383,11 @@ function drawPlayerLabels(api: SceneApi, canvas: HTMLCanvasElement, runtime: Sce
     if (gun !== '--') { const src = equipmentIcon(gun); if (src) push(src, 14) }
     if (icons.length) {
       let totalWidth = 0
-      for (const icon of icons) { icon.w = icon.h * (icon.img.naturalWidth / icon.img.naturalHeight); totalWidth += icon.w }
+      for (const icon of icons) { icon.w = icon.h * (icon.img.width / icon.img.height); totalWidth += icon.w }
       totalWidth += 3 * (icons.length - 1)
       let x = -totalWidth / 2
       for (const icon of icons) {
-        ctx.drawImage(icon.img, x, -36 - icon.h, icon.w, icon.h)
+        ctx.drawImage(icon.img, x, -41 - icon.h, icon.w, icon.h)
         x += icon.w + 3
       }
     }
@@ -350,6 +463,49 @@ function samplePlayers(round: Round | undefined, t: number): PlayerState[] {
   // with the pawn's m_bIsScoped, not just at the coarser frame rate.
   return states.map(state=>{const pose=byId.get(state.steamId);return pose?{...state,x:pose.x,y:pose.y,z:pose.z,yaw:pose.yaw,pitch:pose.pitch,alive:pose.alive,duck:pose.duck,scoped:pose.scoped??state.scoped}:state})
 }
+
+// Zero-allocation variant of samplePlayers for the per-frame call sites
+// (scene update, radar markers, audio listener): pooled PlayerState objects
+// are overwritten in place instead of cloned, and the pose lookup reuses a
+// scratch Map. Each call site owns a separate pool so concurrent users in
+// the same frame never alias each other. React-render callers keep the
+// allocating samplePlayers() — their arrays need per-render identity for
+// memoization.
+function samplePlayersInto(round: Round | undefined, t: number, out: PlayerState[], poses: Map<string, PlayerMotion>): PlayerState[] {
+  const frames=round?.frames??[]
+  if(!frames.length){out.length=0;return out}
+  let lo=0,hi=frames.length;while(lo<hi){const mid=(lo+hi)>>>1;if(frames[mid].t<=t)lo=mid+1;else hi=mid}
+  const states=frames[Math.max(0,lo-1)].players
+  poses.clear()
+  const motion=round?.motion
+  if(motion?.length){
+    lo=0;hi=motion.length;while(lo<hi){const mid=(lo+hi)>>>1;if(motion[mid].t<=t)lo=mid+1;else hi=mid}
+    for(const p of motion[Math.max(0,lo-1)].players)poses.set(p.steamId,p)
+  }
+  const n=states.length
+  while(out.length<n)out.push({steamId:'',x:0,y:0,z:0,yaw:0,health:0,alive:false,side:'CT',weapon:'',money:0,equipValue:0,armor:0})
+  out.length=n
+  for(let i=0;i<n;i++){
+    const src=states[i],dst=out[i]
+    dst.steamId=src.steamId;dst.x=src.x;dst.y=src.y;dst.z=src.z;dst.yaw=src.yaw
+    dst.pitch=src.pitch;dst.duck=src.duck
+    dst.health=src.health;dst.alive=src.alive;dst.side=src.side;dst.weapon=src.weapon
+    dst.ammo=src.ammo==null?undefined:Math.max(0,Math.trunc(src.ammo))
+    dst.reserve=src.reserve==null?undefined:Math.max(0,Math.trunc(src.reserve))
+    dst.primary=src.primary;dst.money=src.money;dst.equipValue=src.equipValue;dst.armor=src.armor
+    dst.helmet=src.helmet;dst.defuser=src.defuser;dst.grenades=src.grenades
+    const pose=poses.get(src.steamId)
+    if(pose){dst.x=pose.x;dst.y=pose.y;dst.z=pose.z;dst.yaw=pose.yaw;dst.pitch=pose.pitch;dst.alive=pose.alive;dst.duck=pose.duck;dst.scoped=pose.scoped??src.scoped}
+    else dst.scoped=src.scoped
+  }
+  return out
+}
+const scenePlayerScratch: PlayerState[] = []
+const scenePoseScratch = new Map<string, PlayerMotion>()
+const radarPlayerScratch: PlayerState[] = []
+const radarPoseScratch = new Map<string, PlayerMotion>()
+const listenerPlayerScratch: PlayerState[] = []
+const listenerPoseScratch = new Map<string, PlayerMotion>()
 
 function motionFrameAt(round: Round | undefined, t: number): MotionFrame | undefined {
   const frames=round?.motion??[];if(!frames.length)return undefined
@@ -448,25 +604,42 @@ function ensureBombModel(api: SceneApi) {
 
 // Dropped defuse kit: the game's real w_eq_defuser model packed from the VPK
 // into /models/defuser.glb; the procedural pouch stays as the loading fallback.
-let defuserModelLoad: Promise<void> | null = null
+// The promise resolves to the template mesh (null = failed); it is cached so a
+// remounted scene still gets its api.kitTemplate populated, and cleared on
+// error so a transient load failure can retry on the next kit spawn.
+let defuserModelLoad: Promise<THREE.Mesh | null> | null = null
 function ensureDefuserModel(api: SceneApi) {
-  if (defuserModelLoad) return
-  defuserModelLoad = (async () => {
-    try {
-      const gltf = await makeGltfLoader().loadAsync('/models/defuser.glb')
-      gltf.scene.updateMatrixWorld(true)
-      let mesh: THREE.Mesh | undefined
-      gltf.scene.traverse(o => { if (!mesh && (o as THREE.Mesh).isMesh && !/hand|arm|sleeve|glove/i.test(o.name)) mesh = o as THREE.Mesh })
-      if (!mesh) return
-      const geo = (mesh as THREE.Mesh).geometry.clone()
-      geo.applyMatrix4((mesh as THREE.Mesh).matrixWorld)
-      geo.computeBoundingSphere()
-      const template = new THREE.Mesh(geo, (mesh as THREE.Mesh).material as THREE.Material)
-      // Normalize to the game's kit footprint (~14u long pouch).
-      template.scale.setScalar(14 / ((geo.boundingSphere?.radius ?? 1) * 2))
+  if (api.kitTemplate) return
+  if (!defuserModelLoad) {
+    defuserModelLoad = (async () => {
+      try {
+        const gltf = await makeGltfLoader().loadAsync('/models/defuser.glb')
+        gltf.scene.updateMatrixWorld(true)
+        let mesh: THREE.Mesh | undefined
+        gltf.scene.traverse(o => { if (!mesh && (o as THREE.Mesh).isMesh && !/hand|arm|sleeve|glove/i.test(o.name)) mesh = o as THREE.Mesh })
+        if (!mesh) return null
+        const geo = (mesh as THREE.Mesh).geometry.clone()
+        geo.applyMatrix4((mesh as THREE.Mesh).matrixWorld)
+        geo.computeBoundingSphere()
+        const template = new THREE.Mesh(geo, (mesh as THREE.Mesh).material as THREE.Material)
+        // Normalize to the game's kit footprint (~14u long pouch).
+        template.scale.setScalar(14 / ((geo.boundingSphere?.radius ?? 1) * 2))
+        return template
+      } catch {
+        // Transient failure: drop the promise so the next call can retry.
+        defuserModelLoad = null
+        return null
+      }
+    })()
+  }
+  void defuserModelLoad.then(template => {
+    if (template && !api.kitTemplate) {
       api.kitTemplate = template
-    } catch { /* procedural pouch stays */ }
-  })()
+      // Paused frames don't tick updateSceneFrame; force a redraw so kits
+      // already spawned as fallback pouches upgrade on the next frame.
+      api.invalidate()
+    }
+  })
 }
 
 // Dropped defuse kit: a small recognizable pouch — olive body, dark straps,
@@ -496,6 +669,7 @@ function makeDefuseKitMesh(template: THREE.Mesh | undefined): THREE.Group {
   wire.rotation.x = Math.PI / 2
   wire.position.set(-3, 11, 0)
   group.add(body, lid, strap, badge, wire)
+  group.userData.isFallback = true
   return group
 }
 
@@ -569,7 +743,7 @@ function playerZoomStage(playerEvents: GameEvent[], steamId: string, t: number, 
 }
 
 function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=dt) {
-  const t=runtime.timeRef.current,players=samplePlayers(runtime.round,t)
+  const t=runtime.timeRef.current,players=samplePlayersInto(runtime.round,t,scenePlayerScratch,scenePoseScratch)
   const demoTick=Math.floor((runtime.round?.freezeStartTick??0)+t*runtime.demoTickRate)
   const row=runtime.row
   const id=runtime.followId||row?.path.throwerSteamId||'',followed=players.find(p=>p.steamId===id),mode=runtime.cameraMode
@@ -612,8 +786,16 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
   const ledY=api.bombMesh.userData.ledY as number
   if(bombFrame?.state==='planted'&&!wasDefused){
     const plantT=bombFrame.t
+    // The REAL bomb timer is always planted+40s. The bomb's 'gone' keyframe is
+    // a valid detonation stamp ONLY when the round did not end in a defuse — a
+    // defused bomb's 'gone' is the defuser picking it up, and since the round
+    // is parsed up-front that FUTURE 'gone' frame would otherwise accelerate
+    // the LED around the defuse time (fast blink with e.g. 25s still on the
+    // timer). Defused rounds keep the calm ~1 Hz cadence until the defuse lands.
     let detonateT=plantT+40
-    for(const frame of runtime.round?.bomb??[])if(frame.state==='gone'&&frame.t>plantT){detonateT=frame.t;break}
+    if(!runtime.round?.defuses.some(d=>d.defused)){
+      for(const frame of runtime.round?.bomb??[])if(frame.state==='gone'&&frame.t>plantT){detonateT=frame.t;break}
+    }
     const remaining=Math.max(0,detonateT-t)
     // Game cadence: flat ~1.0 s while >10 s remain, then the CS2 taper.
     const interval=remaining>=10?1.0:Math.max(0.11,0.11+0.89*(remaining/10)**1.4)
@@ -642,6 +824,13 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
       const key=`${item.startT.toFixed(2)}@${item.x.toFixed(0)},${item.y.toFixed(0)}`
       wanted.add(key)
       let mesh=api.kitMeshes.get(key)
+      if(mesh&&mesh.userData.isFallback&&api.kitTemplate){
+        // The real defuser model finished loading after this kit spawned as a
+        // fallback pouch: swap it in place at the same position/rotation.
+        api.scene.remove(mesh)
+        mesh.traverse(o=>{const m=o as THREE.Mesh;if(m.isMesh){m.geometry.dispose();(m.material as THREE.Material).dispose()}})
+        mesh=undefined
+      }
       if(!mesh){
         ensureDefuserModel(api)
         mesh=makeDefuseKitMesh(api.kitTemplate ?? undefined)
@@ -700,11 +889,11 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
   if (Math.abs(api.camera.fov - targetVfov) > 0.05) { api.camera.fov = targetVfov; api.camera.updateProjectionMatrix() }
   api.hideViewmodelForScope = mode === 'pov' && zoomStage > 0 && zoomClass.sniper
   if(mode==='pov'&&followed){// Crouch-aware eye height: 64u standing -> 46u fully crouched.
-const eyeZ=64-18*(followed.duck??0),origin=new THREE.Vector3(followed.x,followed.z+eyeZ,-followed.y),exact=row?.path.throwerSteamId===id&&row.path.throw&&row.path.points[0]&&Math.abs(t-row.path.points[0].t)<.12?row.path.throw:undefined,pitch=THREE.MathUtils.clamp(THREE.MathUtils.degToRad(exact?.pitch??followed.pitch??0),-1.48,1.48),yaw=THREE.MathUtils.degToRad(exact?.yaw??followed.yaw),dir=new THREE.Vector3(Math.cos(pitch)*Math.cos(yaw),-Math.sin(pitch),-Math.cos(pitch)*Math.sin(yaw));api.camera.position.copy(origin);api.camera.lookAt(origin.clone().add(dir));api.controls.target.copy(origin.clone().add(dir.multiplyScalar(128)))}
-  if(mode==='follow'&&followed){const yaw=THREE.MathUtils.degToRad(followed.yaw),target=new THREE.Vector3(followed.x,followed.z+34,-followed.y);api.camera.position.set(followed.x-Math.cos(yaw)*170,followed.z+125,-followed.y+Math.sin(yaw)*170);api.camera.lookAt(target);api.controls.target.copy(target)}
-  if(mode==='tactical'){const target=followed?new THREE.Vector3(followed.x,0,-followed.y):new THREE.Vector3(0,0,0);api.camera.position.set(target.x+500,850,target.z+500);api.camera.lookAt(target);api.controls.target.copy(target)}
+const eyeZ=64-18*(followed.duck??0),exact=row?.path.throwerSteamId===id&&row.path.throw&&row.path.points[0]&&Math.abs(t-row.path.points[0].t)<.12?row.path.throw:undefined,pitch=THREE.MathUtils.clamp(THREE.MathUtils.degToRad(exact?.pitch??followed.pitch??0),-1.48,1.48),yaw=THREE.MathUtils.degToRad(exact?.yaw??followed.yaw);camOrigin.set(followed.x,followed.z+eyeZ,-followed.y);camDir.set(Math.cos(pitch)*Math.cos(yaw),-Math.sin(pitch),-Math.cos(pitch)*Math.sin(yaw));api.camera.position.copy(camOrigin);api.camera.lookAt(camTarget.copy(camOrigin).add(camDir));api.controls.target.copy(camTarget.copy(camOrigin).addScaledVector(camDir,128))}
+  if(mode==='follow'&&followed){const yaw=THREE.MathUtils.degToRad(followed.yaw),target=camTarget.set(followed.x,followed.z+34,-followed.y);api.camera.position.set(followed.x-Math.cos(yaw)*170,followed.z+125,-followed.y+Math.sin(yaw)*170);api.camera.lookAt(target);api.controls.target.copy(target)}
+  if(mode==='tactical'){const target=followed?camTarget.set(followed.x,0,-followed.y):camTarget.set(0,0,0);api.camera.position.set(target.x+500,850,target.z+500);api.camera.lookAt(target);api.controls.target.copy(target)}
   if(mode==='free'&&api.lastMode!=='free'){api.camera.getWorldDirection(api.controls.target);api.controls.target.multiplyScalar(350).add(api.camera.position)}
-  if(mode==='free'){const forward=api.camera.getWorldDirection(new THREE.Vector3()).normalize();const right=forward.clone().cross(new THREE.Vector3(0,1,0)).normalize(),move=new THREE.Vector3();const keys=runtime.movementKeys.current;if(keys.has('w'))move.add(forward);if(keys.has('s'))move.sub(forward);if(keys.has('d'))move.add(right);if(keys.has('a'))move.sub(right);if(move.lengthSq()){move.normalize().multiplyScalar((keys.has('shift')?900:360)*dt);api.camera.position.add(move);api.controls.target.add(move)}}
+  if(mode==='free'){api.camera.getWorldDirection(camForward).normalize();camRight.copy(camForward).cross(camUp).normalize();camMove.set(0,0,0);const keys=runtime.movementKeys.current;if(keys.has('w'))camMove.add(camForward);if(keys.has('s'))camMove.sub(camForward);if(keys.has('d'))camMove.add(camRight);if(keys.has('a'))camMove.sub(camRight);if(camMove.lengthSq()){camMove.normalize().multiplyScalar((keys.has('shift')?900:360)*dt);api.camera.position.add(camMove);api.controls.target.add(camMove)}}
   // First-person weapon viewmodels. The manager decides which registered
   // weapon (if any) the followed player is holding and drives its clips.
   // Use demoDt so animations freeze when paused and follow playback speed.
@@ -715,10 +904,15 @@ const eyeZ=64-18*(followed.duck??0),origin=new THREE.Vector3(followed.x,followed
   // calibrated to; other settings apply as deltas from it. FOV mapping: CS's
   // viewmodel_fov is horizontal at 4:3, three.js fov is vertical.
   const vmMeta = vmPlayerSettings.get(id)
-  if (vmMeta && api.vmCamera.fov !== vmMeta.fov) {
+  // Compare against the last applied VERTICAL fov (api.lastVmFov): comparing
+  // against vmCamera.fov directly compared vertical against the stored
+  // HORIZONTAL cs fov and never matched — updateProjectionMatrix ran every
+  // frame.
+  if (vmMeta && api.lastVmFov !== vmMeta.fov) {
     const csHalf = THREE.MathUtils.degToRad(vmMeta.fov) / 2
     const vfov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(csHalf) * 0.75))
     if (Math.abs(api.vmCamera.fov - vfov) > 0.05) { api.vmCamera.fov = vfov; api.vmCamera.updateProjectionMatrix() }
+    api.lastVmFov = vmMeta.fov
   }
   if (vmMeta?.offset) {
     const [vx, vy, vz] = vmMeta.offset
@@ -792,6 +986,8 @@ function App() {
   const [playing, setPlaying] = useState(false)
   const [audioEnabled,setAudioEnabled]=useState(true)
   const [masterVolume,setMasterVolume]=useState(1)
+  const playersById=useMemo(()=>{const map=new Map<string,PlayerMeta>();for(const p of replaySummary?.players??[])map.set(p.steamId,p);return map},[replaySummary])
+
   const audioEngine=useRef<DemoAudio|null>(null)
   if(!audioEngine.current){
     audioEngine.current=new DemoAudio()
@@ -900,10 +1096,12 @@ function App() {
   const frameRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<HTMLDivElement>(null)
   const radarMapRef = useRef<HTMLDivElement>(null)
+  const radarMarkersRef = useRef<(()=>void)|null>(null)
   const killfeedPositions = useRef(new Map<string, number>())
   const killfeedMounted = useRef(false)
   const killfeedContext = useRef<{ replaySummary:ReplaySummary|null; round:Round|null }>({replaySummary:null,round:null})
   const sceneApi = useRef<SceneApi | null>(null)
+  const playbackStepRef=useRef<((now:number)=>void)|null>(null)
   const runtimeRef=useRef<SceneRuntime>({timeRef,cameraMode,followId,playing,speed,fpsEnabled,xrayEnabled,lookOffset,movementKeys,connectionHistory:new Map(),demoTickRate:64})
 
   const handleViewerPointerMove=(event:React.PointerEvent<HTMLDivElement>)=>{
@@ -1333,12 +1531,26 @@ function App() {
         // cue keeps only c4.plant (no double foley).
         const planterId=plantStart.type==='plant_start'?plantStart.steamId:undefined
         const localPlanter=cameraMode==='pov'&&!!planterId&&planterId===followId
-        cues.push(...c4PlantCue(plantStart.t,bombPos,localPlanter?undefined:plantedEvent.t,localPlanter))
+        cues.push(...c4PlantCue(plantStart.t,bombPos,localPlanter))
       }else{
-        // Older demos without a usable plant_start: foley at the arm time.
-        cues.push(...c4PlantCue(plantedEvent.t,bombPos,plantedEvent.t))
+        // Older demos without a usable plant_start: the same anim-event
+        // rhythm anchored at the arm time (best available alignment).
+        cues.push(...c4PlantCue(plantedEvent.t,bombPos))
       }
-      cues.push(...c4BeepSchedule(plantedEvent.t,endT,bombPos))
+      // The plant itself is confirmed by c4.plantquiet at the bomb_planted
+      // stamp (authored vol 0.4, flat to ~85u → 0 at ~299u) — the planter's
+      // POV viewmodel only carries the arm/keypad tracks, so this is the
+      // audible "bomb is planted" foley for everyone at the site.
+      cues.push(c4PlantedCue(plantedEvent.t,bombPos))
+      // The beep/acceleration curve and the 10s/2s milestones key off the
+      // REAL bomb timer — planted+40s, or a proven earlier explosion. A
+      // defused round's 'gone' keyframe is the DEFUSER picking the bomb up at
+      // the defuse time, NOT the timer expiring: keying the curve off it made
+      // beeps accelerate toward the defuse and fire the 10s/2s stings even
+      // with e.g. 25s still on the clock. `endT` stays the round-end cutoff —
+      // a defuse stops the schedule without accelerating toward itself.
+      const detonationT=explodedEvent?.t??(defusedEvent?plantedEvent.t+40:(goneT??plantedEvent.t+40))
+      cues.push(...c4BeepSchedule(plantedEvent.t,detonationT,bombPos,endT))
       // Detonation still plays when bomb_exploded is absent (2026 demos):
       // fall back to the 'gone' keyframe, but not when the round was defused.
       const explodeT=explodedEvent?.t??(!defusedEvent?goneT:undefined)
@@ -1398,17 +1610,32 @@ function App() {
   const freezeDuration=activeRound&&replaySummary?Math.max(0,(activeRound.startTick-activeRound.freezeStartTick)/replaySummary.demoTickRate):15
   const liveElapsed=Math.max(0,time-freezeDuration)
   const decisionTime=activeRound&&replaySummary?(activeRound.decidedTick-activeRound.freezeStartTick)/replaySummary.demoTickRate:Infinity
-  const plantedAt=activeRound?.events.filter(e=>e.type==='bomb_planted'&&e.t<=time).at(-1)?.t
-  const defusedAt=plantedAt===undefined?undefined:activeRound?.events.find(e=>e.type==='bomb_defused'&&e.t>=plantedAt&&e.t<=time)?.t
+  // Single forward scan over the round's time-sorted event list, stopping at
+  // \`time\`: replaces three full-list .filter()/.find() scans per render tick.
+  const bombTimeline=useMemo(()=>{
+    const result={plantedAt:undefined as number|undefined,defusedAt:undefined as number|undefined,bombEnded:false}
+    if(!activeRound)return result
+    for(const e of activeRound.events){
+      if(e.t>time)break
+      if(e.type==='bomb_planted')result.plantedAt=e.t
+      else if(e.type==='bomb_defused'){if(result.plantedAt!==undefined&&e.t>=result.plantedAt)result.defusedAt=e.t;result.bombEnded=true}
+      else if(e.type==='bomb_exploded'){if(result.plantedAt!==undefined&&e.t>=result.plantedAt)result.bombEnded=true}
+    }
+    return result
+  },[activeRound,time])
+  const plantedAt=bombTimeline.plantedAt
+  const defusedAt=bombTimeline.defusedAt
   const bombDefused=defusedAt!==undefined
-  const bombEnded=plantedAt!==undefined&&activeRound?.events.some(e=>(e.type==='bomb_defused'||e.type==='bomb_exploded')&&e.t>=plantedAt&&e.t<=time)
+  const bombEnded=bombTimeline.bombEnded
   const bombRemaining=plantedAt===undefined?0:Math.max(0,40-(time-plantedAt))
   const bombActive=plantedAt!==undefined&&!bombEnded&&bombRemaining>0
   const clockPhase=time<freezeDuration?'FREEZETIME':time>=decisionTime?'ROUND END':bombActive?'BOMB':'LIVE'
   const clockSeconds=clockPhase==='FREEZETIME'?Math.max(0,Math.ceil(freezeDuration-time)):clockPhase==='BOMB'?bombRemaining:clockPhase==='LIVE'?Math.max(0,115-liveElapsed):0
   const bombProgress=bombActive?Math.max(0,Math.min(100,bombRemaining/40*100)):bombDefused&&plantedAt!==undefined?Math.max(0,Math.min(100,(40-(defusedAt!-plantedAt))/40*100)):0
   const clockText=formatClock(clockSeconds)
-  const bombState=activeRound?.bomb.filter(frame=>frame.t<=time).at(-1)
+  // Latest C4 keyframe at or before t — the keyframe list is tick-ordered,
+  // so scan forward and stop instead of filtering the whole list per render.
+  const bombState=useMemo(()=>{let last:BombKeyframe|undefined;for(const frame of activeRound?.bomb??[]){if(frame.t>time)break;last=frame}return last},[activeRound,time])
   // Active defuse attempt: the bar runs from startT over the kit duration
   // (5s with kit, 10s without) and stops at the actual end when aborted.
   const activeDefuse=activeRound?.defuses.find(d=>time>=d.startT&&time<d.endT)
@@ -1426,7 +1653,7 @@ function App() {
   const displayScoreCt=activeRound?String(activeRound.scoreCt+(roundWinnerNow==='CT'?1:0)):'--'
   const displayScoreT=activeRound?String(activeRound.scoreT+(roundWinnerNow==='T'?1:0)):'--'
   const hudPlayerId=followId||selected?.path.throwerSteamId||''
-  const crosshairCode=replaySummary?.players.find(player=>player.steamId===hudPlayerId)?.crosshairCode
+  const crosshairCode=playersById.get(hudPlayerId)?.crosshairCode
   const livePlayers=samplePlayers(activeRound??undefined,time)
   const hudPlayer=livePlayers.find(p=>p.steamId===hudPlayerId)
   // POV scope + flash state. Same deterministic zoom-stage walk the render
@@ -1477,17 +1704,26 @@ function App() {
   // Cheap signature of the radar icon set; changes only when a player
   // spawns/dies/leaves, not on every 12 Hz playback re-render.
   const radarPlayerKey=livePlayers.map(p=>`${p.steamId}:${p.side}:${p.alive?1:0}`).join('|')
-  const orderForBroadcast=(team:PlayerState[])=>[...team].sort((a,b)=>{const ca=replaySummary?.players.find(x=>x.steamId===a.steamId)?.compColor,cb=replaySummary?.players.find(x=>x.steamId===b.steamId)?.compColor;return (ca==null||ca<0?99:ca)-(cb==null||cb<0?99:cb)})
+  // Stable identity for the MiniRadar players prop: the rendered icon set is
+  // keyed by radarPlayerKey (positions are updated imperatively at 30 Hz),
+  // so a new array identity per 12 Hz tick would defeat the memo for no
+  // visual benefit.
+  const radarPlayers=useMemo(()=>livePlayers,[radarPlayerKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const orderForBroadcast=(team:PlayerState[])=>[...team].sort((a,b)=>{const ca=playersById.get(a.steamId)?.compColor,cb=playersById.get(b.steamId)?.compColor;return (ca==null||ca<0?99:ca)-(cb==null||cb<0?99:cb)})
   const currentDemoTick=Math.floor((activeRound?.freezeStartTick??0)+time*(replaySummary?.demoTickRate??64))
   const playerHistory=useMemo(()=>{const history=new Map<string,{tick:number;state:PlayerState}[]>();for(const frame of activeRound?.frames??[])for(const state of frame.players){const samples=history.get(state.steamId)??[];samples.push({tick:frame.tick,state});history.set(state.steamId,samples)}return history},[activeRound])
   const connectionHistory=useMemo(()=>{const history=new Map<string,PlayerConnectionEvent[]>();for(const event of replaySummary?.connections??[]){const events=history.get(event.steamId)??[];events.push(event);history.set(event.steamId,events)}for(const events of history.values())events.sort((a,b)=>a.tick-b.tick);return history},[replaySummary])
   runtimeRef.current={round:activeRound??undefined,row:selected??undefined,timeRef,cameraMode,followId,playing,speed,fpsEnabled,xrayEnabled,lookOffset,movementKeys,connectionHistory,demoTickRate:replaySummary?.demoTickRate??64}
+  // Cheap signature of what the side-mapping actually depends on (steamId,
+  // side, alive, connection state): lets the memo below skip rebuilding its
+  // maps on 12 Hz ticks where nothing relevant changed.
+  const sideMappingSig=useMemo(()=>{let sig='';for(const state of livePlayers){const connection=latestAtOrBefore(connectionHistory.get(state.steamId),currentDemoTick);sig+=`${state.steamId}:${state.side}:${state.alive?1:0}:${connection?.connected===false?0:1};`}return sig},[livePlayers,connectionHistory,currentDemoTick])
   const currentSideByTeamStart=useMemo(()=>{
     const counts:Record<'CT'|'T',{CT:number;T:number}>={CT:{CT:0,T:0},T:{CT:0,T:0}}
     for(const state of livePlayers){
       const connection=latestAtOrBefore(connectionHistory.get(state.steamId),currentDemoTick)
       if(connection?.connected===false)continue
-      const initialSide=replaySummary?.players.find(player=>player.steamId===state.steamId)?.startSide
+      const initialSide=playersById.get(state.steamId)?.startSide
       if(initialSide)counts[initialSide][state.side]++
     }
     const mapping=new Map<'CT'|'T','CT'|'T'>()
@@ -1496,7 +1732,20 @@ function App() {
       if(sideCounts.CT!==sideCounts.T)mapping.set(initialSide,sideCounts.CT>sideCounts.T?'CT':'T')
     }
     return mapping
-  },[livePlayers,replaySummary,connectionHistory,currentDemoTick])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[sideMappingSig,replaySummary,connectionHistory])
+  // Signature of every value the roster cells display (health, gun, money,
+  // armor, kit, grenades, alive/side, disconnect state, bomb carrier). The
+  // roster rebuild (10 clones) + the CT/T sorts below then skip on 12 Hz
+  // ticks where no displayed value changed — most ticks during a round.
+  const rosterSig=useMemo(()=>{
+    let sig=''
+    for(const state of livePlayers){
+      const connection=latestAtOrBefore(connectionHistory.get(state.steamId),currentDemoTick)
+      sig+=`${state.steamId}:${state.side}:${state.alive?1:0}:${state.health}:${state.weapon}:${state.primary??''}:${state.money}:${state.equipValue}:${state.armor}:${state.helmet?1:0}:${state.defuser?1:0}:${state.grenades?.length??0}:${connection?.connected===false?0:1};`
+    }
+    return `${bombState?.state??''}:${bombState?.carrierSteamId??''}|${sig}`
+  },[livePlayers,connectionHistory,currentDemoTick,bombState])
   const rosterPlayers=useMemo<HudPlayerState[]>(()=>{
     if(!replaySummary)return livePlayers
     const roster:HudPlayerState[]=[]
@@ -1525,30 +1774,52 @@ function App() {
       roster.push({...baseState,side:displayedSide,health:explicitlyDisconnected?0:baseState.health,alive:explicitlyDisconnected?false:baseState.alive,disconnected:explicitlyDisconnected})
     }
     return roster
-  },[livePlayers,replaySummary,playerHistory,connectionHistory,currentDemoTick,currentSideByTeamStart])
-  const ctRoster=orderForBroadcast(rosterPlayers.filter(p=>p.side==='CT'))
-  const tRoster=orderForBroadcast(rosterPlayers.filter(p=>p.side==='T'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[rosterSig,replaySummary,playerHistory,connectionHistory,currentSideByTeamStart])
+  const ctRoster=useMemo(()=>orderForBroadcast(rosterPlayers.filter(p=>p.side==='CT')),[rosterPlayers,playersById]) // eslint-disable-line react-hooks/exhaustive-deps
+  const tRoster=useMemo(()=>orderForBroadcast(rosterPlayers.filter(p=>p.side==='T')),[rosterPlayers,playersById]) // eslint-disable-line react-hooks/exhaustive-deps
   const roundKdaBefore=useMemo(()=>{const result=new Map<string,{kills:number;deaths:number}>();if(!replaySummary)return result;const idx=activeRoundIndex;for(let ri=0;ri<idx&&ri<(replaySummary.roundKda?.length??0);ri++){const delta=replaySummary.roundKda[ri]??{};for(const [steamId,d] of Object.entries(delta)){const prev=result.get(steamId)??{kills:0,deaths:0};prev.kills+=d.kills;prev.deaths+=d.deaths;result.set(steamId,prev)}}return result},[replaySummary,activeRoundIndex])
-  const roundKda=useMemo(()=>{const result=new Map([...roundKdaBefore].map(([id,kd])=>[id,{...kd}]));if(!activeRound)return result;for(const e of activeRound.events){if(e.type!=='kill'||e.t>time)continue;if(e.attackerSteamId){const s=result.get(e.attackerSteamId)??{kills:0,deaths:0};s.kills++;result.set(e.attackerSteamId,s)}const d=result.get(e.victimSteamId)??{kills:0,deaths:0};d.deaths++;result.set(e.victimSteamId,d)}return result},[roundKdaBefore,activeRound,time])
+  // Kill times for the active round, sorted (events are tick-ordered): the
+  // K/D table only changes when a kill lands, so a binary-searched kill
+  // count gates the map rebuild instead of re-scanning all events per tick.
+  const roundKillTimes=useMemo(()=>{const out:number[]=[];for(const e of activeRound?.events??[])if(e.type==='kill')out.push(e.t);return out},[activeRound])
+  const killCountNow=(()=>{let lo=0,hi=roundKillTimes.length;while(lo<hi){const mid=(lo+hi)>>>1;if(roundKillTimes[mid]<=time)lo=mid+1;else hi=mid}return lo})()
+  const roundKda=useMemo(()=>{const result=new Map([...roundKdaBefore].map(([id,kd])=>[id,{...kd}]));if(!activeRound)return result;for(const e of activeRound.events){if(e.type!=='kill'||e.t>time)continue;if(e.attackerSteamId){const s=result.get(e.attackerSteamId)??{kills:0,deaths:0};s.kills++;result.set(e.attackerSteamId,s)}const d=result.get(e.victimSteamId)??{kills:0,deaths:0};d.deaths++;result.set(e.victimSteamId,d)}return result
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[roundKdaBefore,activeRound,killCountNow])
   useEffect(()=>{
     if(!playing||!activeRound||!replaySummary)return
+    // Cached marker nodes: querySelectorAll over the radar subtree every tick
+    // at 30 Hz cost real GC/CPU; the icon set only changes when the React
+    // tree re-renders MiniRadar (playerKey), so refresh the cache then and
+    // reuse the elements between renders. playerKey is in the dep array, so
+    // the interval restarts (and re-reads the DOM) whenever it changes.
+    const iconCache=new Map<string,HTMLElement>()
+    const refreshCache=()=>{
+      iconCache.clear()
+      radarMapRef.current?.querySelectorAll<HTMLElement>('.radar-player[data-player-id]').forEach(icon=>{
+        iconCache.set(icon.dataset.playerId??'',icon)
+      })
+    }
+    refreshCache()
     const updateMarkers=()=>{
-      const players=samplePlayers(activeRound,timeRef.current)
+      const players=samplePlayersInto(activeRound,timeRef.current,radarPlayerScratch,radarPoseScratch)
       const byId=new Map(players.map(player=>[player.steamId,player]))
       const focus=players.find(player=>player.steamId===hudPlayerId&&player.alive)??players.find(player=>player.alive)
       const lower=!!(radarCalibration[replaySummary.map]?.lower&&focus&&focus.z<radarCalibration[replaySummary.map]!.lower!.maxZ)
-      radarMapRef.current?.querySelectorAll<HTMLElement>('.radar-player[data-player-id]').forEach(icon=>{
-        const player=byId.get(icon.dataset.playerId??'')
+      for(const [steamId,icon] of iconCache){
+        const player=byId.get(steamId)
         const point=player?radarPoint(replaySummary.map,player.x,player.y):null
         const otherFloor=!!(radarCalibration[replaySummary.map]?.lower&&player&&(player.z<radarCalibration[replaySummary.map]!.lower!.maxZ)!==lower)
-        if(!player?.alive||!point||point.x<0||point.x>1||point.y<0||point.y>1||otherFloor){icon.style.display='none';return}
+        if(!player?.alive||!point||point.x<0||point.x>1||point.y<0||point.y>1||otherFloor){icon.style.display='none';continue}
         icon.style.display='grid';icon.style.left=`${point.x*100}%`;icon.style.top=`${point.y*100}%`;icon.style.transform=`translate(-50%,-50%) rotate(${90-player.yaw}deg)`
-      })
+      }
     }
     updateMarkers()
-    const timer=window.setInterval(updateMarkers,1000/30)
-    return()=>window.clearInterval(timer)
-  },[playing,activeRound,replaySummary,hudPlayerId])
+    // Invoked from the render rAF at ~30 Hz (see render()); no own interval.
+    radarMarkersRef.current=updateMarkers
+    return()=>{radarMarkersRef.current=null}
+  },[playing,activeRound,replaySummary,hudPlayerId,radarPlayerKey])
   const renderRosterPlayer=(p:HudPlayerState,side:'left'|'right')=>{
     const kd=roundKda.get(p.steamId)??{kills:0,deaths:0}
     const health=p.alive?Math.max(0,Math.min(100,p.health)):0
@@ -1576,9 +1847,10 @@ function App() {
   }
   const sideAtTick=(steamId:string|null|undefined,tick:number):'CT'|'T'|undefined=>{
     if(!steamId)return undefined
-    return latestAtOrBefore(playerHistory.get(steamId),tick)?.state.side??replaySummary?.players.find(player=>player.steamId===steamId)?.startSide
+    return latestAtOrBefore(playerHistory.get(steamId),tick)?.state.side??playersById.get(steamId)?.startSide
   }
-  const recentKills=(activeRound?.events.filter((e):e is KillEvent=>e.type==='kill'&&e.t<=time&&e.t>=time-7)??[]).map(event=>({kind:'kill' as const,id:`kill:${event.tick}:${event.attackerSteamId??''}:${event.victimSteamId}`,t:event.t,event}))
+  // Killfeed window: one forward scan over the time-sorted event list.
+  const recentKills=useMemo(()=>{const out:KillEvent[]=[];if(!activeRound)return out;for(const e of activeRound.events){if(e.t>time)break;if(e.type==='kill'&&e.t>=time-7)out.push(e)}return out},[activeRound,time]).map(event=>({kind:'kill' as const,id:`kill:${event.tick}:${event.attackerSteamId??''}:${event.victimSteamId}`,t:event.t,event}))
   const recentDisconnects=(replaySummary?.connections??[]).filter(event=>!event.connected&&activeRound&&event.tick>=activeRound.freezeStartTick&&event.tick<=currentDemoTick&&event.tick>=currentDemoTick-(replaySummary?.demoTickRate??64)*7).map(event=>({kind:'disconnect' as const,id:`disconnect:${event.tick}:${event.steamId}`,t:(event.tick-(activeRound?.freezeStartTick??0))/(replaySummary?.demoTickRate??64),steamId:event.steamId,tick:event.tick}))
   const recentFeed=[...recentKills,...recentDisconnects].filter(item=>item.t<=time&&item.t>=time-7).sort((a,b)=>b.t-a.t).slice(0,4).map(item=>({...item,opacity:Math.max(0,Math.min(1,(7-(time-item.t))/1.35))}))
   const killfeedSignature=recentFeed.map(item=>item.id).join('|')
@@ -1742,8 +2014,11 @@ function App() {
     bombGroup.userData.ledY = 10
     scene.add(bombGroup)
     // Warm the world bomb model so the box fallback shows for at most one frame.
-    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, collisionMesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined,lastDemoT:-1, hideViewmodelForScope:false, bombMesh: bombGroup, bombGlow: null, kitTemplate: null, kitMeshes: new Map() }
+    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, collisionMesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined,lastDemoT:-1, lastVmFov:-1, hideViewmodelForScope:false, bombMesh: bombGroup, bombGlow: null, kitTemplate: null, kitMeshes: new Map() }
     ensureBombModel(api)
+    // Warm the defuser kit model too, so the first dropped kit never waits on
+    // a network fetch that starts only when a CT with a kit dies.
+    ensureDefuserModel(api)
     sceneApi.current = api
     // Weapon viewmodels: the manager attaches loaded models to the camera
     // itself (camera must be in the scene graph for children to render).
@@ -1798,6 +2073,7 @@ function App() {
     const onDown=(e:PointerEvent)=>{if(runtimeRef.current.cameraMode!=='pov'||e.button!==0)return;pointerId=e.pointerId;startX=e.clientX;startY=e.clientY;renderer.domElement.setPointerCapture(e.pointerId);e.preventDefault()}
     const onUp=(e:PointerEvent)=>{if(pointerId===e.pointerId){const clicked=Math.hypot(e.clientX-startX,e.clientY-startY)<6;pointerId=-1;if(renderer.domElement.hasPointerCapture(e.pointerId))renderer.domElement.releasePointerCapture(e.pointerId);if(clicked){const rect=renderer.domElement.getBoundingClientRect(),pointer=new THREE.Vector2((e.clientX-rect.left)/rect.width*2-1,-((e.clientY-rect.top)/rect.height)*2+1),picker=new THREE.Raycaster();picker.setFromCamera(pointer,camera);const hit=picker.intersectObjects([...api.playerMeshes.values()],true).find(item=>item.object.visible);if(hit){for(const[id,root]of api.playerMeshes){if(hit.object===root||root.children.includes(hit.object as THREE.Object3D)){setFollowId(id);setCameraMode('pov');break}}}}}}
     renderer.domElement.style.touchAction='none';renderer.domElement.addEventListener('pointerdown',onDown);renderer.domElement.addEventListener('pointerup',onUp);renderer.domElement.addEventListener('pointercancel',onUp)
+    let lastMarkerAt=0
     const render = () => {
       const runtimeProbe=runtimeRef.current
       // Decide the loop continuation FIRST and hold a non-zero api.raf for
@@ -1812,6 +2088,10 @@ function App() {
       const now=performance.now(),dt=Math.min(.05,(now-api.lastFrameAt)/1000),runtime=runtimeRef.current
       const frameMs=Math.max(0,now-api.lastFrameAt)
       api.lastFrameAt=now
+      // Advance playback first (merged loop): time, audio cues, damage
+      // markers, kill-cam handoff. updateSceneFrame below then samples the
+      // post-advance clock in the same frame.
+      playbackStepRef.current?.(now)
       // Seek/frame-step while paused (,/. keys, the scrub slider): demoDt=0
       // freezes the viewmodel mixer mid-action, so the pose stayed stuck at
       // the clip's start until play was pressed. Advance the animation clocks
@@ -1820,6 +2100,8 @@ function App() {
       const demoDt=runtime.playing?dt*runtime.speed:pausedSeekDelta
       api.lastDemoT=runtime.timeRef.current
       updateSceneFrame(api,runtime,dt,demoDt);if(controls.enabled)controls.update()
+      // Radar markers at 30 Hz (registered by the marker effect).
+      if(now-lastMarkerAt>=33){lastMarkerAt=now;radarMarkersRef.current?.()}
       // Dual pass: world, then depth-cleared viewmodel pass. The viewmodel
       // camera rides the world camera's pose (the rig is parented to it);
       // the viewmodel meshes mark themselves onto layer 1 at load time.
@@ -1840,7 +2122,8 @@ function App() {
       }
       scene.background = sceneBackground
       const infoNow=renderer.info.render
-      renderPassRef.current={pass1:{calls:pass1Calls,tris:pass1Tris},pass2:{calls:infoNow.calls-pass1Calls,tris:infoNow.triangles-pass1Tris}}
+      // Only read when the FPS overlay is on; skip the object churn otherwise.
+      if(runtime.fpsEnabled)renderPassRef.current={pass1:{calls:pass1Calls,tris:pass1Tris},pass2:{calls:infoNow.calls-pass1Calls,tris:infoNow.triangles-pass1Tris}}
       const stats=fpsStatsRef.current
       if(runtime.fpsEnabled&&stats.enabled){stats.frames++;stats.sampleFrames++;if(stats.rafIntervals.length<480)stats.rafIntervals.push(frameMs);if(runtime.playing){stats.playingFrames++;stats.playingMs+=frameMs;const clockTime=runtime.timeRef.current;if(stats.lastClockTime===null)stats.lastClockTime=clockTime;else if(clockTime>stats.lastClockTime){stats.playbackClockAdvances++;stats.playbackTimelineDelta+=clockTime-stats.lastClockTime;stats.lastClockTime=clockTime}else if(clockTime===stats.lastClockTime)stats.playbackClockSameRenders++}else{stats.pausedFrames++;stats.pausedMs+=frameMs;stats.lastClockTime=null}const sampleMs=now-stats.sampleStart;if(sampleMs>=500){stats.current=stats.sampleFrames*1000/sampleMs;stats.average=stats.frames*1000/Math.max(1,now-stats.startedAt);stats.min=Math.min(stats.min,stats.current);stats.max=Math.max(stats.max,stats.current);stats.sampleFrames=0;stats.sampleStart=now;setFpsDisplay({current:stats.current,average:stats.average})}}
       if(runtime.fpsEnabled&&stats.enabled&&runtime.playing&&runtime.round){
@@ -1865,7 +2148,17 @@ function App() {
         stats.lastFollowTransform=transform
       }
       const lc = labelsCanvasRef.current
-      if (lc) drawPlayerLabels(api, lc, runtime)
+      if (lc) {
+        // The full-viewport 2D overlay is expensive to composite over WebGL in
+        // WebKitGTK: during playback throttle the label pass (incl. its BVH
+        // occlusion rays) to ~30 Hz. Paused/idle frames are invalidate-driven
+        // one-shots (seek, camera move, state edits) — always draw those.
+        const now = performance.now()
+        if (!runtime.playing || now - lastLabelDrawAt >= 33) {
+          lastLabelDrawAt = now
+          drawPlayerLabels(api, lc, runtime)
+        }
+      }
 
       // Continuous loop only while there is motion (playback or free-camera
       // input); a paused/idle scene renders on invalidate() alone. The
@@ -1910,7 +2203,7 @@ function App() {
       return blocked/probes.length
     })
     api.invalidate()
-    return () => { cancelAnimationFrame(api.raf);audioEngine.current?.setOccluder(null);api.viewmodel?.dispose(camera);observer.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointercancel',onUp);controls.dispose();renderer.dispose();if(labelsCanvasRef.current){labelsCanvasRef.current.remove();labelsCanvasRef.current=null}host.removeChild(renderer.domElement);sceneApi.current=null }
+    return () => { cancelAnimationFrame(api.raf);audioEngine.current?.setOccluder(null);api.viewmodel?.dispose(camera);observer.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointercancel',onUp);controls.dispose();renderer.dispose();if(labelsCanvasRef.current){labelsCanvasRef.current.remove();labelsCanvasRef.current=null}host.removeChild(renderer.domElement);api.kitTemplate?.geometry.dispose();(api.kitTemplate?.material as THREE.Material|undefined)?.dispose();api.kitTemplate=null;api.kitMeshes.clear();defuserModelLoad=null;sceneApi.current=null }
   }, [])
 
   // Refill the per-player viewmodel settings whenever a replaySummary loads.
@@ -1953,6 +2246,15 @@ function App() {
       api.mesh = object
       // The query-only collision mesh (never rendered) rides along.
       if (api.collisionMesh) api.scene.add(api.collisionMesh)
+      // Tighten the camera far plane to the loaded map's bounds: the default
+      // 12000 covers maps several times this size and wastes depth precision.
+      api.scene.updateMatrixWorld(true)
+      const mapBounds = new THREE.Box3().setFromObject(object)
+      if (!mapBounds.isEmpty()) {
+        const far = THREE.MathUtils.clamp(mapBounds.getSize(new THREE.Vector3()).length() * 1.15 + 500, 4000, 12000)
+        api.camera.far = far; api.camera.updateProjectionMatrix()
+        api.vmCamera.far = far; api.vmCamera.updateProjectionMatrix()
+      }
       api.invalidate()
     }
     // Packed .glb first (scripts/pack-maps.mjs — viewer-space coordinates
@@ -1967,51 +2269,32 @@ function App() {
         makeGltfLoader().parse(buffer, '', resolve, reject))
       const object = gltf.scene
       // The packed GLB carries real tiled albedo textures (WebP) per material.
-      // GLTFLoader gives MeshStandardMaterial; convert cleanly to Lambert
-      // (low shader cost, no IBL) so the scene's hemi + sun lights provide
-      // crisp directional shading. Translucent decal materials (bombsite
+      // GLTFLoader gives MeshStandardMaterial; lighting is baked per-vertex
+      // into a color attribute (mapChunks.bakeVertexLighting) and the map
+      // draws with MeshBasicMaterial (zero per-fragment lighting). Meshes
+      // that can't be baked (multi-material groups) keep Lambert with the
+      // hemi + sun lights. Translucent decal materials (bombsite
       // letters, graffiti, road markings) keep alpha blending + no depth
       // writes; alpha-tested foliage/grates keep their MASK cutoff.
       // Facing: keep the export's own culling (opaque geometry is FrontSide);
       // forcing DoubleSide made the GPU shade every backface of 1M+ tris.
       object.updateMatrixWorld(true)
+      const bakeLights = findMapLights(api.scene)
       // Solid collision: merge every opaque mesh into ONE invisible mesh with
       // a single MeshBVH, so label + audio occlusion rays traverse one BVH
       // instead of looping over 240+ child meshes per query. Transparent,
       // alpha-tested (decals/graffiti/glass/foliage) geometry is excluded —
       // it neither blocks sound nor meaningfully occludes labels.
-      const solidParts: THREE.BufferGeometry[] = []
-      const seenGeo = new Set<THREE.BufferGeometry>()
       object.traverse(child => {
         const mesh = child as THREE.Mesh
         if (!mesh.isMesh) return
-        const convert = (src: THREE.Material): THREE.MeshLambertMaterial => {
-          const s = src as THREE.MeshStandardMaterial
-          const opaque = !s.transparent && !(s.alphaTest > 0)
-          const side = opaque ? THREE.FrontSide : (s.side ?? THREE.DoubleSide)
-          const out = new THREE.MeshLambertMaterial({
-            map: s.map ?? null, color: s.color.clone(),
-            transparent: s.transparent, opacity: s.opacity,
-            alphaTest: s.alphaTest, side,
-            depthWrite: !s.transparent,
-          })
-          src.dispose()
-          return out
-        }
-        const materials = Array.isArray(mesh.material)
-          ? mesh.material.map(convert)
-          : [convert(mesh.material as THREE.Material)]
-        mesh.material = Array.isArray(mesh.material) ? materials : materials[0]
+        const out = convertMapMaterial(mesh, bakeLights)
         // Audio occluder = opaque geometry only (decals, glass and foliage
         // must not block sound).
-        const mat0 = materials[0] as THREE.MeshLambertMaterial
-        mesh.userData.audioOccluder = !mat0.transparent && !(mat0.alphaTest > 0)
-        const geo = mesh.geometry as THREE.BufferGeometry & { boundsTree?: MeshBVH }
-        if (mesh.userData.audioOccluder && !seenGeo.has(geo)) {
-          seenGeo.add(geo)
-          solidParts.push(geo)
-        }
-        geo.boundsTree = new MeshBVH(geo)
+        mesh.userData.audioOccluder = !out.transparent && !(out.alphaTest > 0)
+        // No per-sub-mesh BVH: label + audio rays only ever query the merged
+        // collision mesh below, so per-sub-mesh BVHs were dead weight (and
+        // expensive: one BVH build per sub-mesh at load).
         mesh.raycast = acceleratedRaycast
       })
       // Merge solid world geometry into one collision mesh (world space —
@@ -2065,6 +2348,12 @@ function App() {
       ;(merged as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(merged)
       collision.raycast = acceleratedRaycast
       api.collisionMesh = collision
+      // Split the joined map meshes into spatial chunks LAST: the collision
+      // merge above keyed vertices by whole-mesh geometry, which chunking
+      // would duplicate. Chunking replaces large meshes with per-cell meshes
+      // that share the source attributes.
+      chunkMapMeshes(object)
+      object.traverse(o => { o.matrixAutoUpdate = false })
       return object
     }
     loadGlb().then(finishMap).catch(() => {
@@ -2110,7 +2399,12 @@ function App() {
     for(const smoke of api.smokes){api.scene.remove(smoke.mesh);smoke.mesh.geometry.dispose();(smoke.mesh.material as THREE.Material).dispose()}
     api.smokes=[]
     // Defuse-kit meshes belong to the round's ground items; rebuild them fresh.
-    for(const mesh of api.kitMeshes.values()){api.scene.remove(mesh);mesh.traverse(o=>{const m=o as THREE.Mesh;if(m.isMesh){m.geometry.dispose();(m.material as THREE.Material).dispose()}})}
+    // Template instances share the cached defuser GLB geometry/material — only
+    // dispose the fallback pouches' own buffers.
+    for(const mesh of api.kitMeshes.values()){
+      api.scene.remove(mesh)
+      mesh.traverse(o=>{const m=o as THREE.Mesh;if(!m.isMesh)return;if(api.kitTemplate&&m.geometry===api.kitTemplate.geometry)return;m.geometry.dispose();(m.material as THREE.Material).dispose()})
+    }
     api.kitMeshes.clear()
     for(const path of activeRound?.grenadePaths??[]){
       if(path.points.length<2)continue
@@ -2169,7 +2463,7 @@ function App() {
 
   useEffect(() => {
     if(!playing||!activeRound)return
-    let raf=0,last=performance.now(),uiTick=0
+    let last=performance.now(),uiTick=0
     const end=activeRound.frames.at(-1)?.t??time
     let cueIndex=soundCues.findIndex(cue=>cue.t>timeRef.current)
     if(cueIndex<0)cueIndex=soundCues.length
@@ -2198,7 +2492,7 @@ function App() {
         // anchored to what the viewer sees, with yaw from the camera forward.
         let listener:{x:number;y:number;yaw:number;z?:number}|undefined
         if(cameraMode==='pov'){
-          const listenerState=samplePlayers(activeRound,current).find(player=>player.steamId===followId)
+          const listenerState=samplePlayersInto(activeRound,current,listenerPlayerScratch,listenerPoseScratch).find(player=>player.steamId===followId)
           listener=listenerState?{x:listenerState.x,y:listenerState.y,yaw:listenerState.yaw,z:listenerState.z+64-18*(listenerState.duck??0)}:undefined
         }else{
           const cam=sceneApi.current?.camera
@@ -2230,11 +2524,12 @@ function App() {
       // Keep the 3D render loop and parser samples at 20 Hz, but avoid rebuilding
       // the full React HUD and radar tree 20 times per second.
       if(now-uiTick>=83){uiTick=now;setTime(next)}
-      raf=requestAnimationFrame(step)
     }
+    // The step is driven by the scene effect's render rAF (single loop); no
+    // rAF scheduling of our own.
+    playbackStepRef.current=step
     timeRef.current=timeRef.current||time
-    raf=requestAnimationFrame(step)
-    return()=>{cancelAnimationFrame(raf);audioEngine.current?.stopAll()}
+    return()=>{playbackStepRef.current=null;audioEngine.current?.stopAll()}
   },[playing,activeRound,speed,followId,cameraMode,soundCues,damageEffects,audioEnabled])
 
   async function copy(text: string, button?: HTMLButtonElement) {
@@ -2316,7 +2611,7 @@ function App() {
     ].join('\n')
     void copy(lines,button)
   }
-  const playerMeta = useCallback((steamId: string | null) => replaySummary?.players.find(p=>p.steamId===steamId)?.name ??'--',[replaySummary])
+  const playerMeta = useCallback((steamId: string | null) => playersById.get(steamId??'')?.name ??'--',[playersById])
   const throwPos = selected?.path.throw
   const copyPos = throwPos ?? (hudPlayer ? {x:hudPlayer.x,y:hudPlayer.y,z:hudPlayer.z,pitch:hudPlayer.pitch??0,yaw:hudPlayer.yaw} : undefined)
   const setposCommand=copyPos?`setpos ${copyPos.x.toFixed(6)} ${copyPos.y.toFixed(6)} ${copyPos.z.toFixed(6)};setang ${copyPos.pitch.toFixed(6)} ${copyPos.yaw.toFixed(6)} 0`:''
@@ -2345,7 +2640,7 @@ function App() {
               {povFlashOpacity>0.005&&<div className="pov-flash-overlay" style={{opacity:povFlashOpacity}} aria-hidden="true"/>}
               {sniperScoped&&<div className="pov-scope-overlay" aria-hidden="true" style={scopeStyle}><div className="pov-scope-lines"><span className="scope-dot" style={{left:'calc(50% - 4cqh)',top:'50%'}}/><span className="scope-dot" style={{left:'calc(50% + 4cqh)',top:'50%'}}/><span className="scope-dot" style={{left:'50%',top:'calc(50% - 4cqh)'}}/><span className="scope-dot" style={{left:'50%',top:'calc(50% + 4cqh)'}}/></div></div>}
             <div className="hud-space">
-              {replaySummary&&activeRadar&&<MiniRadar map={replaySummary.map} radar={activeRadar} hasLower={!!radarCal?.lower} showLower={radarLower} paths={activeRound?.grenadePaths??EMPTY_GRENADE_PATHS} round={activeRound??undefined} trailTime={(activeRound?.grenadePaths?.length??0)?time:0} players={livePlayers} playerKey={radarPlayerKey} playerMeta={playerMeta} containerRef={radarMapRef}/>}
+              {replaySummary&&activeRadar&&<MiniRadar map={replaySummary.map} radar={activeRadar} hasLower={!!radarCal?.lower} showLower={radarLower} paths={activeRound?.grenadePaths??EMPTY_GRENADE_PATHS} round={activeRound??undefined} trailTime={activeTrailTime(activeRound??undefined,time)} players={radarPlayers} playerKey={radarPlayerKey} playerMeta={playerMeta} containerRef={radarMapRef}/>}
               {cameraMode==='pov'&&!sniperScoped&&<RecordedCrosshair code={crosshairCode}/>}
               {replaySummary&&<><div className="cs-hud">
                 <div className="broadcast-team"><span className="team-name">{activeRound?.ctName||'CT'}</span><b>{displayScoreCt}</b></div>

@@ -363,12 +363,21 @@ export class WeaponViewmodel {
         const back = done.startsWith('reload') ? 0.2
           : done.startsWith('shoot') ? 0.2
           : done.includes('inspect') ? 0.3 : 0.2
-        e.action!.fadeOut(back)
+        // Explicit weight handoff back to the held Idle: the finished clip
+        // tweens 1 -> 0 while idle tweens 0 -> 1 over the graph's blend
+        // time — total weight stays exactly 1.0 at every point, so a chained
+        // shot or a re-trigger mid-return can never blend through bind pose.
+        const doneA = e.action!
+        doneA.stopFading()
+        doneA.setEffectiveWeight(1)
+        this.tweenWeight(doneA, 1, 0, back)
         const idleA = this.actions['idle']
         if (idleA) {
-          idleA.reset()
-          if (back > 0) idleA.fadeIn(back)
+          this.killTween(idleA)
+          idleA.stopFading().reset()
+          idleA.setEffectiveWeight(0)
           idleA.play()
+          this.tweenWeight(idleA, 0, 1, back)
         }
       }
     })
@@ -447,6 +456,7 @@ export class WeaponViewmodel {
       if (this.group.visible) {
         this.group.visible = false
         for (const a of Object.values(this.actions)) a.stop()
+        this.weightTweens.length = 0
         for (const h of this.sharedHolders) h.visible = false
         this.throwReleaseT = null
         this.clipTimers.clear()
@@ -467,7 +477,7 @@ export class WeaponViewmodel {
     // anything else plays, or the hands are left without a home pose.
     const idleA = this.actions['idle']
     const oneShotRunning = Object.entries(this.actions).some(([k, a]) => k !== 'idle' && a.isRunning())
-    if (idleA && !idleA.isRunning() && !oneShotRunning) { idleA.reset().play(); vmLog('idle', `${this.config.label}: held idle was NOT running — restored`) }
+    if (idleA && !idleA.isRunning() && !oneShotRunning) { idleA.stopFading().reset().setEffectiveWeight(1).play(); vmLog('idle', `${this.config.label}: held idle was NOT running — restored`) }
     // FP steadiness layer: the graph's Idle is a held pose; the game layers
     // a subtle procedural breathing/sway on top of it. Tiny additive offset
     // (~millimetres at viewmodel scale), demo-time driven so it freezes
@@ -571,6 +581,9 @@ export class WeaponViewmodel {
         this.throwReleaseT = null
       }
     }
+    // Explicit weight handoffs first so this frame's mixer pass sees the
+    // post-tween weights (total exactly 1.0 through every transition).
+    this.processWeightTweens(dt)
     this.mixer.update(dt)
     // Frame-perfect CNmSoundEvents: fire every event whose normalized cycle
     // (action.time / clip.duration — identical to anim-events.json's cycle)
@@ -653,40 +666,101 @@ export class WeaponViewmodel {
    *  Transition durations straight from the game's animgraphs
    *  (viewmodel_gun.vnmgraph+*.vnmgraph, CNmGraphDocGlobalTransitionNode
    *  m_flDurationSeconds + m_blendWeightEasing "Linear"): into Reload
-   *  0.2 s, into Attack 0.2 s, into Actions (silencer/inspect) 0.1 s,
-   *  Inspect 0.3 s, Deploy 0.0 (instant). */
+   *  0.2 s, into Actions (silencer/inspect) 0.1 s, Inspect 0.3 s, Deploy 0.0
+   *  (instant). Attack states are NOT in this table: every clip whose name
+   *  starts with "shoot" transitions in with 0 s (see playState) — 60/62
+   *  weapon GLBs start shoot(0) exactly at idle(0), and the exceptions
+   *  (negev/m249) tear by 0.25m if crossfaded against idle. */
   private static readonly TRANSITION_IN: Record<string, number> = {
     reload: 0.2, reload_silent: 0.2,
-    idle: 0.2, shoot: 0.2, shoot1: 0.2, shoot2: 0.2, shoot3: 0.2,
+    idle: 0.2,
     inspect: 0.3, draw: 0,
     // The actual clip name the inspect state plays (every weapon packs
     // 'inventory_inspect'; the AK/deagle lookat variants are not wired yet).
     inventory_inspect: 0.3,
   }
+  /** Explicit crossfade handoffs (playState + the finished handler): the
+   *  outgoing and incoming weights are tweened MANUALLY so the total is
+   *  exactly 1.0 at every point. three.js fadeIn/fadeOut force the incoming
+   *  weight back down to 0 and, whenever fades overlap asymmetrically
+   *  (chained shots, re-triggers mid-return-to-idle), the summed bone
+   *  weights drop below 1 — the remainder blends into BIND POSE and the
+   *  gun/hands pop toward the rest pose. */
+  private weightTweens: { action: THREE.AnimationAction; from: number; to: number; elapsed: number; dur: number }[] = []
+  private killTween(action: THREE.AnimationAction) {
+    if (this.weightTweens.length) this.weightTweens = this.weightTweens.filter(t => t.action !== action)
+  }
+  private tweenWeight(action: THREE.AnimationAction, from: number, to: number, dur: number) {
+    this.killTween(action)
+    if (dur <= 0 || Math.abs(to - from) < 1e-6) { action.setEffectiveWeight(to); return }
+    action.setEffectiveWeight(from)
+    this.weightTweens.push({ action, from, to, elapsed: 0, dur })
+  }
+  private processWeightTweens(dt: number) {
+    if (!this.weightTweens.length) return
+    for (const t of this.weightTweens) {
+      t.elapsed += dt
+      const u = Math.min(1, t.elapsed / t.dur)
+      t.action.setEffectiveWeight(t.from + (t.to - t.from) * u)
+    }
+    this.weightTweens = this.weightTweens.filter(t => t.elapsed < t.dur)
+  }
+
   private playState(name: string) {
     const a = this.actions[name]
     if (!a) { vmLog('state', `${this.config.label}: clip "${name}" MISSING`); return }
-    const dur = WeaponViewmodel.TRANSITION_IN[name] ?? 0.2
-    // Graph states are EXCLUSIVE (as the original play() had it): taking a
-    // one-shot state crossfades the held Idle — and any other one-shot — OUT
-    // with the same duration. Keeping Idle running underneath made the mixer
-    // average two different gun/hand placements (floating gun, half-way
-    // hands — the screenshots).
-    const interrupted: string[] = []
+    // Attack states transition in with 0 s: the graph replays the attack clip
+    // instantly on every shot — 60/62 weapon GLBs start shoot(0) exactly at
+    // idle(0), so a crossfade only delays the pose; the exceptions
+    // (negev/m249) tear by 0.25m if crossfaded against idle.
+    const dur = name.startsWith('shoot') ? 0 : (WeaponViewmodel.TRANSITION_IN[name] ?? 0.2)
+    if (dur === 0) {
+      // Instant takeover: deactivate EVERY other action (stop() clears time,
+      // fades AND weight) and own the graph at effective weight 1 from frame
+      // 0 — no asymmetric fades can leave the total below 1, so no stale
+      // interpolant or bind-pose leak can happen at any re-trigger cadence
+      // (mid-fadeIn, mid-clip, or during the post-finish return to idle).
+      for (const other of Object.values(this.actions)) {
+        if (other === a) continue
+        this.killTween(other)
+        other.stopFading().setEffectiveWeight(0).stop()
+      }
+      vmLog('state', `${this.config.label}: -> ${name} (instant, graph owned at weight 1)`)
+      this.killTween(a)
+      a.stopFading().reset().setEffectiveWeight(1).play()
+      // Restart the frame-sync cursor so cycle-0 events (WeaponMove1,
+      // c4.draw, ButterflyKnife.draw02, …) fire on the first updated frame.
+      if (name !== 'idle') this.clipTimers.set(name, -1e-6)
+      return
+    }
+    // Non-instant states (reload/inspect/…): explicit weight handoff. The
+    // outgoing actions tween their CURRENT weights down to 0 over dur while
+    // the incoming state ramps (1-W) -> 1 — the weights sum to exactly 1.0
+    // at every point, never dropping into bind pose mid-transition.
+    const others: THREE.AnimationAction[] = []
+    let othersWeight = 0
     for (const other of Object.values(this.actions)) {
       if (other === a) continue
-      if (other.isRunning()) { other.fadeOut(dur); interrupted.push(other.getClip().name) }
+      if (other.isRunning() || other.getEffectiveWeight() > 0) {
+        others.push(other)
+        othersWeight += other.getEffectiveWeight()
+      }
     }
-    vmLog('state', `${this.config.label}: -> ${name} (in ${dur}s, crossfade out ${interrupted.join('+') || '-'})`)
-    // Rapid fire re-triggers the attack state instantly (the graph has no
-    // attack→attack blend — blending a restarting clip against the running
-    // one left the hands at the rest pose while the gun recoiled).
-    const wasRunning = a.isRunning()
-    a.reset()
-    if (dur > 0 && !wasRunning) a.fadeIn(dur)
+    if (othersWeight > 1) othersWeight = 1
+    const startW = 1 - othersWeight
+    for (const other of others) {
+      const w = other.getEffectiveWeight()
+      this.killTween(other)
+      other.stopFading()
+      other.setEffectiveWeight(w)
+      this.tweenWeight(other, w, 0, dur)
+    }
+    vmLog('state', `${this.config.label}: -> ${name} (in ${dur}s, weight handoff from ${others.map(o => o.getClip().name).join('+') || '-'})`)
+    this.killTween(a)
+    a.stopFading().reset()
+    a.setEffectiveWeight(startW)
     a.play()
-    // Restart the frame-sync cursor so cycle-0 events (WeaponMove1,
-    // c4.draw, ButterflyKnife.draw02, …) fire on the first updated frame.
+    this.tweenWeight(a, startW, 1, dur)
     if (name !== 'idle') this.clipTimers.set(name, -1e-6)
   }
 

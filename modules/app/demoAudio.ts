@@ -175,7 +175,9 @@ const grenadeSounds: Record<string, { throw: string; detonate: string[] }> = {
 
 export type DemoSoundCue = { t: number; sounds: string[]; position?: Point3; steamId?: string; kind: CueKind; local?: boolean | number; distant?: { sounds: string[]; gain: number }; gain?: number; pitch?: number; curve?: AnyCurve; vol?: number; crossfade?: [number, number]; /** Raw CS2 soundevent name — play() delegates to playSoundevent() so
    *  the authored volume/pitch/distance curve and child layers run 1:1. */
-  soundevent?: string; /** Deterministic variant seed (e.g. the shot's tick). */
+  soundevent?: string; /** Skip the MeshBVH wall-occlusion probe (detonation layers
+   *  and timer stings). Authored distance curves still apply 1:1. */
+  noOcclusion?: boolean; /** Deterministic variant seed (e.g. the shot's tick). */
   seed?: number }
 /** Ground-truth playback overrides, transcribed from CS2's decompiled
  *  soundevent definitions (Vauff/cs2_dumps). gain multiplies the kind's base
@@ -1141,15 +1143,15 @@ export class DemoAudio {
       const db = await ensureSoundevents()
       if (db?.soundevents[cue.soundevent]) {
         audioLog(`[SOUNDEVENT] ${cue.kind} ${cue.soundevent} t=${cue.t.toFixed(2)}`)
-        // Map-wide cues (curve 'flat': c4.explode, shockwave, C4 milestones)
-        // bypass occlusion/attenuation on the soundevent path, like the
-        // legacy path.
+        // noOcclusion skips ONLY the wall probe; the soundevent's authored
+        // distance curve (c4.explode flat to 1100u+, the shockwave layers'
+        // close-only/far-only splits, the milestone stings) always applies.
         const queued = await this.playSoundevent(cue.soundevent, {
           position: cue.position,
           listener,
           kind: cue.kind,
           seed: cue.seed,
-          flat: cue.curve === 'flat',
+          noOcclusion: cue.noOcclusion ?? cue.curve === 'flat',
           // Keep the numeric self-volume (the followed player's own
           // footsteps/jumps/lands) so the near-distance curve applies.
           local: cue.local === true ? true : typeof cue.local === 'number' ? cue.local : undefined,
@@ -1398,10 +1400,11 @@ export class DemoAudio {
    *  c4.click) are skipped silently. */
   /** Resolves + queues a CS2 soundevent's layers. Returns true when at least
    *  one playable file was queued, so play() knows whether to fall through to
-   *  the legacy cue table. `flat` (map-wide cues: c4.explode, shockwave, C4
-   *  milestones) bypasses wall occlusion and distance attenuation entirely,
-   *  exactly like the legacy path treats curve:'flat'. */
-  async playSoundevent(name: string, opts?: { local?: boolean | number; position?: Point3; listener?: ListenerPose; kind?: CueKind; seed?: number; flat?: boolean }): Promise<boolean> {
+   *  the legacy cue table. `noOcclusion` (detonation + timer stings) skips
+   *  ONLY the wall probe — each layer's authored distance_curve still shapes
+   *  it exactly like the game's SoS tree (c4.shockwave.boom far-only,
+   *  c4.explode.close close-only, milestones to 3000u, …). */
+  async playSoundevent(name: string, opts?: { local?: boolean | number; position?: Point3; listener?: ListenerPose; kind?: CueKind; seed?: number; noOcclusion?: boolean }): Promise<boolean> {
     if (!this.enabled || !this.context) return false
     if (this.context.state !== 'running') return false
     const db = await ensureSoundevents()
@@ -1442,7 +1445,7 @@ export class DemoAudio {
     // Wall occlusion probe once per cue (listener ear -> source head); every
     // layer of an occluded soundevent runs through the muffled filter.
     let wall: 0 | 1 | 2 = 0
-    if (!opts?.flat && !opts?.local && opts?.position && opts?.listener?.z !== undefined) {
+    if (!opts?.noOcclusion && !opts?.local && opts?.position && opts?.listener?.z !== undefined) {
       wall = DemoAudio.wallTier(this.occluded(
         { x: opts.listener.x, y: opts.listener.y, z: opts.listener.z },
         { x: opts.position.x, y: opts.position.y, z: (opts.position.z ?? 0) + 48 }))
@@ -1473,8 +1476,6 @@ export class DemoAudio {
         if (typeof opts.local === 'number' && (kind === 'footstep' || kind === 'jump' || kind === 'land')) {
           volume *= layer.distance_curve?.length ? sampleDistanceCurve(layer.distance_curve, 0) : 0.45
         }
-      } else if (opts?.flat) {
-        // Map-wide cue: full volume at any distance, no panning.
       } else if (opts?.position && opts?.listener) {
         if (wall === 1) volume *= 0.78
         else if (wall === 2) volume *= (kind === 'footstep' || kind === 'jump' || kind === 'land' || kind === 'equip' || kind === 'reload' || kind === 'pickup') ? 0.5 : 0.68
@@ -1595,29 +1596,39 @@ export class DemoAudio {
 const C4_BEEP_SOUNDS = ['c4/c4_beep2.wav', 'c4/c4_beep3.wav']
 const C4_BEEP_FAST = ['c4/c4_beep2_10sec.wav', 'c4/c4_beep3_10sec.wav']
 
-/** Plant sequence: the c4.plant foley and the keypad presses spread across
- *  the ~3.2s plant (bomb_beginplant), then c4.initiate right when the timer
- *  starts (bomb_planted) — no artificial +0.4s delay. The keypad sequence
- *  uses the game's c4.keypressquiet soundevent (10 key-press takes).
- *  `localPlanter` (POV following the planter) suppresses the keypad presses
- *  and c4.initiate: the followed player's own c4.glb plant_c4 animation
- *  already fires those through anim-events.json — only c4.plant stays so
- *  it doesn't double-play on top of the viewmodel tracks. */
-export function c4PlantCue(t: number, position: Point3, initiateT?: number, localPlanter?: boolean): DemoSoundCue[] {
-  const cues: DemoSoundCue[] = [
-    // c4.plant: volume 0.6, flat to ~105u, fading to 0.397 by 1089u, 0 at 4100u.
-    { t, sounds: ['c4/c4_plant.wav'], position, kind: 'bomb', gain: localPlanter ? 0.8 : 0.6, pitch: 1, curve: 'c4plant', soundevent: 'c4.plant', local: localPlanter ? 1 : undefined },
-  ]
+/** Plant sequence, 1:1 with the c4.glb plant_c4 animation (anim-events.json,
+ *  30 fps): c4.initiate at frame 3 (+0.10s) and the SEVEN c4.keypressquiet
+ *  presses at frames 20/29/37/44/50/59/65 (t+0.667/0.967/1.233/1.467/1.667/
+ *  1.967/2.167) — remote listeners hear the exact same rhythm and 7-digit code
+ *  the POV planter's viewmodel fires. The plant foley itself (c4.plantquiet)
+ *  belongs to the bomb_planted confirmation and lives in c4PlantedCue below.
+ *  Both paths pull their takes from the same DB file list through the shared
+ *  round-robin variant pick, so the pressed code matches too.
+ *  `localPlanter` (POV following the planter) suppresses the world keypad
+ *  presses and c4.initiate: the followed player's own plant_c4 animation
+ *  already fires those through anim-events.json — it doesn't double-play on
+ *  top of the viewmodel tracks. */
+const PLANT_C4_KEYPRESS_FRAMES = [20, 29, 37, 44, 50, 59, 65]
+export function c4PlantCue(t: number, position: Point3, localPlanter?: boolean): DemoSoundCue[] {
+  const cues: DemoSoundCue[] = []
   if (!localPlanter) {
-    for (let i = 0; i < 5; i++) {
-      cues.push({ t: t + 0.5 + i * 0.55, sounds: ['c4/key_press1.mp3'], position, kind: 'bomb', gain: 0.7, pitch: 1, curve: 'c4plant', soundevent: 'c4.keypressquiet' })
+    for (const frame of PLANT_C4_KEYPRESS_FRAMES) {
+      // c4.keypressquiet: authored vol 0.3, flat to ~69u, gone at 1102u.
+      cues.push({ t: t + frame / 30, sounds: ['c4/key_press1.mp3'], position, kind: 'bomb', gain: 0.7, pitch: 1, curve: 'c4plant', soundevent: 'c4.keypressquiet' })
     }
-    if (initiateT !== undefined) {
-      // c4.initiate: volume 0.8, audible to ~1100u.
-      cues.push({ t: initiateT, sounds: ['c4/c4_initiate.wav'], position, kind: 'bomb', gain: 0.8, pitch: 1, curve: 'c4arm', soundevent: 'c4.initiate' })
-    }
+    // c4.initiate (arm click): frame 3, authored vol 0.8, gone at ~1102u.
+    cues.push({ t: t + 3 / 30, sounds: ['c4/c4_initiate.wav'], position, kind: 'bomb', gain: 0.8, pitch: 1, curve: 'c4arm', soundevent: 'c4.initiate' })
   }
   return cues
+}
+
+/** The plant foley at the bomb_planted confirmation: c4.plantquiet (authored
+ *  vol 0.4, curve flat to ~85u → 0 at ~299u) — the quiet close-range "click
+ *  down" the game plays once the bomb actually plants, after the initiate +
+ *  keypad sequence above. Audible to everyone near the bomb, including the
+ *  planter whose POV viewmodel only carries the arm/keypad tracks. */
+export function c4PlantedCue(t: number, position: Point3): DemoSoundCue {
+  return { t, sounds: ['c4/c4_plant_quiet.wav'], position, kind: 'bomb', gain: 0.4, pitch: 1, curve: [[0, 1], [85, 1], [299, 0]], soundevent: 'c4.plantquiet' }
 }
 
 /** One C4 beep, transcribed from the decompiled soundevents: the game
@@ -1644,52 +1655,60 @@ export function c4DefuseCue(t: number, position: Point3, finished: boolean): Dem
  *  soundevent db) and a debris tail. */
 export function c4ExplosionCue(t: number, position?: Point3): DemoSoundCue[] {
   return [
-    // c4.explode: map-wide (curve 'flat' — excluded from wall occlusion).
-    { t, sounds: ['c4/c4_explode1.wav'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat', soundevent: 'c4.explode' },
-    // c4.shockwave.boom (the low thump) + c4.shockwave.hit (pressure wave).
-    { t, sounds: ['c4/c4_thump_01.mp3'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat', soundevent: 'c4.shockwave.boom' },
-    { t: t + 0.12, sounds: ['c4/c4_shockwave_hit_02.mp3'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat', soundevent: 'c4.shockwave.hit' },
-    { t: t + 0.25, sounds: ['c4/c4_exp_deb1.wav'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat' },
+    // c4.explode: authored flat 0.5 to 1100u+ (map-wide), no wall occlusion.
+    { t, sounds: ['c4/c4_explode1.wav'], position, kind: 'bomb', gain: 0.5, pitch: 1, curve: 'flat', soundevent: 'c4.explode', noOcclusion: true },
+    // c4.shockwave.boom (the low thump, far-only 557u→1435u) — its authored
+    // child c4.explode.close covers the close range; c4.shockwave.hit
+    // (579u→1100u) stacks its real child c4.shockwave.debris (4 takes,
+    // vol 0.1) — no hardcoded un-evented debris clip.
+    { t, sounds: ['c4/c4_thump_01.mp3'], position, kind: 'bomb', gain: 1, pitch: 1, curve: [[556.8, 0], [1434.7, 1]], soundevent: 'c4.shockwave.boom', noOcclusion: true },
+    { t: t + 0.12, sounds: ['c4/c4_shockwave_hit_02.mp3'], position, kind: 'bomb', gain: 1, pitch: 1, curve: [[579.4, 0], [1100, 1]], soundevent: 'c4.shockwave.hit', noOcclusion: true },
   ]
 }
 
 /** Timer milestone cues straight from the soundevent db: the 10-second
- *  warning (C4.10Seconds), the pre-detonation warning (C4.ExplodeWarning)
- *  and the final trigger trip right at detonation
- *  (C4.ExplodeTriggerTrip). */
+ *  warning (C4.10Seconds, 0u→3000u), the pre-detonation warning
+ *  (C4.ExplodeWarning, 0u→3000u@0.713) and the final trigger trip right at
+ *  detonation (C4.ExplodeTriggerTrip, 15u→3000u@0.607). Authored distance
+ *  curves apply; only wall occlusion is skipped. */
 export function c4MilestoneCue(t: number, name: 'C4.10Seconds' | 'C4.ExplodeWarning' | 'C4.ExplodeTriggerTrip', position: Point3): DemoSoundCue {
-  return { t, sounds: [], position, kind: 'bomb', pitch: 1, curve: 'flat', soundevent: name }
+  return { t, sounds: [], position, kind: 'bomb', pitch: 1, soundevent: name, noOcclusion: true }
 }
 
-/** The synthesized beep schedule between plant and detonation/defuse:
- *  ~1 s apart for the calm phase, then from 10 s remaining the interval
- *  shrinks toward ~0.18 s and the fast _10sec takes take over. */
-export function c4BeepSchedule(plantT: number, detonationT: number, position: Point3): DemoSoundCue[] {
+/** The synthesized beep schedule between plant and detonation. `detonationT`
+ *  is the REAL bomb timer expiry (the acceleration and the 10s/2s milestones
+ *  key off it); `stopT` is the separate round-end cutoff — a defuse stops
+ *  the schedule WITHOUT accelerating the final 10 s toward the defuse time
+ *  and without firing the detonation-only milestones. Beeps start right
+ *  after the arm click (~1 s apart in the calm phase, then from 10 s
+ *  remaining the interval shrinks toward ~0.11 s and the fast _10sec takes
+ *  take over). */
+export function c4BeepSchedule(plantT: number, detonationT: number, position: Point3, stopT?: number): DemoSoundCue[] {
   const cues: DemoSoundCue[] = []
   const total = detonationT - plantT
   if (total <= 0) return cues
-  // The game beeps shortly after the arm click, roughly every second while
-  // plenty of time remains.
-  let t = plantT + 1.0
-  let warned10 = false
-  let warning = false
-  // Alternation counter for A/B beep takes: milestones join the same cue
-  // list, so cues.length % 2 flips wrongly when a milestone lands between
-  // beeps.
+  const stop = Math.min(stopT ?? detonationT, detonationT)
+  if (plantT >= stop) return cues
+  // Exact-timer milestones, at their authored thresholds on the REAL timer
+  // (never relative to a defuse time):
+  // - C4.10Seconds (ui/arm_bomb.wav): the timer's 10-second marker.
+  const t10 = detonationT - 10
+  if (t10 >= plantT && t10 < stop) cues.push(c4MilestoneCue(t10, 'C4.10Seconds', position))
+  // - C4.ExplodeWarning: the pre-detonation arm_bomb sting, 2 s out.
+  const tWarn = detonationT - 2
+  if (tWarn >= plantT && tWarn < stop) cues.push(c4MilestoneCue(tWarn, 'C4.ExplodeWarning', position))
+  // - C4.ExplodeTriggerTrip: the trigger snap exactly at detonation — ONLY
+  //   when the bomb actually detonates (a defuse stops before it).
+  if (detonationT <= stop) cues.push(c4MilestoneCue(detonationT, 'C4.ExplodeTriggerTrip', position))
+  // The game beeps right after the arm click; the first beep lands ~0.05 s
+  // after plant instead of a silent 1 s gap.
+  let t = plantT + 0.05
+  // Alternation counter for A/B beep takes: milestones live on their own
+  // exact-timer cues, so this counts only beeps.
   let beepIndex = 0
-  while (t < detonationT - 0.05) {
+  while (t < detonationT - 0.05 && t < stop) {
     const remaining = detonationT - t
     const urgent = remaining <= 10
-    if (urgent && !warned10) {
-      // C4.10Seconds (ui/arm_bomb.wav): the timer's 10-second marker.
-      cues.push(c4MilestoneCue(t, 'C4.10Seconds', position))
-      warned10 = true
-    }
-    if (!warning && remaining <= 2) {
-      // C4.ExplodeWarning: the pre-detonation arm_bomb sting.
-      cues.push(c4MilestoneCue(t, 'C4.ExplodeWarning', position))
-      warning = true
-    }
     cues.push(c4BeepCue(t, position, urgent, (beepIndex % 2) === 1))
     beepIndex++
     // CS2's timer: ~1 s beeps through most of the count; the acceleration
@@ -1699,7 +1718,6 @@ export function c4BeepSchedule(plantT: number, detonationT: number, position: Po
     const interval = remaining >= 10 ? 1.0 : Math.max(0.11, 0.11 + 0.89 * (remaining / 10) ** 1.4)
     t += interval
   }
-  // C4.ExplodeTriggerTrip: the trigger snap exactly at detonation.
-  cues.push(c4MilestoneCue(detonationT, 'C4.ExplodeTriggerTrip', position))
+  cues.sort((a, b) => a.t - b.t)
   return cues
 }

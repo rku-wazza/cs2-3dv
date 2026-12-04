@@ -195,10 +195,28 @@ export function bindWeaponToArms(weaponScene: THREE.Object3D, arms: ArmsModel): 
 
 // ---- the game's IK layer (shared by the arms root and legacy full GLBs) ----
 
+// Scratch objects for the IK solves: module-level and reused, so a frame's
+// IK work allocates zero objects (these run for both arms every rendered
+// frame).
+const ikPQ = new THREE.Quaternion()
+const ikV = Array.from({ length: 16 }, () => new THREE.Vector3())
+const ikQ = Array.from({ length: 10 }, () => new THREE.Quaternion())
+const ikUp = new THREE.Vector3(0, 1, 0)
+// Track names are stable across frames; cache "track.path" -> bone prefix so
+// the animated-set build doesn't split() (array + strings) every frame.
+const ikTrackPrefix = new Map<string, string>()
+function trackBonePrefix(name: string) {
+  let prefix = ikTrackPrefix.get(name)
+  if (prefix === undefined) {
+    prefix = name.split('.')[0]
+    ikTrackPrefix.set(name, prefix)
+  }
+  return prefix
+}
+
 function setWorldQuat(obj: THREE.Object3D, qWorld: THREE.Quaternion) {
-  const pq = new THREE.Quaternion()
-  obj.parent!.getWorldQuaternion(pq)
-  obj.quaternion.copy(pq.invert().multiply(qWorld))
+  obj.parent!.getWorldQuaternion(ikPQ)
+  obj.quaternion.copy(ikPQ.invert().multiply(qWorld))
 }
 
 // The IK writes into chain bones; the mixer only RESETS bones its running
@@ -206,7 +224,12 @@ function setWorldQuat(obj: THREE.Object3D, qWorld: THREE.Quaternion) {
 // next frame's FK input — the solve then feeds back into itself and lands
 // on two alternating solutions: the visible hand shiver. Restore the
 // authored pose on un-keyed chain bones before every solve.
-const IK_CHAIN_BONES = ['arm_upper_R', 'arm_lower_R', 'hand_R', 'arm_upper_L', 'arm_lower_L', 'hand_L']
+// The REAL rig hierarchy is armUpperShoulder_* -> arm_lower_* -> hand_*;
+// 'arm_upper_*' is a leaf node hanging off armUpperStraighten_0_* under
+// arm_lower_* — rotating it moves nothing, so driving it as the upper bone
+// left the hand chained to the wrong branch (visible on chained shots:
+// the weapon separates from the fists while the leaf spins uselessly).
+const IK_CHAIN_BONES = ['armUpperShoulder_R', 'arm_lower_R', 'hand_R', 'armUpperShoulder_L', 'arm_lower_L', 'hand_L']
 const ikChainRest = new Map<string, THREE.Quaternion>()
 export function captureIKChainRest(root: THREE.Object3D) {
   for (const n of IK_CHAIN_BONES) {
@@ -227,51 +250,76 @@ function logIkBranch(arm: string, state: string, detail: string) {
   vmLog('ik', `${arm} ${state} ${detail}`)
 }
 
+// Dedupe variant taking a lazy detail builder: the caller skips building the
+// detail string (toArray/map/join allocate) when the branch state is unchanged.
+function logIkBranchLazy(arm: string, state: string, detail: () => string) {
+  if (ikBranchState[arm] === state) return
+  logIkBranch(arm, state, detail())
+}
+
 function solveTwoBoneIK(upper: THREE.Object3D, lower: THREE.Object3D, eff: THREE.Object3D, target: THREE.Vector3) {
-  const S = upper.getWorldPosition(new THREE.Vector3())
-  const E0 = lower.getWorldPosition(new THREE.Vector3())
-  const H0 = eff.getWorldPosition(new THREE.Vector3())
+  // All temporaries live in the module scratch pools — zero allocation.
+  // ikV: S=0 E0=1 H0=2 (targets from applyHandIK pass 3/4); work 5..14.
+  // ikQ: qUdelta=0 qUpperWorld=1 qLdelta=2 qLowerWorldPrev=3 qUworld=4 qTmp=5.
+  const S = upper.getWorldPosition(ikV[0])
+  const E0 = lower.getWorldPosition(ikV[1])
+  const H0 = eff.getWorldPosition(ikV[2])
   const upperLen = E0.distanceTo(S)
   const lowerLen = H0.distanceTo(E0)
-  if (upperLen < 1e-6 || lowerLen < 1e-6) { logIkBranch(upper.name.endsWith('_L') ? 'IK-L' : 'IK-R', 'DEGENERATE', 'zero-length chain') ; return }
-  // Already at the grip: leave the FK pose alone. Forcing the last
-  // sub-centimetre step straightens the elbow to full extension (the idle
-  // grip target sits exactly at the arm's reach), where the elbow pole
-  // degenerates and the solve flickers between two solutions — the hand
-  // shiver. The IK only earns its keep when the gun has genuinely moved
-  // away from the arms (reload, draw).
-  if (H0.distanceTo(target) < 0.02 * (upperLen + lowerLen)) {
-    logIkBranch(upper.name.endsWith('_L') ? 'IK-L' : 'IK-R', 'AT-GRIP', `(gap ${(H0.distanceTo(target)).toFixed(3)} < dead-zone ${(0.02 * (upperLen + lowerLen)).toFixed(3)})`)
+  const arm = upper.name.endsWith('_L') ? 'IK-L' : 'IK-R'
+  if (upperLen < 1e-6 || lowerLen < 1e-6) { logIkBranch(arm, 'DEGENERATE', 'zero-length chain') ; return }
+  // Already at the grip: leave the FK pose alone. The dead zone must stay a
+  // NUMERICAL margin only — at 0.02*span (≈0.41 rig units) it swallowed the
+  // clips' own recoil separation (deagle shoot @0.033s leaves the hand
+  // 0.357 short of the recoiled grip with the elbow straight: need 19.69 vs
+  // reach 20.39, solvable) and the weapon visibly separated from the fists
+  // on every chained shot. The idle-shiver feedback loop this used to guard
+  // no longer exists (un-keyed chain bones are restored to the authored pose
+  // before every solve), so 0.2% of the arm span keeps only float safety.
+  const gap = H0.distanceTo(target)
+  const deadZone = 0.002 * (upperLen + lowerLen)
+  if (gap < deadZone) {
+    logIkBranchLazy(arm, 'AT-GRIP', () => `(gap ${gap.toFixed(3)} < dead-zone ${deadZone.toFixed(3)})`)
     return
   }
-  logIkBranch(upper.name.endsWith('_L') ? 'IK-L' : 'IK-R', 'SOLVE', `gap ${H0.distanceTo(target).toFixed(3)} -> pulling hand onto grip @ ${target.toArray().map(v => +v.toFixed(2)).join(',')}`)
-  const dirST = target.clone().sub(S)
+  logIkBranchLazy(arm, 'SOLVE', () => `gap ${gap.toFixed(3)} -> pulling hand onto grip @ ${target.toArray().map(v => +v.toFixed(2)).join(',')}`)
+  const dirST = ikV[5].subVectors(target, S)
   const D = THREE.MathUtils.clamp(dirST.length(), Math.abs(upperLen - lowerLen) + 1e-4, upperLen + lowerLen - 1e-4)
   dirST.normalize()
   // Pole: keep the elbow bending the same way as the FK pose.
-  const elbowDir = E0.clone().sub(S)
-  const pole = elbowDir.clone().addScaledVector(dirST, -elbowDir.dot(dirST))
-  if (pole.lengthSq() < 1e-8) pole.crossVectors(dirST, new THREE.Vector3(0, 1, 0))
+  const elbowDir = ikV[6].subVectors(E0, S)
+  const pole = ikV[7].copy(elbowDir).addScaledVector(dirST, -elbowDir.dot(dirST))
+  if (pole.lengthSq() < 1e-8) pole.crossVectors(dirST, ikUp)
   if (pole.lengthSq() < 1e-8) pole.set(1, 0, 0)
   pole.normalize()
   const cosBeta = THREE.MathUtils.clamp(
     (upperLen * upperLen + D * D - lowerLen * lowerLen) / (2 * upperLen * D), -1, 1)
   const beta = Math.acos(cosBeta)
-  const E1 = S.clone()
+  const E1 = ikV[8].copy(S)
     .addScaledVector(dirST, upperLen * Math.cos(beta))
     .addScaledVector(pole, upperLen * Math.sin(beta))
-  // Upper: world rotation that swings the elbow E0 -> E1.
-  const qUdelta = new THREE.Quaternion().setFromUnitVectors(
-    E0.clone().sub(S).normalize(), E1.clone().sub(S).normalize())
-  const qUworld = qUdelta.clone().multiply(upper.getWorldQuaternion(new THREE.Quaternion()))
+  // Upper: world rotation that swings the elbow E0 -> E1. (elbowDir is free
+  // to overwrite once the pole is derived from it.)
+  const e0dir = elbowDir.normalize()
+  const e1dir = ikV[9].subVectors(E1, S).normalize()
+  const qUdelta = ikQ[0].setFromUnitVectors(e0dir, e1dir)
+  const qUworld = ikQ[4].copy(qUdelta).multiply(upper.getWorldQuaternion(ikQ[1]))
   // Where elbow/hand sit after the upper swing alone.
-  const E0r = E0.clone().sub(S).applyQuaternion(qUdelta).add(S)
-  const H0r = H0.clone().sub(E0).applyQuaternion(qUdelta).add(E0r)
+  const E0r = ikV[11].subVectors(E0, S).applyQuaternion(qUdelta).add(S)
+  const H0r = ikV[12].subVectors(H0, E0).applyQuaternion(qUdelta).add(E0r)
   // Lower: additional world rotation that lands the hand on the target.
-  const qLdelta = new THREE.Quaternion().setFromUnitVectors(
-    H0r.clone().sub(E0r).normalize(), target.clone().sub(E0r).normalize())
-  const oldLowerWorld = lower.getWorldQuaternion(new THREE.Quaternion())
-  const qLworld = qLdelta.multiply(qUdelta.clone().multiply(oldLowerWorld))
+  // Degenerate guards BEFORE the solve writes anything: setFromUnitVectors
+  // with a near-zero input produces an arbitrary/NaN rotation that leaves
+  // the hand distorted (seen when the elbow straightens — arm_lower identity
+  // — and the grip sits on the hand: deagle shoot @0.033s). The FK pose is
+  // left untouched instead; the next frame's solve re-runs.
+  const h0rVec = ikV[13].subVectors(H0r, E0r)
+  const tVec = ikV[14].subVectors(target, E0r)
+  if (h0rVec.lengthSq() < 1e-12) { logIkBranch(arm, 'DEGENERATE', 'zero lower vector (mid-joint on hand)'); return }
+  if (tVec.lengthSq() < 1e-12) { logIkBranch(arm, 'DEGENERATE', 'target coincides with mid-joint'); return }
+  const qLdelta = ikQ[2].setFromUnitVectors(h0rVec.normalize(), tVec.normalize())
+  const oldLowerWorld = lower.getWorldQuaternion(ikQ[3])
+  const qLworld = qLdelta.multiply(ikQ[5].copy(qUdelta).multiply(oldLowerWorld))
   setWorldQuat(upper, qUworld)
   setWorldQuat(lower, qLworld)
 }
@@ -286,11 +334,15 @@ const IK_BLEND_SECONDS = 0.2
 const ikBlend = { L: 1 }
 let ikLeftPrev: boolean | null = null
 
+// Reused `animated` set: cleared per call instead of reallocating a Set for
+// every frame's IK pass.
+const ikAnimated = new Set<string>()
 export function applyHandIK(root: THREE.Object3D, leftIK = true, mixer?: THREE.AnimationMixer, dt = 1 / 60) {
-  const animated = new Set<string>()
+  const animated = ikAnimated
+  animated.clear()
   if (mixer) {
     for (const a of (mixer as unknown as { _actions: { isRunning(): boolean; getClip(): { tracks: { name: string }[] } }[] })._actions) {
-      if (a?.isRunning()) for (const tr of a.getClip().tracks) animated.add(tr.name.split('.')[0])
+      if (a?.isRunning()) for (const tr of a.getClip().tracks) animated.add(trackBonePrefix(tr.name))
     }
   }
   for (const n of IK_CHAIN_BONES) {
@@ -298,13 +350,13 @@ export function applyHandIK(root: THREE.Object3D, leftIK = true, mixer?: THREE.A
     const q0 = ikChainRest.get(n)
     if (b && q0 && mixer && !animated.has(n)) b.quaternion.copy(q0)
   }
-  const upR = root.getObjectByName('arm_upper_R')
+  const upR = root.getObjectByName('armUpperShoulder_R')
   const loR = root.getObjectByName('arm_lower_R')
   const haR = root.getObjectByName('hand_R')
   const tgR = root.getObjectByName('wpnHand_R')
-  const pR = root.getObjectByName('arm_upper_R')
+  const pR = root.getObjectByName('armUpperShoulder_R')
   if (pR) logIkBranch('IK-R', pR ? 'ENABLED' : 'MISSING', '')
-  if (upR && loR && haR && tgR) solveTwoBoneIK(upR, loR, haR, tgR.getWorldPosition(new THREE.Vector3()))
+  if (upR && loR && haR && tgR) solveTwoBoneIK(upR, loR, haR, tgR.getWorldPosition(ikV[3]))
   else logIkBranch('IK-R', 'SKIP', 'missing chain bones')
   const leftState = leftIK ? 'ENABLED' : 'DISABLED'
   logIkBranch('IK-L', leftState, leftIK ? '' : '(reload frees the left hand)')
@@ -316,22 +368,26 @@ export function applyHandIK(root: THREE.Object3D, leftIK = true, mixer?: THREE.A
     ikLeftPrev = leftIK
   }
   if (leftIK) {
-    const upL = root.getObjectByName('arm_upper_L')
+    const upL = root.getObjectByName('armUpperShoulder_L')
     const loL = root.getObjectByName('arm_lower_L')
     const haL = root.getObjectByName('hand_L')
     const tgL = root.getObjectByName('wpnHand_L')
     if (upL && loL && haL && tgL) {
       // Capture the FK pose before the solve so the blend can slerp between
-      // the animated arm and the fully-solved arm while ramping in.
-      const fkQ = ikBlend.L < 1
-        ? [upL.quaternion.clone(), loL.quaternion.clone(), haL.quaternion.clone()]
-        : null
-      solveTwoBoneIK(upL, loL, haL, tgL.getWorldPosition(new THREE.Vector3()))
-      if (fkQ) {
+      // the animated arm and the fully-solved arm while ramping in. Quats in
+      // the module scratch pool (only during the 0.2 s blend-in).
+      const blending = ikBlend.L < 1
+      if (blending) {
+        ikQ[7].copy(upL.quaternion)
+        ikQ[8].copy(loL.quaternion)
+        ikQ[9].copy(haL.quaternion)
+      }
+      solveTwoBoneIK(upL, loL, haL, tgL.getWorldPosition(ikV[4]))
+      if (blending) {
         const w = ikBlend.L
-        upL.quaternion.slerpQuaternions(fkQ[0], upL.quaternion, w)
-        loL.quaternion.slerpQuaternions(fkQ[1], loL.quaternion, w)
-        haL.quaternion.slerpQuaternions(fkQ[2], haL.quaternion, w)
+        upL.quaternion.slerpQuaternions(ikQ[7], upL.quaternion, w)
+        loL.quaternion.slerpQuaternions(ikQ[8], loL.quaternion, w)
+        haL.quaternion.slerpQuaternions(ikQ[9], haL.quaternion, w)
       }
       if (ikBlend.L < 1) {
         ikBlend.L = Math.min(1, ikBlend.L + dt / IK_BLEND_SECONDS)
