@@ -341,12 +341,13 @@ function pvsEntry(mesh: THREE.Mesh, geo: THREE.BufferGeometry, matrixWorld: THRE
 // - Cache is keyed by the quantized camera cell; a cell under construction
 //   keeps everything visible.
 // ---------------------------------------------------------------------------
-const PVS_CELL_X = 100
-const PVS_CELL_Y = 100
-const PVS_CELL_Z = 100
+const PVS_CELL_X = 256
+const PVS_CELL_Y = 160
+const PVS_CELL_Z = 256
 const PVS_MIN_DIST = 900
 const PVS_MAX_DIM = 1800
 const PVS_MARGIN = 96
+const PVS_REEVAL_DIST = 80
 const PVS_BUDGET_MS = 1.5
 
 const pvsDir = new THREE.Vector3()
@@ -368,7 +369,7 @@ PVS_TARGETS.push([0, 0, 0]) // box center — 15 targets total
 
 export class ChunkPvs {
   private raycaster = new THREE.Raycaster()
-  private cells = new Map<string, { done: boolean; hidden: Set<THREE.Mesh>; queue: PvsEntry[]; origins: THREE.Vector3[] }>()
+  private cells = new Map<string, { done: boolean; framesWorked?: number; evalEye: THREE.Vector3; hidden: Set<THREE.Mesh>; queue: PvsEntry[]; origins: THREE.Vector3[] }>()
   private appliedKey: string | null = null
 
   /** Restore every hidden mesh (used by benchmark harnesses for reference
@@ -415,17 +416,19 @@ export class ChunkPvs {
     return true
   }
 
-  /** Phase 2: dense face grid (~128u spacing, 2..12 divisions per axis) from
-   *  the 4 origins nearest the chunk. Catches slivers the coarse grid misses
-   *  (doorway/window sightlines) before a chunk is declared hidden. */
+  /** Phase 2: dense face grid (~256u spacing, 2..4 divisions per axis, max
+   *  96 targets) from the 4 origins nearest the chunk. Skipped for small
+   *  chunks (maxDim < 400u — the coarse grid already samples them finely
+   *  relative to their size, and dense would only burn the cell budget). */
   private occludedDense(entry: PvsEntry, origins: THREE.Vector3[]): boolean {
+    if (entry.maxDim < 400) return true
     const box = entry.box
     const size = box.getSize(pvsTmp)
     const center = box.getCenter(pvsCenter)
     const sorted = origins.length <= 4 ? origins : [...origins].sort((a, b) => a.distanceToSquared(center) - b.distanceToSquared(center)).slice(0, 4)
-    const nx = Math.min(12, Math.max(2, Math.ceil(size.x / 128)))
-    const ny = Math.min(12, Math.max(2, Math.ceil(size.y / 128)))
-    const nz = Math.min(12, Math.max(2, Math.ceil(size.z / 128)))
+    const nx = Math.min(4, Math.max(2, Math.ceil(size.x / 256)))
+    const ny = Math.min(4, Math.max(2, Math.ceil(size.y / 256)))
+    const nz = Math.min(4, Math.max(2, Math.ceil(size.z / 256)))
     for (const axis of [0, 1, 2]) {
       const n = axis === 0 ? nx : axis === 1 ? ny : nz
       for (let side = 0; side < 2; side++) {
@@ -450,52 +453,73 @@ export class ChunkPvs {
     return this.occludedCoarse(entry, origins) && this.occludedDense(entry, origins)
   }
 
+  /** Build (or rebuild) a cell's origin neighborhood + cull queue around a
+   *  TRUE eye position. The 256u grid bounds the cache; evaluation always
+   *  starts from where the camera actually is, so a larger grid costs cache
+   *  identity only, never eye accuracy. */
+  private seedCell(cell: NonNullable<ReturnType<ChunkPvs['cells']['get']>>, ex: number, ey: number, ez: number) {
+    const origins: THREE.Vector3[] = []
+    for (const [ox, oy, oz] of PVS_ORIGIN_OFFSETS) {
+      const origin = new THREE.Vector3(ex + ox, ey + oy, ez + oz)
+      // Discard if inside solid geometry: down/up/side probes must find
+      // open space within ~8u around the origin.
+      let inside = false
+      for (const dir of [[0, -1, 0], [0, 1, 0], [1, 0, 0]]) {
+        pvsEye.copy(origin)
+        pvsDir.set(dir[0], dir[1], dir[2])
+        this.raycaster.set(pvsEye, pvsDir)
+        this.raycaster.far = 8
+        pvsHits.length = 0
+        const hits = this.raycaster.intersectObject(this.collision, false, pvsHits)
+        this.raycaster.far = Infinity
+        if (hits.length > 0 && hits[0].distance < 8) { inside = true; break }
+      }
+      if (!inside) origins.push(origin)
+    }
+    cell.origins = origins
+    cell.queue.length = 0
+    if (origins.length >= 3) {
+      for (const entry of this.entries) {
+        if (entry.maxDim > PVS_MAX_DIM) continue // wide floors/skywalls: never cull
+        // Box-distance near guard: a chunk whose BOX reaches the eye is
+        // never tested (floors under the camera).
+        if (entry.box.distanceToPoint(pvsTmp.set(ex, ey, ez)) <= PVS_MIN_DIST) continue
+        cell.queue.push(entry)
+      }
+    }
+  }
+
   update(px: number, py: number, pz: number) {
     const key = `${Math.floor(px / PVS_CELL_X)},${Math.floor(py / PVS_CELL_Y)},${Math.floor(pz / PVS_CELL_Z)}`
     let cell = this.cells.get(key)
     if (!cell) {
-      // Eye center of the quantized cell; origins in a ±40u XZ / ±20u Y
-      // neighborhood, discarding origins inside solid geometry.
-      const ex = (Math.floor(px / PVS_CELL_X) + 0.5) * PVS_CELL_X
-      const ey = (Math.floor(py / PVS_CELL_Y) + 0.5) * PVS_CELL_Y
-      const ez = (Math.floor(pz / PVS_CELL_Z) + 0.5) * PVS_CELL_Z
-      const origins: THREE.Vector3[] = []
-      for (const [ox, oy, oz] of PVS_ORIGIN_OFFSETS) {
-        const origin = new THREE.Vector3(ex + ox, ey + oy, ez + oz)
-        // Discard if inside solid geometry: down/up/side probes must find
-        // open space within ~8u around the origin.
-        let inside = false
-        for (const dir of [[0, -1, 0], [0, 1, 0], [1, 0, 0]]) {
-          pvsEye.copy(origin)
-          pvsDir.set(dir[0], dir[1], dir[2])
-          this.raycaster.set(pvsEye, pvsDir)
-          this.raycaster.far = 8
-          pvsHits.length = 0
-          const hits = this.raycaster.intersectObject(this.collision, false, pvsHits)
-          this.raycaster.far = Infinity
-          if (hits.length > 0 && hits[0].distance < 8) { inside = true; break }
-        }
-        if (!inside) origins.push(origin)
-      }
-      cell = { done: false, hidden: new Set(), queue: [], origins }
-      if (origins.length >= 3) {
-        for (const entry of this.entries) {
-          if (entry.maxDim > PVS_MAX_DIM) continue // wide floors/skywalls: never cull
-          // Box-distance near guard: a chunk whose BOX touches the cell's
-          // eye neighborhood is never tested (floors under the camera).
-          if (entry.box.distanceToPoint(origins[0]) <= PVS_MIN_DIST) continue
-          cell.queue.push(entry)
-        }
-      }
+      cell = { done: false, hidden: new Set(), queue: [], origins: [], framesWorked: 0, evalEye: new THREE.Vector3(px, py, pz) }
+      this.seedCell(cell, px, py, pz)
       this.cells.set(key, cell)
+    } else if (cell.done && cell.evalEye.distanceToSquared(pvsTmp.set(px, py, pz)) > PVS_REEVAL_DIST * PVS_REEVAL_DIST) {
+      // The camera drifted deep into the cell since this set was evaluated:
+      // re-evaluate from the true position (cheap — dense is capped and the
+      // cold-cell guard converges a rebuild in 1-3 frames).
+      for (const mesh of cell.hidden) mesh.visible = true
+      cell.hidden.clear()
+      cell.done = false
+      cell.framesWorked = 0
+      cell.evalEye.set(px, py, pz)
+      this.seedCell(cell, px, py, pz)
     }
     if (!cell.done && cell.origins.length >= 3) {
+      // Cold-cell finish guard: a fresh cell gets a one-time larger budget
+      // (4x) for its first 3 frames so it converges in 1-3 frames instead of
+      // trickling at 1.5 ms for 20+ — while trickling, the map stays fully
+      // visible (showAll) the whole time and moving players never see the
+      // culling kick in.
+      const budget = (cell.framesWorked = (cell.framesWorked ?? 0) + 1) <= 3 ? PVS_BUDGET_MS * 4 : PVS_BUDGET_MS
       const t0 = performance.now()
       while (cell.queue.length) {
         const entry = cell.queue[cell.queue.length - 1]
         if (this.occluded(entry, cell.origins)) cell.hidden.add(entry.mesh)
         cell.queue.pop()
-        if (performance.now() - t0 > PVS_BUDGET_MS) break
+        if (performance.now() - t0 > budget) break
       }
       if (!cell.queue.length) cell.done = true
     } else if (!cell.done) cell.done = true // too few valid origins: never hide

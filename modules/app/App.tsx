@@ -99,7 +99,7 @@ type HudPlayerState = PlayerState & { disconnected?: boolean }
 type SmokeCloud = { mesh: THREE.Mesh; start: number; end: number }
 type GrenadeImpact = Extract<Round['events'][number], { type: 'grenade' }>
 type ErrorDiagnostic = { fileName:string; fileSize:number|null; fileLastModified:string; stage:string; progressPercent:number; errorName:string; errorStack:string; message:string; occurredAt:string }
-type FpsStats = { enabled:boolean; startedAt:number; endedAt:number; sampleStart:number; sampleFrames:number; frames:number; current:number; average:number; min:number; max:number; playingFrames:number; playingMs:number; pausedFrames:number; pausedMs:number; motionTickTransitions:number; repeatedPoseFrames:number; skippedMotionTicks:number; followedTransformChanges:number; playbackClockAdvances:number; playbackClockSameRenders:number; playbackTimelineDelta:number; lastClockTime:number|null; lastMotionRound:number|null; lastMotionTick:number|null; lastFollowId:string; lastFollowTransform:string|null; rafIntervals:number[]; stageMs:{scene:number[];world:number[];vm:number[];labels:number[]} }
+type FpsStats = { enabled:boolean; startedAt:number; endedAt:number; sampleStart:number; sampleFrames:number; frames:number; current:number; average:number; min:number; max:number; playingFrames:number; playingMs:number; pausedFrames:number; pausedMs:number; motionTickTransitions:number; repeatedPoseFrames:number; skippedMotionTicks:number; followedTransformChanges:number; playbackClockAdvances:number; playbackClockSameRenders:number; playbackTimelineDelta:number; lastClockTime:number|null; lastMotionRound:number|null; lastMotionTick:number|null; lastFollowId:string; lastFollowTransform:string|null; rafIntervals:number[]; stageMs:{scene:number[];world:number[];vm:number[];labels:number[];step:number[];other:number[]} }
 // Per-stage frame-time samples (ms): scene = updateSceneFrame + camera,
 // world = first renderer.render, vm = viewmodel pass, labels = 2D overlay.
 // Capped at 480 samples like rafIntervals; p95/avg printed by copyFpsLog.
@@ -114,17 +114,19 @@ function stageLines(stats:FpsStats):string[]{
     return `${name}: avg ${avg.toFixed(2)} ms / p95 ${p95.toFixed(2)} ms / max ${sorted[sorted.length-1].toFixed(2)} ms over ${values.length} frames`
   }
   return [
+    line('Playback step (clock advance + audio + HUD sig)',stats.stageMs.step),
     line('Scene update (updateSceneFrame + camera)',stats.stageMs.scene),
     line('World renderer.render',stats.stageMs.world),
     line('Viewmodel renderer.render',stats.stageMs.vm),
     line('Player labels (drawPlayerLabels)',stats.stageMs.labels),
+    line('Unaccounted (GC/IPC/compositor/idle-wait)',stats.stageMs.other),
   ]
 }
 // Per-player viewmodel settings (steamId -> fov + offsets), refilled whenever
 // a replaySummary loads; the render loop applies the followed player's own framing.
 const vmPlayerSettings = new Map<string, { fov: number; offset: [number, number, number] }>()
 
-type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; collisionMesh: THREE.Mesh | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; lastDemoT: number; lastVmFov: number; hideViewmodelForScope: boolean; bombMesh: THREE.Group; bombGlow: THREE.Sprite|null; kitTemplate: THREE.Mesh|null; kitMeshes: Map<string, THREE.Group>; detailCullMeshes: DetailCullEntry[]; pvs: ChunkPvs|null }
+type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; collisionMesh: THREE.Mesh | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; lastDemoT: number; lastVmFov: number; hideViewmodelForScope: boolean; bombMesh: THREE.Group; bombGlow: THREE.Sprite|null; kitTemplate: THREE.Mesh|null; kitMeshes: Map<string, THREE.Group>; detailCullMeshes: DetailCullEntry[]; pvs: ChunkPvs|null; vmScene: THREE.Scene }
 type SceneRuntime = { round?: Round; row?: ThrowRow; timeRef: React.MutableRefObject<number>; cameraMode: string; followId: string; playing: boolean; speed:number; fpsEnabled:boolean; xrayEnabled:boolean; lookOffset:React.MutableRefObject<{yaw:number;pitch:number}>; movementKeys:React.MutableRefObject<Set<string>>; connectionHistory:Map<string,PlayerConnectionEvent[]>; demoTickRate:number; zoomEventCache?: { round: Round; index: Map<string, GameEvent[]> } }
 
 const RecordedCrosshair=memo(function RecordedCrosshair({code}:{code?:string}) {
@@ -1337,7 +1339,7 @@ function App() {
   // Per-frame pass counters captured in render() (world + viewmodel passes
   // are two render() calls; renderer.info accumulates across both).
   const renderPassRef=useRef<{pass1:{calls:number;tris:number};pass2:{calls:number;tris:number}}>({pass1:{calls:0,tris:0},pass2:{calls:0,tris:0}})
-  const fpsStatsRef=useRef<FpsStats>({enabled:false,startedAt:0,endedAt:0,sampleStart:0,sampleFrames:0,frames:0,current:0,average:0,min:Infinity,max:0,playingFrames:0,playingMs:0,pausedFrames:0,pausedMs:0,motionTickTransitions:0,repeatedPoseFrames:0,skippedMotionTicks:0,followedTransformChanges:0,playbackClockAdvances:0,playbackClockSameRenders:0,playbackTimelineDelta:0,lastClockTime:null,lastMotionRound:null,lastMotionTick:null,lastFollowId:"",lastFollowTransform:null,rafIntervals:[],stageMs:{scene:[],world:[],vm:[],labels:[]}})
+  const fpsStatsRef=useRef<FpsStats>({enabled:false,startedAt:0,endedAt:0,sampleStart:0,sampleFrames:0,frames:0,current:0,average:0,min:Infinity,max:0,playingFrames:0,playingMs:0,pausedFrames:0,pausedMs:0,motionTickTransitions:0,repeatedPoseFrames:0,skippedMotionTicks:0,followedTransformChanges:0,playbackClockAdvances:0,playbackClockSameRenders:0,playbackTimelineDelta:0,lastClockTime:null,lastMotionRound:null,lastMotionTick:null,lastFollowId:"",lastFollowTransform:null,rafIntervals:[],stageMs:{scene:[],world:[],vm:[],labels:[],step:[],other:[]}})
   const [cameraMode, setCameraMode] = useState<'pov'|'follow'|'tactical'|'free'>('pov')
   // Surfaces revision: bumped when the map's .surfaces.bin.gz finishes loading
   // so soundCues recomputes — until then resolveSurface() returns null and
@@ -2345,7 +2347,7 @@ function App() {
     bombGroup.userData.ledY = 10
     scene.add(bombGroup)
     // Warm the world bomb model so the box fallback shows for at most one frame.
-    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, collisionMesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined,lastDemoT:-1, lastVmFov:-1, hideViewmodelForScope:false, bombMesh: bombGroup, bombGlow: null, kitTemplate: null, kitMeshes: new Map(), detailCullMeshes: [], pvs: null }
+    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, collisionMesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined,lastDemoT:-1, lastVmFov:-1, hideViewmodelForScope:false, bombMesh: bombGroup, bombGlow: null, kitTemplate: null, kitMeshes: new Map(), detailCullMeshes: [], pvs: null, vmScene }
     ensureBombModel(api)
     // Warm the defuser kit model too, so the first dropped kit never waits on
     // a network fetch that starts only when a CT with a kit dies.
@@ -2383,9 +2385,12 @@ function App() {
     // construction — so the demo-select screen starts with zero background
     // work and never hitches on a first weapon use.
     const emitEvent=(event:string,payload?:unknown)=>{if((window as Window&{__TAURI_INTERNALS__?:unknown}).__TAURI_INTERNALS__){void import('@tauri-apps/api/event').then(m=>m.emit(event,payload)).catch(()=>{})}}
-    // 8 GB machines cannot hold every built viewmodel + a loaded demo:
-    // warm only the priority set there, everything on fast machines.
-    const lowRam=((navigator as Navigator&{deviceMemory?:number}).deviceMemory??8)<=8
+    // Warm the FULL viewmodel set behind the splash: textures are now
+    // 1024/512 (~9.4 MB decoded per gun, ~460 MB total), so the old 8-gun
+    // clamp is only needed for machines that REPORT low memory. WebKitGTK
+    // never reports deviceMemory (undefined) — that means capable, not 8 GB.
+    const navMem=(navigator as Navigator&{deviceMemory?:number}).deviceMemory
+    const lowRam=navMem!==undefined&&navMem<=4
     const loadTotal=lowRam ? 8 : Object.keys(WEAPON_VIEWMODELS).length
     const warmTotal=lowRam?8:loadTotal
     const grandTotal=loadTotal+warmTotal
@@ -2425,10 +2430,6 @@ function App() {
       const now=performance.now(),dt=Math.min(.05,(now-api.lastFrameAt)/1000),runtime=runtimeRef.current
       const frameMs=Math.max(0,now-api.lastFrameAt)
       api.lastFrameAt=now
-      // Advance playback first (merged loop): time, audio cues, damage
-      // markers, kill-cam handoff. updateSceneFrame below then samples the
-      // post-advance clock in the same frame.
-      playbackStepRef.current?.(now)
       // Seek/frame-step while paused (,/. keys, the scrub slider): demoDt=0
       // freezes the viewmodel mixer mid-action, so the pose stayed stuck at
       // the clip's start until play was pressed. Advance the animation clocks
@@ -2439,6 +2440,14 @@ function App() {
       // Per-stage frame timing for the FPS log (only while monitoring).
       const stats=fpsStatsRef.current
       const measure=runtime.fpsEnabled&&stats.enabled
+      // Advance playback first (merged loop): time, audio cues, damage
+      // markers, kill-cam handoff. updateSceneFrame below then samples the
+      // post-advance clock in the same frame. Timed as its own stage —
+      // before this was measured, ~19 ms/frame hid inside it (audio
+      // listener sampling, cue scans, HUD signature).
+      const tStep=measure?performance.now():0
+      playbackStepRef.current?.(now)
+      if(measure)pushStage(stats.stageMs.step,performance.now()-tStep)
       const tScene=measure?performance.now():0
       updateSceneFrame(api,runtime,dt,demoDt);if(controls.enabled)controls.update()
       if(measure)pushStage(stats.stageMs.scene,performance.now()-tScene)
@@ -2516,6 +2525,8 @@ function App() {
       renderer.clearDepth()
       renderer.render(hudScene,hudCamera)
       if(measure)pushStage(stats.stageMs.labels,performance.now()-tLabels)
+      // Unaccounted remainder (GC/IPC/compositor/idle-wait vs the rAF gap).
+      if(measure){const s=stats.stageMs,n=s.step.length-1;pushStage(s.other,Math.max(0,frameMs-(s.step[n]+s.scene[n]+s.world[n]+s.vm[n]+s.labels[n])))}
 
       // Continuous loop only while there is motion (playback or free-camera
       // input); a paused/idle scene renders on invalidate() alone. The
@@ -2612,6 +2623,14 @@ function App() {
         api.camera.far = far; api.camera.updateProjectionMatrix()
         api.vmCamera.far = far; api.vmCamera.updateProjectionMatrix()
       }
+      // Pre-compile shader programs for both passes NOW (map load + splash
+      // warmup done): without this, the first shot of a firefight pays the
+      // program-link stall. compile() walks material variants only — cheap
+      // against a built scene, and a no-op for already-compiled programs.
+      try {
+        api.renderer.compile(api.scene, api.camera)
+        api.renderer.compile(api.vmScene, api.vmCamera)
+      } catch (e) { console.warn('shader warmup failed', e) }
       api.invalidate()
     }
     // Packed .glb first (scripts/pack-maps.mjs — viewer-space coordinates
@@ -2921,7 +2940,7 @@ function App() {
   function toggleFpsMonitor() {
     if(fpsStatsRef.current.enabled){fpsStatsRef.current.enabled=false;fpsStatsRef.current.endedAt=performance.now();setFpsEnabled(false);return}
     const now=performance.now()
-    fpsStatsRef.current={enabled:true,startedAt:now,endedAt:0,sampleStart:now,sampleFrames:0,frames:0,current:0,average:0,min:Infinity,max:0,playingFrames:0,playingMs:0,pausedFrames:0,pausedMs:0,motionTickTransitions:0,repeatedPoseFrames:0,skippedMotionTicks:0,followedTransformChanges:0,playbackClockAdvances:0,playbackClockSameRenders:0,playbackTimelineDelta:0,lastClockTime:null,lastMotionRound:null,lastMotionTick:null,lastFollowId:'',lastFollowTransform:null,rafIntervals:[],stageMs:{scene:[],world:[],vm:[],labels:[]}}
+    fpsStatsRef.current={enabled:true,startedAt:now,endedAt:0,sampleStart:now,sampleFrames:0,frames:0,current:0,average:0,min:Infinity,max:0,playingFrames:0,playingMs:0,pausedFrames:0,pausedMs:0,motionTickTransitions:0,repeatedPoseFrames:0,skippedMotionTicks:0,followedTransformChanges:0,playbackClockAdvances:0,playbackClockSameRenders:0,playbackTimelineDelta:0,lastClockTime:null,lastMotionRound:null,lastMotionTick:null,lastFollowId:'',lastFollowTransform:null,rafIntervals:[],stageMs:{scene:[],world:[],vm:[],labels:[],step:[],other:[]}}
     setFpsDisplay({current:0,average:0});setFpsEnabled(true)
   }
   function rafCadenceLines(stats:FpsStats):string {
