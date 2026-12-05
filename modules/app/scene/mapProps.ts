@@ -102,7 +102,12 @@ export async function loadMapProps(
   return group
 }
 
-const GAME_BREAK_RADIUS = 48
+// The break event position is the destroyed entity's origin, which matches
+// the placement origins to a fraction of a unit — but physics props can be
+// pushed around before dying, so keep a little slack. Tight enough that one
+// panel's break never hides its neighbours (the market panels sit ~31 game
+// units apart).
+const GAME_BREAK_RADIUS = 16
 
 /** Hide the prop instances broken at or before playback time `t` (seconds
  * since round freeze start). Call on every playback tick; it only hides,
