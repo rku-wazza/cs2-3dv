@@ -169,6 +169,18 @@ export interface Round {
   /** Items picked up during the buy window. Absent on replays parsed before this
    *  existed (old recents / `.cs2dv`), so guard with `?? []`. */
   purchases?: Purchase[]
+  /** Breakable prop destructions in the round (windows, vents, bottles...).
+   *  Absent on replays parsed before this existed, so guard with `?? []`. */
+  propBreaks?: PropBreak[]
+}
+
+/** A breakable prop entity destroyed during the round. `t` is seconds since
+ *  the round freeze start; the position is the prop's origin in game units. */
+export interface PropBreak {
+  t: number
+  x: number
+  y: number
+  z: number
 }
 
 /**

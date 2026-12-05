@@ -11,6 +11,7 @@ import { audioDir } from '../scene/engine'
 import { samplePlayersInto } from '../scene/worldObjects'
 import { hudTickSignature } from '../hud/hudTickSignature'
 import { initCueCursor, reseekCueCursor, dispatchDueCues, computeAudioListener, type CueCursor, type DamageMarkersRef } from '../audio/cues'
+import { applyPropBreaks, resetPropBreaks } from '../scene/mapProps'
 
 // Live playback tick store: during playback the transport (seek slider +
 // timecode) follows the clock through emitPlaybackTime with no React re-render.
@@ -61,6 +62,15 @@ export function createPlaybackStep(deps: PlaybackStepDeps): (now: number) => voi
   hudSigRef.current='' // force one render on (re)install so stale sigs never pin a stale HUD
   let last=performance.now(),uiTick=0
   const cursor=initCueCursor(soundCues,damageEffects,timeRef.current)
+  // Breakable prop state: resolve the map-props group lazily (map reloads
+  // rebuild the scene) and restore it on round change so last round's
+  // breaks never leak into the new round.
+  let propsGroup: import('three').Object3D | null | undefined = undefined
+  {
+    const api=sceneApi.current
+    if(api) propsGroup=api.scene.getObjectByName('map-props')??null
+    if(propsGroup) resetPropBreaks(propsGroup)
+  }
   const watchedDeaths=cameraMode==='pov'&&followId?activeRound.events.filter((event):event is KillEvent=>event.type==='kill'&&event.victimSteamId===followId&&!!event.attackerSteamId).sort((a,b)=>a.t-b.t):[]
   let deathIndex=watchedDeaths.findIndex(event=>event.t>timeRef.current)
   if(deathIndex<0)deathIndex=watchedDeaths.length
@@ -70,8 +80,10 @@ export function createPlaybackStep(deps: PlaybackStepDeps): (now: number) => voi
     if(next>=end){timeRef.current=end;setTime(end);setPlaying(false);return}
     const soughtBackward=current<cursor.lastPlaybackTime-.05
     const soughtForward=current-cursor.lastPlaybackTime>dt*speed+.15
+    if(propsGroup===undefined&&sceneApi.current)propsGroup=sceneApi.current.scene.getObjectByName('map-props')??null
     if(soughtBackward||soughtForward){
       reseekCueCursor(cursor,soundCues,damageEffects,current,damageMarkersRef.current)
+      if(propsGroup)resetPropBreaks(propsGroup)
     }
     else if(audioEnabled){
       const listener=computeAudioListener(cameraMode,followId,activeRound,current,sceneApi,audioDir)
@@ -86,6 +98,7 @@ export function createPlaybackStep(deps: PlaybackStepDeps): (now: number) => voi
       window.setTimeout(()=>{if(timeRef.current>=death.t&&cameraMode==='pov'&&followId===death.victimSteamId){setFollowId(killerId);setCameraMode('pov')}},1000)
     }
     timeRef.current=next
+    if(propsGroup)applyPropBreaks(propsGroup,activeRound.propBreaks,next)
     // Transport first: the seek slider + timecode follow every rendered
     // frame through the imperative tick store — no React re-render.
     emitPlaybackTime(next)

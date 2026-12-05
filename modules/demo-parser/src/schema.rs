@@ -170,6 +170,21 @@ pub(crate) struct Round {
     /// Items picked up during the buy window. Omitted when empty (older replays).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) purchases: Vec<Purchase>,
+    /// Breakable prop destructions (windows, vents, bottles). Omitted when empty
+    /// (older replays).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) prop_breaks: Vec<PropBreak>,
+}
+
+/// A breakable prop entity destroyed during the round; `t` is seconds since
+/// the round freeze start, position in game units.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PropBreak {
+    pub(crate) t: f64,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) z: f64,
 }
 
 /// An item picked up during the buy window (a buy, a ground pickup, or a

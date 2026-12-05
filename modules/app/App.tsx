@@ -415,7 +415,7 @@ function App() {
     lookOffset.current={yaw:0,pitch:0}
   }
 
-  function seekTo(value:number){timeRef.current=value;setTime(value);emitPlaybackTime(value);clearLabelOcclusion()}
+  function seekTo(value:number){timeRef.current=value;setTime(value);emitPlaybackTime(value);clearLabelOcclusion();sceneApi.current?.invalidate()}
 
   const activeRoundIndex = selected?.roundIndex ?? roundIndex
   activeRoundIndexRef.current = activeRoundIndex

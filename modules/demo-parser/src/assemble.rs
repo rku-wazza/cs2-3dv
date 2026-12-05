@@ -170,6 +170,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             defuses: Vec::new(),
             ground_weapons: Vec::new(),
             purchases: Vec::new(),
+            prop_breaks: Vec::new(),
         }
     };
 
@@ -327,6 +328,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                 defuses: Vec::new(),
                 ground_weapons: Vec::new(),
                 purchases: Vec::new(),
+                prop_breaks: Vec::new(),
             },
         );
     }
@@ -1102,6 +1104,28 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             steam_id: steam.clone(),
             item: item.clone(),
         });
+    }
+
+    // Breakable props: slice the global break-event list into rounds and
+    // dedupe (the engine often fires break_breakable + broken_breakable +
+    // break_prop together for one destruction). Two events within a tick of
+    // each other at the same rounded position collapse into one.
+    if !c.prop_breaks.is_empty() {
+        let mut breaks = c.prop_breaks.clone();
+        breaks.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut last: Option<(u32, i64, i64, i64)> = None;
+        for (tick, x, y, z) in breaks {
+            let key = (tick / 4, (x * 4.0) as i64, (y * 4.0) as i64, (z * 4.0) as i64);
+            if last == Some(key) {
+                continue;
+            }
+            last = Some(key);
+            if let Some(idx) = round_of(tick, &rounds) {
+                let start = rounds[idx].freeze_start_tick;
+                let t = round1((tick as f64 - start as f64) / DEMO_TICK_RATE).max(0.0);
+                rounds[idx].prop_breaks.push(PropBreak { t, x: round1(x), y: round1(y), z: round1(z) });
+            }
+        }
     }
 
     for r in &mut rounds {

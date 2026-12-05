@@ -154,6 +154,11 @@ pub(crate) struct Collector {
     /// planted keyframe from the bomb_planted event only knows the planter's
     /// pawn position — the entity origin is the exact bombsite spot.
     pub(crate) planted_c4_samples: Vec<(u32, f64, f64, f64)>,
+    /// Breakable prop destructions (windows, vents, bottles, doors):
+    /// (tick, x, y, z) from the break_breakable / broken_breakable /
+    /// break_prop game events, positioned via the destroyed entity's
+    /// CBodyComponent cell origin. Deduped at assembly.
+    pub(crate) prop_breaks: Vec<(u32, f64, f64, f64)>,
     /// Last pushed planted-C4 position, to dedupe per-tick samples.
     pub(crate) planted_c4_last: Option<(f64, f64, f64)>,
     /// Dropped item samples: (entity index, tick, label, x, y, z). Grouped into
@@ -842,6 +847,34 @@ impl Collector {
     #[on_game_event]
     fn on_game_event(&mut self, ctx: &Context, ge: &GameEvent) -> ObserverResult {
         let tick = ctx.tick();
+
+        // Breakable props: the break_breakable/broken_breakable/break_prop
+        // events are defined in the demo's event list but never networked to
+        // GOTV demos; the destruction actually arrives as `entity_killed`
+        // (entindex_killed) with the same entindex the break events would
+        // have carried. Props are told apart from player deaths by entity
+        // class (CDynamicProp / CPhysicsPropMultiplayer / breakables); the
+        // position comes from the destroyed entity's body origin at that
+        // tick. Assembly dedupes and slices per round.
+        if matches!(ge.name(), "break_breakable" | "broken_breakable" | "break_prop" | "entity_killed" | "door_break") {
+            let idx = ev_i32(ge, "entindex").or_else(|| ev_i32(ge, "entindex_killed"));
+            if let Some(idx) = idx {
+                if idx > 0 {
+                    if let Ok(e) = ctx.entities().get_by_index(idx as usize) {
+                        let class = e.class().name();
+                        if class.contains("Prop") || class.contains("Breakable")
+                            || class.contains("Window") || class.contains("Door") {
+                            let x = world_coord(e, "CBodyComponent.m_cellX", "CBodyComponent.m_vecX");
+                            let y = world_coord(e, "CBodyComponent.m_cellY", "CBodyComponent.m_vecY");
+                            let z = world_coord(e, "CBodyComponent.m_cellZ", "CBodyComponent.m_vecZ");
+                            if x != 0.0 || y != 0.0 || z != 0.0 {
+                                self.prop_breaks.push((tick, x, y, z));
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         // Preserve an explicit connection timeline so the viewer can distinguish
         // a dead player from a disconnected player, including after side changes.

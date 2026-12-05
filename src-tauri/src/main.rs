@@ -119,7 +119,8 @@ async fn demo_cache_key(path: String) -> Result<String, String> {
         // edges) — old cached parses lack them, so every key changed.
         // v3: motion frames now carry viewPunch (m_pCameraServices.
         // m_vecCsViewPunchAngle) + air (m_fFlags bit 0) for the 1:1 POV camera.
-        Ok(format!("demo-sha256-v3|{}", hex))
+        // v4: rounds now carry propBreaks (breakable prop destruction events).
+        Ok(format!("demo-sha256-v4|{}", hex))
     })
     .await
     .map_err(|e| e.to_string())?
