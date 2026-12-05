@@ -12,6 +12,17 @@ import { initKTX2, makeGltfLoader } from './viewmodelArms'
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
 import { chunkMapMeshes, convertMapMaterial, findMapLights, ChunkPvs } from './mapChunks'
 import type { DetailCullEntry } from './mapChunks'
+import { type SilhouetteRig, makeSilhouetteRig, disposeSilhouetteRig, createSilhouetteMeshes, removeSilhouetteMeshes } from './scene/xray'
+import { hudScene, hudCamera, updatePlayerLabels, labelOccluded, clearLabelOcclusion, disposeLabels, labelOcclusionBudget } from './scene/labels'
+import { firstPointAtOrAfter, firstPointAfter, latestAtOrBefore } from './scene/util'
+import { formatClock, roundGameClock } from './scene/format'
+import { EMPTY_GRENADE_PATHS, radarTrail, radarTrailWindows, activeTrailTime, type GrenadeImpact } from './scene/radar'
+import { csHorizontalFovToVertical, weaponZoomClass, isSniperWeapon, playerEventIndex, playerZoomStage, shortestAngleDeg, povMotionPrev, povLand } from './scene/camera'
+import { hudTickSignature } from './components/hudTickSignature'
+import { RecordedCrosshair, UtilityPanel, MiniRadar } from './components'
+
+let hudViewport = { w: 0, h: 0 }
+import { equipmentIcon, rosterGun, rosterWeapon, KNIFE_ACTIVE, typeName, kindColor } from './components/hudShared'
 
 // ---- parse cache (Tauri) ----------------------------------------------------
 // The parsed replaySummary (MessagePack) + voice blob live on disk keyed by the demo
@@ -26,170 +37,10 @@ import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue,
 import type { Side } from './schema'
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
 
-const KNIFE_ACTIVE = new Set(['Faca','Bayonet Knife','Bowie Knife','Butterfly Knife','Classic Knife','Falchion Knife','Flip Knife','Gut Knife','Huntsman Knife','Karambit','Kukri Knife','M9 Bayonet','Navaja Knife','Nomad Knife','Paracord Knife','Shadow Daggers','Skeleton Knife','Stiletto Knife','Survival Knife','Talon Knife','Ursus Knife'])
-// Spectator card weapon label: keep specific knife names so each knife gets
-// its own icon (the team rosters use rosterGun, which still flattens knives).
-function rosterWeapon(player: PlayerState) { if(player.weapon==='Faca') return player.side==='T'?'knife_t':'knife'; return player.weapon||player.primary||'--' }
-function rosterGun(player: PlayerState) { const active=player.weapon||''; return player.primary || ((['Smoke','Flash','HE','Molotov','Incendiary','Decoy','C4','Knife','Zeus'].includes(active)||KNIFE_ACTIVE.has(active))?'--':active||'--') }
-function equipmentIcon(label:string) {
-  const value=label.toLowerCase().replace(/^weapon[_-]?/,'').replace(/[^a-z0-9]+/g,'')
-  const aliases:Record<string,string>={
-    'ak47':'ak47',
-    // knives: raw demo strings (knife_butterfly …) and label slugs both land here
-    'knifebutterfly':'knife_butterfly','butterflyknife':'knife_butterfly',
-    'bayonetknife':'bayonet','bayonet':'bayonet','m9bayonet':'knife_m9_bayonet','knifem9':'knife_m9_bayonet',
-    'karambit':'knife_karambit','bowieknife':'knife_bowie','knifebowie':'knife_survival_bowie',
-    'falchionknife':'knife_falchion','flipknife':'knife_flip','gutknife':'knife_gut',
-    'huntsmanknife':'knife_tactical','kukriknife':'knife_kukri','navajaknife':'knife_gypsy_jackknife',
-    'nomadknife':'knife_canis','paracordknife':'knife_cord','shadowdaggers':'knife_push',
-    'skeletonknife':'knife_skeleton','stilettoknife':'knife_stiletto','survivalknife':'knife_outdoor',
-    'ursusknife':'knife_ursus','classic':'knife_css','classicknife':'knife_css',
-    'knifecss':'knife_css','knifecanis':'knife_canis','knifeoutdoor':'knife_outdoor',
-    'knifem9bayonet':'knife_m9_bayonet','knifeflicflac':'knife_flip',
-    'survivalbowie':'knife_survival_bowie','gypsyjackknife':'knife_gypsy_jackknife',
-    'talonknife':'knife_widowmaker','widowmaker':'knife_widowmaker',
-    'knifeursus':'knife_ursus','knifestiletto':'knife_stiletto',
-    'knifeskeleton':'knife_skeleton','knifepush':'knife_push','knifecord':'knife_cord',
-    'knifekarambit':'knife_karambit','knifekukri':'knife_kukri','knifegypsyjackknife':'knife_gypsy_jackknife',
-    'knifesurvivalbowie':'knife_survival_bowie','knifefalchion':'knife_falchion','knifeflip':'knife_flip',
-    'knifegut':'knife_gut','knifetactical':'knife_tactical','knifegg':'knifegg',
-    'm4a1':'m4a1','m4a1s':'m4a1_silencer','m4a4':'m4a1','usp':'usp_silencer','usps':'usp_silencer','uspsilencer':'usp_silencer','usp-s':'usp_silencer','glock18':'glock','glock':'glock','dualberettas':'elite','berettas':'elite','p2000':'hkp2000','hkp2000':'hkp2000','five-seven':'fiveseven','fiveseven':'fiveseven','five7':'fiveseven','cz75':'cz75a','cz75a':'cz75a','mp5':'mp5sd','mp5sd':'mp5sd','sg553':'sg556','sg556':'sg556','ssg08':'ssg08','scout':'ssg08','he':'hegrenade','hegrenade':'hegrenade','grenade':'hegrenade','flash':'flashbang','flashbang':'flashbang','smoke':'smokegrenade','smokegrenade':'smokegrenade','molotov':'molotov','incendiary':'incgrenade','incgrenade':'incgrenade','fire':'molotov','decoy':'decoy','c4':'c4','bomb':'c4','knife':'knife','knifet':'knife_t','knifect':'knife','faca':'knife','zeus':'taser','taser':'taser','awp':'awp','aug':'aug','famas':'famas','galilar':'galilar','galil':'galilar','m249':'m249','negev':'negev','nova':'nova','p250':'p250','deagle':'deagle','deserteagle':'deagle','tec9':'tec9','mp7':'mp7','mp9':'mp9','mac10':'mac10','ump45':'ump45','p90':'p90','bizon':'bizon','xm1014':'xm1014','mag7':'mag7','sawedoff':'sawedoff','revolver':'revolver','scar20':'scar20','g3sg1':'g3sg1','m4a1silencer':'m4a1_silencer','m4a1silenced':'m4a1_silencer'
-  }
-  const file=aliases[value]??aliases[label.toLowerCase().replace(/[^a-z0-9]/g,'')]
-  return file?`/icons/cs2/${file}.svg`:null
-}
-const typeName: Record<string, string> = { smoke: 'Smoke', fire: 'Molotov / Incendiary', he: 'HE grenade', flash: 'Flashbang', decoy: 'Decoy' }
-const kindColor: Record<string, string> = { smoke: '#8fa6b3', fire: '#ff7449', he: '#e8b552', flash: '#f0e58b', decoy: '#ab83df' }
 function KillfeedIcon({file,label}:{file:string;label:string}) { return <img className="killfeed-icon" src={`/icons/cs2/${file}.svg`} alt={label} title={label}/> }
-const XRAY_CT_COLOR = '#5cb2ff'
-const XRAY_T_COLOR = '#f5a638'
-// Silhouette-pass shaders: the silhouette meshes render ONLY into the
-// offscreen target (coverage + team tag in r); the composite paints the
-// outline band over the world pass.
-const silhouetteVert = `
-  void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
-`
-function makeXraySilhouetteMaterial(side: 'CT' | 'T') {
-  return new THREE.ShaderMaterial({
-    vertexShader: silhouetteVert,
-    fragmentShader: `void main() { gl_FragColor = vec4(${side === 'T' ? '0.25' : '0.75'}, 0.0, 0.0, 1.0); }`,
-    depthTest: true,
-    depthWrite: true,
-  })
-}
-// The whole silhouette rig is PER-SCENE (created in initScene, disposed on
-// unmount): module-level GPU singletons break under React.StrictMode, whose
-// double mount/dispose would leave the second scene rendering into a target
-// whose GPU objects the first unmount already destroyed.
-type SilhouetteRig = {
-  scene: THREE.Scene
-  materials: Record<'CT' | 'T', THREE.ShaderMaterial>
-  target: THREE.WebGLRenderTarget
-  compositeMaterial: THREE.ShaderMaterial
-  compositeScene: THREE.Scene
-  meshes: Map<string, THREE.Group>
-}
-// Offscreen target the silhouette meshes render into; 1x1 until the first
-// X-ray frame sizes it to the drawing buffer.
-function makeSilhouetteRig(): SilhouetteRig {
-  const scene = new THREE.Scene()
-  const materials: Record<'CT' | 'T', THREE.ShaderMaterial> = {
-    CT: makeXraySilhouetteMaterial('CT'),
-    T: makeXraySilhouetteMaterial('T'),
-  }
-  const target = new THREE.WebGLRenderTarget(1, 1, {
-    minFilter: THREE.NearestFilter,
-    magFilter: THREE.NearestFilter,
-    depthBuffer: true,
-  })
-  // Composite: a pixel paints the outline iff it is OUTSIDE every silhouette
-  // but sits within the dilate radius of one — a clean ~4 texel band hugging
-  // the silhouette; interiors stay 100% untouched (zero Z-fighting, no fill).
-  const compositeMaterial = new THREE.ShaderMaterial({
-    uniforms: {
-      tSilhouette: { value: target.texture },
-      uTexel: { value: new THREE.Vector2(1, 1) },
-      uColorCT: { value: new THREE.Color(XRAY_CT_COLOR) },
-      uColorT: { value: new THREE.Color(XRAY_T_COLOR) },
-    },
-    vertexShader: `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = vec4(position.xy, 0.0, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform sampler2D tSilhouette;
-      uniform vec2 uTexel;
-      uniform vec3 uColorCT;
-      uniform vec3 uColorT;
-      varying vec2 vUv;
-      void main() {
-        vec4 c = texture2D(tSilhouette, vUv);
-        if (c.a >= 0.5) discard; // interior: the player mesh itself draws there
-        bool inner = false, outer = false;
-        float tag = 0.0;
-        for (int i = 0; i < 12; i++) {
-          float ang = float(i) * 0.5235988; // 2pi/12
-          vec2 dir = vec2(cos(ang), sin(ang));
-          vec4 s1 = texture2D(tSilhouette, vUv + dir * 2.0 * uTexel);
-          vec4 s2 = texture2D(tSilhouette, vUv + dir * 4.5 * uTexel);
-          if (s1.a >= 0.5) { inner = true; tag = max(tag, s1.r); }
-          if (s2.a >= 0.5) { outer = true; tag = max(tag, s2.r); }
-        }
-        if (!inner && !outer) discard;
-        vec3 col = tag >= 0.5 ? uColorCT : uColorT;
-        float glow = inner ? 1.0 : 0.45; // soft 2-ring falloff
-        gl_FragColor = vec4(col, 0.85 * glow);
-        #include <colorspace_fragment>
-      }
-    `,
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-  })
-  const compositeScene = new THREE.Scene()
-  // frustumCulled=false: the quad is positioned at the world origin and its
-  // vertex shader ignores the camera anyway — with culling on, the outline
-  // vanished whenever the camera didn't look toward the origin.
-  compositeScene.add(Object.assign(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), compositeMaterial), { frustumCulled: false }))
-  // Per-player silhouette mirror: for each visible player mesh we keep clones
-  // of its silhouette-covered meshes in the offscreen scene. Keyed by steamId.
-  return { scene, materials, target, compositeMaterial, compositeScene, meshes: new Map() }
-}
-function disposeSilhouetteRig(rig: SilhouetteRig) {
-  for (const group of rig.meshes.values()) rig.scene.remove(group)
-  rig.meshes.clear()
-  rig.target.dispose()
-  rig.compositeMaterial.dispose()
-  rig.materials.CT.dispose()
-  rig.materials.T.dispose()
-}
-function createSilhouetteMeshes(id: string, side: 'CT' | 'T', mesh: THREE.Mesh, rig: SilhouetteRig) {
-  removeSilhouetteMeshes(id, rig)
-  const group = new THREE.Group()
-  const mat = rig.materials[side]
-  const body = new THREE.Mesh(mesh.geometry, mat); group.add(body)
-  for (const child of mesh.children) {
-    if (!(child instanceof THREE.Mesh)) continue
-    const m = new THREE.Mesh(child.geometry, mat)
-    m.position.copy(child.position); m.quaternion.copy(child.quaternion); m.scale.copy(child.scale)
-    group.add(m)
-  }
-  rig.scene.add(group)
-  rig.meshes.set(id, group)
-}
-function removeSilhouetteMeshes(id: string, rig: SilhouetteRig) {
-  const sil = rig.meshes.get(id)
-  if (!sil) return
-  rig.scene.remove(sil)
-  rig.meshes.delete(id)
-}
 type ThrowRow = { roundIndex: number; meta: RoundMeta; path: GrenadePath; index: number }
 type HudPlayerState = PlayerState & { disconnected?: boolean }
 type SmokeCloud = { mesh: THREE.Mesh; start: number; end: number }
-type GrenadeImpact = Extract<Round['events'][number], { type: 'grenade' }>
 type ErrorDiagnostic = { fileName:string; fileSize:number|null; fileLastModified:string; stage:string; progressPercent:number; errorName:string; errorStack:string; message:string; occurredAt:string }
 type FpsStats = { enabled:boolean; startedAt:number; endedAt:number; sampleStart:number; sampleFrames:number; frames:number; current:number; average:number; min:number; max:number; playingFrames:number; playingMs:number; pausedFrames:number; pausedMs:number; motionTickTransitions:number; repeatedPoseFrames:number; skippedMotionTicks:number; followedTransformChanges:number; playbackClockAdvances:number; playbackClockSameRenders:number; playbackTimelineDelta:number; lastClockTime:number|null; lastMotionRound:number|null; lastMotionTick:number|null; lastFollowId:string; lastFollowTransform:string|null; rafIntervals:number[]; stageMs:{scene:number[];world:number[];vm:number[];labels:number[];step:number[];other:number[]} }
 // Per-stage frame-time samples (ms): scene = updateSceneFrame + camera,
@@ -221,62 +72,6 @@ const vmPlayerSettings = new Map<string, { fov: number; offset: [number, number,
 type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; collisionMesh: THREE.Mesh | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; projectilePool: Map<string, THREE.Object3D>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; lastDemoT: number; lastVmFov: number; hideViewmodelForScope: boolean; bombMesh: THREE.Group; bombGlow: THREE.Sprite|null; kitTemplate: THREE.Mesh|null; kitMeshes: Map<string, THREE.Group>; detailCullMeshes: DetailCullEntry[]; pvs: ChunkPvs|null; vmScene: THREE.Scene; sil: SilhouetteRig }
 type SceneRuntime = { round?: Round; row?: ThrowRow; timeRef: React.MutableRefObject<number>; cameraMode: string; followId: string; playing: boolean; speed:number; fpsEnabled:boolean; xrayEnabled:boolean; lookOffset:React.MutableRefObject<{yaw:number;pitch:number}>; movementKeys:React.MutableRefObject<Set<string>>; connectionHistory:Map<string,PlayerConnectionEvent[]>; demoTickRate:number; zoomEventCache?: { round: Round; index: Map<string, GameEvent[]> } }
 
-const RecordedCrosshair=memo(function RecordedCrosshair({code}:{code?:string}) {
-  const ref=useRef<HTMLCanvasElement>(null)
-  useEffect(()=>{
-    const canvas=ref.current,decoded=code?decodeCrosshair(code):null
-    if(!canvas||!decoded)return
-    const draw=()=>{
-      const width=Math.max(1,Math.round(canvas.clientWidth)),height=Math.max(1,Math.round(canvas.clientHeight))
-      if(canvas.width!==width)canvas.width=width
-      if(canvas.height!==height)canvas.height=height
-      const context=canvas.getContext('2d')
-      if(!context)return
-      context.clearRect(0,0,width,height)
-      crosshairToCanvas(context,crosshairDrawing(fitCrosshair(decoded,height),{width,height}))
-    }
-    const observer=new ResizeObserver(draw)
-    observer.observe(canvas);draw()
-    return()=>observer.disconnect()
-  },[code])
-  if(code&&decodeCrosshair(code))return <canvas ref={ref} className="recorded-crosshair" aria-label="Recorded player crosshair" title="Crosshair style and color read from this player's recorded CS2 crosshair code." />
-  return <div className="crosshair" aria-label="Recorded aim direction" title="No supported crosshair code was found in the demo; showing a neutral center reticle." />
-})
-const EMPTY_GRENADE_PATHS: GrenadePath[] = []
-const radarImpactCache = new WeakMap<Round, WeakMap<GrenadePath, GrenadeImpact | undefined>>()
-// Cached per-round trail visibility windows [start, end] mirroring
-// radarTrail's own show/hide math (points[0].t -> max(last.t + 2, effect
-// end)). Lets the playback tick cheaply tell whether ANY grenade trail is
-// currently moving/visible: when none is, MiniRadar gets a stable trailTime
-// and the memoized subtree skips its re-render entirely.
-const radarTrailWindowsCache = new WeakMap<Round, { start: number; end: number }[]>()
-function radarTrailWindows(round: Round): { start: number; end: number }[] {
-  let windows = radarTrailWindowsCache.get(round)
-  if (!windows) {
-    windows = []
-    for (const path of round.grenadePaths ?? []) {
-      const points = path.points
-      if (points.length < 2) continue
-      const roundCache = radarImpactCache.get(round)
-      const impact = roundCache?.get(path)
-      const last = points[points.length - 1]
-      const impactT = impact?.t ?? last.t
-      const effectEnd = impact?.endT ?? impactT + (path.kind === 'smoke' ? 18 : path.kind === 'fire' ? 7 : .5)
-      windows.push({ start: points[0].t, end: Math.max(last.t + 2, effectEnd) })
-    }
-    radarTrailWindowsCache.set(round, windows)
-  }
-  return windows
-}
-function activeTrailTime(round: Round | undefined, time: number): number {
-  if (!round) return 0
-  for (const w of radarTrailWindows(round)) if (time >= w.start && time <= w.end) return time
-  // No trail moving/visible: a stable value so the memoized MiniRadar skips.
-  return 0
-}
-function formatClock(seconds:number){const n=Math.max(0,Math.floor(seconds));return`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`}
-function roundGameClock(meta:Pick<RoundMeta,'startTick'|'freezeStartTick'>,t:number,demoTickRate:number){const rate=demoTickRate||64,freeze=Math.max(0,(meta.startTick-meta.freezeStartTick)/rate);return formatClock(t<freeze?freeze-t:115-(t-freeze))}
-
 // Live playback tick store: during playback the transport (seek slider +
 // timecode) follows the clock through these imperative subscriptions — every
 // rendered frame, zero React re-renders. React state (`time`) only advances
@@ -296,118 +91,7 @@ function emitPlaybackTime(t: number) { for (const l of playbackTickListeners) l(
 // - kill count (K/D table) and the killfeed fade bucket (0.25 s steps),
 // - POV zoom stage, scope blur buckets, flash fade buckets,
 // - radar grenade trails (they only move while one is in flight).
-export function hudTickSignature(
-  round: Round | undefined,
-  t: number,
-  sampled: PlayerState[],
-  opts: {
-    hudPlayerId: string
-    cameraMode: string
-    demoTickRate: number
-    freezeDuration: number
-    decisionTime: number
-    killTimes: number[]
-    povEvents: GameEvent[] | undefined
-    connectionHistory: Map<string, PlayerConnectionEvent[]>
-  },
-): string {
-  const tick = Math.floor((round?.freezeStartTick ?? 0) + t * opts.demoTickRate)
-  // NOTE: the tick itself is NOT part of the signature — it moves every step.
-  // Only the DISPLAYED values it feeds (connection flags below) belong here.
-  let sig = ''
-  for (const state of sampled) {
-    const connection = latestAtOrBefore(opts.connectionHistory.get(state.steamId), tick)
-    sig += `${state.steamId}:${state.side}:${state.alive ? 1 : 0}:${state.health}:${state.weapon}:${state.primary ?? ''}:${state.money}:${state.equipValue}:${state.armor}:${state.helmet ? 1 : 0}:${state.defuser ? 1 : 0}:${state.grenades?.length ?? 0}:${connection?.connected === false ? 0 : 1};`
-  }
-  // Round clock phase + text + bomb fuse bar (the render-time bombTimeline
-  // scan, replicated here against the SAME event list at the step's time).
-  let plantedAt: number | undefined, defusedAt: number | undefined, bombEnded = false
-  for (const e of round?.events ?? []) {
-    if (e.t > t) break
-    if (e.type === 'bomb_planted') plantedAt = e.t
-    else if (e.type === 'bomb_defused') { if (plantedAt !== undefined && e.t >= plantedAt) defusedAt = e.t; bombEnded = true }
-    else if (e.type === 'bomb_exploded') { if (plantedAt !== undefined && e.t >= plantedAt) bombEnded = true }
-  }
-  const liveElapsed = Math.max(0, t - opts.freezeDuration)
-  const bombRemaining = plantedAt === undefined ? 0 : Math.max(0, 40 - (t - plantedAt))
-  const bombActive = plantedAt !== undefined && !bombEnded && bombRemaining > 0
-  const phase = t < opts.freezeDuration ? 'FREEZETIME' : t >= opts.decisionTime ? 'ROUND END' : bombActive ? 'BOMB' : 'LIVE'
-  const clockSeconds = phase === 'FREEZETIME' ? Math.max(0, Math.ceil(opts.freezeDuration - t)) : phase === 'BOMB' ? bombRemaining : phase === 'LIVE' ? Math.max(0, 115 - liveElapsed) : 0
-  const bombProgressQ = bombActive ? Math.round(bombRemaining / 40 * 200) : defusedAt !== undefined ? -1 : 0
-  // Latest C4 keyframe at or before t — drives the roster bomb icon (the
-  // render-time bombState forward scan, replicated here; the keyframe list
-  // is tiny). The marker itself is drawn imperatively by the radar effect.
-  let bombStateSig = ''
-  for (const frame of round?.bomb ?? []) {
-    if (frame.t > t) break
-    bombStateSig = `${frame.state}:${frame.carrierSteamId ?? ''}`
-  }
-  sig += `${phase}:${formatClock(clockSeconds)}:${bombProgressQ}:${bombStateSig}|`
-  // Active defuse bar (2 % steps) + the 0.00 s countdown (0.1 s steps).
-  let defuseSig = '0'
-  for (const d of round?.defuses ?? []) {
-    if (t >= d.startT && t < d.endT) {
-      const dur = d.hasKit ? 5 : 10
-      defuseSig = `${d.startT}:${d.endT}:${d.hasKit ? 1 : 0}:${d.defused ? 1 : 0}:${Math.round((t - d.startT) / dur * 50)}:${(Math.max(0, (d.defused ? d.endT : d.startT + dur) - t) * 10).toFixed(0)}`
-      break
-    }
-  }
-  sig += `${defuseSig}|`
-  // Kills landed (K/D table) + killfeed fade: every kill in its final 1.35 s
-  // window gets its own 0.25 s opacity bucket in the signature, so staggered
-  // fades (double kills) each keep stepping.
-  const killTimes = opts.killTimes
-  let lo = 0, hi = killTimes.length
-  while (lo < hi) { const mid = (lo + hi) >>> 1; if (killTimes[mid] <= t) lo = mid + 1; else hi = mid }
-  let fadeSig = ''
-  for (let i = lo - 1; i >= 0; i--) {
-    const kt = killTimes[i]
-    if (t - kt >= 7) break
-    const rem = 7 - (t - kt)
-    if (rem < 1.35) fadeSig += `${Math.ceil(rem * 4)},`
-  }
-  sig += `${lo}:${fadeSig}|`
-  // Spectator card ammo/reserve for the followed player (health/weapon/kit
-  // are already in the roster scan above).
-  const hud = sampled.find(p => p.steamId === opts.hudPlayerId)
-  if (hud) sig += `${hud.ammo ?? '--'}:${hud.reserve ?? '--'}`
-  // POV overlays: zoom stage (discrete), sniper flag, duck bucket, scope
-  // blur buckets (velocity quantized to 10 u/s horizontal / 50 u/s vertical),
-  // flash fade in 0.05 opacity steps.
-  if (opts.cameraMode === 'pov' && hud) {
-    const stage = playerZoomStage(opts.povEvents ?? [], opts.hudPlayerId, t, hud.weapon, hud.alive, hud.scoped)
-    let blurQ = '0,0'
-    const motion = round?.motion
-    if (motion && motion.length >= 2) {
-      let mLo = 0, mHi = motion.length
-      while (mLo < mHi) { const mid = (mLo + mHi) >>> 1; if (motion[mid].t <= t) mLo = mid + 1; else mHi = mid }
-      const i2 = Math.min(motion.length - 1, Math.max(1, mLo))
-      const f2 = motion[i2], f1 = motion[i2 - 1]
-      if (f2.t > f1.t) {
-        const p1 = f1.players.find(p => p.steamId === opts.hudPlayerId)
-        const p2 = f2.players.find(p => p.steamId === opts.hudPlayerId)
-        if (p1 && p2) {
-          const dt = f2.t - f1.t
-          blurQ = `${Math.round(Math.hypot(p2.x - p1.x, p2.y - p1.y) / dt / 10)},${Math.round((p2.z - p1.z) / dt / 50)}`
-        }
-      }
-    }
-    const blind = hud.alive ? round?.blinds.filter(b => b.steamId === opts.hudPlayerId && t >= b.t && t < b.t + b.duration).at(-1) : undefined
-    const flashQ = blind ? Math.round(Math.max(0, Math.min(1, (blind.t + blind.duration - t) / 1.6)) * 20) : 0
-    sig += `|${stage}:${isSniperWeapon(hud.weapon) ? 1 : 0}:${(hud.duck ?? 0).toFixed(1)}:${blurQ}:${flashQ}`
-  } else sig += '|-'
-  // Radar grenade trails move continuously only while one is in flight.
-  const trail = activeTrailTime(round, t)
-  sig += `|${trail === 0 ? 0 : Math.ceil(trail * 12)}`
-  return sig
-}
-
 // 2D label scratch objects (reused every frame, zero allocations)
-const labelWorld = new THREE.Vector3()
-const labelTarget = new THREE.Vector3()
-const labelDir = new THREE.Vector3()
-const labelRaycaster = new THREE.Raycaster()
-labelRaycaster.firstHitOnly = true
 
 // Scratch camera-math vectors for updateSceneFrame (reused every frame, zero
 // per-frame GC allocations in the POV/follow/tactical/free camera branches).
@@ -418,20 +102,6 @@ const camForward = new THREE.Vector3()
 const camRight = new THREE.Vector3()
 const camMove = new THREE.Vector3()
 const camUp = new THREE.Vector3(0, 1, 0)
-
-// Per-player label occlusion cache: the BVH wall ray is the expensive part
-// of the label pass, and it only gates a boolean. While playing, each
-// player's ray is re-checked on a ~57 ms cadence staggered across frames
-// (at most LABEL_OCCLUSION_BUDGET raycasts per drawn frame); seek and x-ray
-// toggles clear the cache so labels snap back instantly. Paused frames
-// raycast directly (invalidate-driven one-shots, no budget needed).
-type LabelOcclusion = { checkedAt: number; occluded: boolean }
-const labelOcclusionCache = new Map<string, LabelOcclusion>()
-const LABEL_OCCLUSION_INTERVAL_MS = 57
-const LABEL_OCCLUSION_BUDGET = 3
-let labelOcclusionBudget = 0
-function clearLabelOcclusion() { labelOcclusionCache.clear() }
-const labelHits: THREE.Intersection[] = []
 // Audio wall occlusion: same MeshBVH-accelerated raycast against the map
 // mesh, probing listener ear -> source head (+48u) in Three.js space.
 const audioRaycaster = new THREE.Raycaster()
@@ -443,377 +113,7 @@ const audioRight = new THREE.Vector3()
 const audioHits: THREE.Intersection[] = []
 
 // CS2 spectator overlay team colors
-const LABEL_CT_COLOR = '#74b8ff'
-const LABEL_T_COLOR = '#f2c94c'
 
-// One rasterized offscreen canvas per icon src; the 2D label pass blits it
-// onto the label canvas. SVG sources rasterize once here instead of paying
-// WebKit's per-drawImage SVG decode every frame. The on-disk SVGs already
-// fill with white, so the blit yields crisp icons (2× oversampled).
-const labelIconCache = new Map<string, HTMLCanvasElement | null | false>()
-// Cached rasterized equipment icon. Contract: HTMLCanvasElement = ready,
-// null = still decoding, false = permanently failed (so badge builders can
-// distinguish "render provisionally and retry" from "drop this slot").
-function getLabelIcon(src: string, onLoad?: () => void): HTMLCanvasElement | null | false {
-  let canvas = labelIconCache.get(src)
-  if (canvas !== undefined) return canvas
-  const img = new Image()
-  const rasterize = () => {
-    const c = document.createElement('canvas')
-    c.width = Math.max(1, img.naturalWidth * 2)
-    c.height = Math.max(1, img.naturalHeight * 2)
-    const g = c.getContext('2d')
-    if (g) g.drawImage(img, 0, 0, c.width, c.height)
-    labelIconCache.set(src, g ? c : false)
-    onLoad?.()
-  }
-  img.onload = rasterize
-  img.onerror = () => labelIconCache.set(src, false)
-  img.src = src
-  labelIconCache.set(src, null) // pending decode
-  return null
-}
-
-// Pre-rendered outlined player-name sprites: stroking + filling a name is
-// two text ops over possibly-long glyph paths per player per frame. Cache an
-// offscreen canvas per (steamId, side, name) — the drawn name never changes
-// within one — and blit it instead. Cheap because a name label is only
-// ever drawn in two colors (CT/T).
-const LABEL_NAME_FONT = '500 13px Arial, sans-serif'
-// Row 2 vertical anchor: the name's ALPHABETIC baseline. Sits cleanly above
-// the health text ('100%' bottoms at y=-9, 11px font, top ≈ -17) and below
-// the icon strip (bottoms at -41).
-const LABEL_NAME_BASELINE = -26
-const labelNameCache = new Map<string, HTMLCanvasElement | null>()
-type NameSprite = HTMLCanvasElement & { baselineOffset?: number }
-function getLabelNameSprite(name: string, color: string): HTMLCanvasElement | null {
-  const key = `${color}|${name}`
-  let cached = labelNameCache.get(key)
-  if (cached !== undefined) return cached
-  const measure = document.createElement('canvas').getContext('2d')
-  if (!measure) { labelNameCache.set(key, null); return null }
-  measure.font = LABEL_NAME_FONT
-  const lineWidth = 2.5
-  const pad = lineWidth + 1
-  const m = measure.measureText(name)
-  // Exact metrics: size the sprite to the INK extents (ascent/descent) plus
-  // stroke pad, and remember where the alphabetic baseline sits inside it so
-  // the blit lands the glyphs exactly on LABEL_NAME_BASELINE.
-  const ascent = Math.ceil(m.actualBoundingBoxAscent)
-  const descent = Math.ceil(m.actualBoundingBoxDescent)
-  const w = Math.ceil(m.width) + pad * 2
-  const h = ascent + descent + pad * 2
-  const baselineOffset = pad + ascent
-  if (w <= pad * 2 || w > 1024) { labelNameCache.set(key, null); return null }
-  const sprite = document.createElement('canvas') as NameSprite
-  sprite.width = w; sprite.height = h
-  const sctx = sprite.getContext('2d')
-  if (!sctx) { labelNameCache.set(key, null); return null }
-  sctx.font = LABEL_NAME_FONT
-  sctx.lineJoin = 'round'
-  sctx.miterLimit = 2
-  sctx.textAlign = 'center'
-  sctx.textBaseline = 'alphabetic'
-  sctx.lineWidth = lineWidth
-  sctx.strokeStyle = '#000000'
-  sctx.strokeText(name, w / 2, baselineOffset)
-  sctx.fillStyle = color
-  sctx.fillText(name, w / 2, baselineOffset)
-  sprite.baselineOffset = baselineOffset
-  labelNameCache.set(key, sprite)
-  return sprite
-}
-
-// Cached/staggered occlusion check for one label (see the cache block above).
-// Returns true when the label must be hidden behind a wall. When the frame's
-// raycast budget is exhausted or the cached value is still fresh, the stale
-// boolean is kept for that player (refreshed on a later frame).
-function labelOccluded(api: SceneApi, runtime: SceneRuntime, state: PlayerState, cam: THREE.PerspectiveCamera): boolean {
-  if (!api.mesh) return false
-  const now = performance.now()
-  const cached = labelOcclusionCache.get(state.steamId)
-  if (runtime.playing && cached && now - cached.checkedAt < LABEL_OCCLUSION_INTERVAL_MS) return cached.occluded
-  let occluded = false
-  labelTarget.set(state.x, state.z + 56 - 18 * (state.duck ?? 0), -state.y)
-  labelDir.copy(labelTarget).sub(cam.position)
-  const rayDist = labelDir.length()
-  if (rayDist > 0.001) {
-    if (runtime.playing && labelOcclusionBudget <= 0) return cached?.occluded ?? false
-    labelOcclusionBudget--
-    labelDir.multiplyScalar(1 / rayDist)
-    labelRaycaster.set(cam.position, labelDir)
-    labelRaycaster.far = rayDist - 12
-    labelHits.length = 0
-    // One BVH traversal against the merged solid collision mesh (falls
-    // back to the full map for the legacy mesh.bin.gz loader).
-    const hits = labelRaycaster.intersectObject(api.collisionMesh ?? api.mesh, true, labelHits)
-    labelRaycaster.far = Infinity
-    occluded = hits.length > 0 && hits[0].distance < rayDist - 12
-  }
-  labelOcclusionCache.set(state.steamId, { checkedAt: now, occluded })
-  return occluded
-}
-
-// ============================================================================
-// Player label HUD — pre-rendered badges on THREE.Sprite in a tiny ortho
-// pass. The old path cleared + redrew a full-viewport 1364x766 2D canvas
-// every frame (≈2.4 ms CPU + a ~4 MB/frame WebKitGTK layer composite).
-// Now each player's WHOLE badge (▼ + hp% + name + equipment strip) renders
-// once into a small cached offscreen canvas keyed by the player's discrete
-// state, uploaded as a CanvasTexture on a pooled Sprite; the per-frame work
-// is one projection + one position/scale write per visible player.
-// ============================================================================
-type LabelBadge = { canvas: HTMLCanvasElement; texture: THREE.CanvasTexture; w: number; h: number }
-const labelBadgeCache = new Map<string, LabelBadge>()
-const LABEL_BADGE_CACHE_MAX = 64
-// Per-steamId scratch badge for the provisional window (an equipment icon is
-// still decoding): re-rendered + re-uploaded each frame, never cached.
-const labelScratchBadges = new Map<string, LabelBadge>()
-type LabelSpriteEntry = { sprite: THREE.Sprite; material: THREE.SpriteMaterial; key: string }
-const labelSpritePool = new Map<string, LabelSpriteEntry>()
-const hudScene = new THREE.Scene()
-const hudCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -10, 10)
-let hudViewport = { w: 0, h: 0 }
-
-// Paints one badge at 2× into `canvas`: origin = the ▼ tip at
-// bottom-center, identical local layout to the old per-frame 2D path
-// (rows at -9 / -26 / -41).
-function paintLabelBadge(canvas: HTMLCanvasElement, state: PlayerState, color: string, name: string, icons: { img: HTMLCanvasElement; h: number; w: number }[], nameSprite: HTMLCanvasElement | null) {
-  const ctx = canvas.getContext('2d')!
-  ctx.setTransform(1, 0, 0, 1, 0, 0)
-  ctx.clearRect(0, 0, canvas.width, canvas.height)
-  // 2× supersample; the tip sits 1 local unit above the bottom edge.
-  ctx.setTransform(2, 0, 0, 2, canvas.width / 2, canvas.height - 2)
-  ctx.lineJoin = 'round'
-  ctx.miterLimit = 2
-  ctx.textAlign = 'center'
-  // Row 4 — ▼ marker, tip touching the head anchor.
-  ctx.beginPath()
-  ctx.moveTo(0, 0)
-  ctx.lineTo(-4.5, -6)
-  ctx.lineTo(4.5, -6)
-  ctx.closePath()
-  ctx.lineWidth = 1.5
-  ctx.strokeStyle = '#000000'
-  ctx.stroke()
-  ctx.fillStyle = color
-  ctx.fill()
-  // Row 3 — health percentage.
-  const hp = Math.max(0, Math.min(100, Math.round(state.health)))
-  ctx.font = '500 11px Arial, sans-serif'
-  ctx.textBaseline = 'bottom'
-  ctx.lineWidth = 2
-  ctx.strokeStyle = '#000000'
-  ctx.strokeText(`${hp}%`, 0, -9)
-  ctx.fillStyle = hp <= 25 ? '#ff4d4d' : '#d6e6f5'
-  ctx.fillText(`${hp}%`, 0, -9)
-  // Row 2 — name blitted from the cached outlined sprite.
-  if (nameSprite) {
-    const baseline = (nameSprite as NameSprite).baselineOffset ?? nameSprite.height / 2
-    ctx.drawImage(nameSprite, -nameSprite.width / 2, LABEL_NAME_BASELINE - baseline)
-  }
-  // Row 1 — equipment icon strip (defuser/C4 · grenades · main gun).
-  if (icons.length) {
-    let totalWidth = 0
-    for (const icon of icons) { icon.w = icon.h * (icon.img.width / icon.img.height); totalWidth += icon.w }
-    totalWidth += 3 * (icons.length - 1)
-    let x = -totalWidth / 2
-    for (const icon of icons) {
-      ctx.drawImage(icon.img, x, -41 - icon.h, icon.w, icon.h)
-      x += icon.w + 3
-    }
-  }
-}
-
-function badgeTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
-  const tex = new THREE.CanvasTexture(canvas)
-  tex.colorSpace = THREE.SRGBColorSpace
-  tex.minFilter = THREE.LinearFilter
-  tex.magFilter = THREE.LinearFilter
-  tex.generateMipmaps = false
-  return tex
-}
-
-function updatePlayerLabels(api: SceneApi, runtime: SceneRuntime) {
-  const w = hudViewport.w, h = hudViewport.h
-  if (!w || !h) return
-  if (hudCamera.right !== w / 2) {
-    hudCamera.left = -w / 2; hudCamera.right = w / 2
-    hudCamera.top = h / 2; hudCamera.bottom = -h / 2
-    hudCamera.updateProjectionMatrix()
-  }
-  const mode = runtime.cameraMode
-  const followedId = api.labelFollowId
-  const followedSide = api.labelFollowedSide
-  const cam = api.camera
-  const bombCarrierId = api.bombCarrierId
-  // Per-frame raycast budget for the staggered occlusion cache.
-  labelOcclusionBudget = LABEL_OCCLUSION_BUDGET
-  const shown = new Set<string>()
-  for (const state of api.labelPlayers) {
-    if (!state.alive) continue
-    if (mode === 'pov' && state.steamId === followedId) continue
-
-    // Head anchor in world space; reused for projection and distance scale.
-    // Crouch-aware head anchor: 75u standing -> 57u fully crouched.
-    labelTarget.set(state.x, state.z + 75 - 18 * (state.duck ?? 0), -state.y)
-    const dist = cam.position.distanceTo(labelTarget)
-    labelWorld.copy(labelTarget).project(cam)
-    if (labelWorld.z > 1 || labelWorld.z < -1) continue
-    const ox = labelWorld.x * w / 2, oy = labelWorld.y * h / 2
-    if (ox < -140 || ox > w + 140 || oy < -140 || oy > h + 140) continue
-
-    // CS2 visibility rule: occluded labels are hidden unless x-ray is on.
-    // The wall probe itself is cached/staggered per player while playing.
-    if (!runtime.xrayEnabled && api.mesh && (mode !== 'pov' || state.side !== followedSide)) {
-      if (labelOccluded(api, runtime, state, cam)) continue
-    }
-    shown.add(state.steamId)
-    const meta = api.labelNames.get(state.steamId)
-    const name = meta?.name ?? 'Player'
-    const color = state.side === 'CT' ? LABEL_CT_COLOR : LABEL_T_COLOR
-    const scale = THREE.MathUtils.clamp(1.15 - (dist - 200) / 2200 * 0.55, 0.55, 1.15)
-    // Equipment icon strip sources (defuser/C4 · grenades · main gun) — the
-    // src list IS the discrete gear key. false = permanently failed; null =
-    // still decoding (the badge renders provisionally until it resolves).
-    const iconSrcs: string[] = []
-    let provisional = false
-    const icons: { img: HTMLCanvasElement; h: number; w: number }[] = []
-    const push = (src: string, iconH: number) => {
-      iconSrcs.push(src)
-      const img = getLabelIcon(src, () => api.invalidate())
-      if (img === null) { provisional = true; return }
-      if (img === false) return
-      icons.push({ img, h: iconH, w: 0 })
-    }
-    if (state.side === 'CT' && state.defuser) push('/icons/cs2/defuser.svg', 12)
-    else if (state.steamId === bombCarrierId || state.weapon === 'C4') push('/icons/cs2/c4.svg', 12)
-    for (const g of state.grenades ?? []) { const src = equipmentIcon(g); if (src) push(src, 12) }
-    const gun = rosterGun(state)
-    if (gun !== '--') { const src = equipmentIcon(gun); if (src) push(src, 14) }
-    const nameSprite = getLabelNameSprite(name, color)
-    // Badge size: widest row + margin; 58 local units tall, 2× supersampled.
-    const nameW = nameSprite?.width ?? 0
-    let iconsW = 0
-    if (icons.length) {
-      iconsW = -3
-      for (const icon of icons) iconsW += icon.h * (icon.img.width / icon.img.height) + 3
-    }
-    const widthLocal = Math.max(30, nameW, iconsW) + 8
-    const W = Math.ceil(widthLocal * 2), H = 120
-    const key = `${state.side}|${Math.round(state.health)}|${name}|${iconSrcs.join(',')}`
-    let entry: LabelSpriteEntry | undefined = labelSpritePool.get(state.steamId)
-    if (!entry) {
-      const material = new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false })
-      const sprite = new THREE.Sprite(material)
-      sprite.renderOrder = 10
-      hudScene.add(sprite)
-      entry = { sprite, material, key: '' }
-      labelSpritePool.set(state.steamId, entry)
-    }
-    if (entry.key !== key) {
-      entry.key = key
-      let badge = labelBadgeCache.get(key)
-      if (badge) {
-        // LRU refresh
-        labelBadgeCache.delete(key); labelBadgeCache.set(key, badge)
-        entry.material.map = badge.texture
-      } else if (provisional) {
-        let scratch = labelScratchBadges.get(state.steamId)
-        if (!scratch || scratch.canvas.width !== W) {
-          if (scratch) scratch.texture.dispose()
-          const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H
-          scratch = { canvas, texture: badgeTexture(canvas), w: W, h: H }
-          labelScratchBadges.set(state.steamId, scratch)
-        }
-        paintLabelBadge(scratch.canvas, state, color, name, icons, nameSprite)
-        scratch.texture.needsUpdate = true
-        entry.material.map = scratch.texture
-      } else {
-        const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H
-        badge = { canvas, texture: badgeTexture(canvas), w: W, h: H }
-        paintLabelBadge(canvas, state, color, name, icons, nameSprite)
-        labelBadgeCache.set(key, badge)
-        while (labelBadgeCache.size > LABEL_BADGE_CACHE_MAX) {
-          const oldest = labelBadgeCache.keys().next().value as string | undefined
-          if (oldest === undefined) break
-          const old = labelBadgeCache.get(oldest)!
-          old.texture.dispose()
-          labelBadgeCache.delete(oldest)
-        }
-        entry.material.map = badge.texture
-      }
-      entry.material.needsUpdate = true
-    }
-
-    const cssH = H / 2, cssW = W / 2
-    entry.sprite.scale.set(cssW * scale, cssH * scale, 1)
-    // The badge's ▼ tip lands on the head anchor: the sprite center sits
-    // half a badge height above it (ortho y grows up).
-    entry.sprite.position.set(ox, oy + cssH * scale / 2, 0)
-    entry.sprite.visible = true
-  }
-  for (const [steamId, entry] of labelSpritePool) {
-    if (!shown.has(steamId)) {
-      entry.sprite.visible = false
-      entry.key = '' // rebuild the badge on re-show (state may have changed)
-    }
-  }
-}
-
-function firstPointAtOrAfter<T extends {t:number}>(points: readonly T[], time: number) {
-  let low=0,high=points.length
-  while(low<high){const mid=(low+high)>>>1;if(points[mid].t<time)low=mid+1;else high=mid}
-  return low
-}
-
-function firstPointAfter<T extends {t:number}>(points: readonly T[], time: number) {
-  let low=0,high=points.length
-  while(low<high){const mid=(low+high)>>>1;if(points[mid].t<=time)low=mid+1;else high=mid}
-  return low
-}
-
-function latestAtOrBefore<T extends {tick:number}>(items: readonly T[] | undefined, tick: number): T | undefined {
-  if(!items?.length)return undefined
-  let low=0,high=items.length
-  while(low<high){const mid=(low+high)>>>1;if(items[mid].tick<=tick)low=mid+1;else high=mid}
-  return items[low-1]
-}
-
-function radarTrail(path: GrenadePath, time: number, map: string, lower: boolean, round: Round) {
-  const points = path.points
-  if (points.length < 2 || time < points[0].t) return null
-  const cal = radarCalibration[map]
-  if (!cal) return null
-  if (cal.lower && (points[0].z < cal.lower.maxZ) !== lower) return null
-  const last = points[points.length - 1]
-  let roundCache = radarImpactCache.get(round)
-  if (!roundCache) { roundCache = new WeakMap(); radarImpactCache.set(round, roundCache) }
-  let impact = roundCache.get(path)
-  if (!roundCache.has(path)) {
-    impact = (round.events ?? []).filter((event): event is GrenadeImpact => event.type === 'grenade' && event.kind === path.kind)
-      .map(event => ({ event, distance: Math.hypot(event.x - last.x, event.y - last.y), delta: Math.abs(event.t - last.t) }))
-    .filter(candidate => candidate.delta <= 3 && candidate.distance <= 500)
-      .sort((a, b) => (a.delta * 100 + a.distance) - (b.delta * 100 + b.distance))[0]?.event
-    roundCache.set(path, impact)
-  }
-  const impactT = impact?.t ?? last.t
-  const effectEnd = impact?.endT ?? impactT + (path.kind === 'smoke' ? 18 : path.kind === 'fire' ? 7 : .5)
-  if (time > Math.max(last.t + 2, effectEnd) || time < points[0].t) return null
-  const shown = points.slice(0,firstPointAfter(points,time)).map(point => ({ x: point.x, y: point.y }))
-  if (time < last.t) {
-    const next = firstPointAfter(points,time)
-    if (next > 0) {
-      const a = points[next - 1], b = points[next], f = THREE.MathUtils.clamp((time - a.t) / Math.max(.0001, b.t - a.t), 0, 1)
-      shown.push({ x: THREE.MathUtils.lerp(a.x, b.x, f), y: THREE.MathUtils.lerp(a.y, b.y, f) })
-    }
-  }
-  const source = path.throw ? { x: path.throw.x, y: path.throw.y } : { x: points[0].x, y: points[0].y }
-  const projected = [source, ...shown].map(point => radarPoint(map, point.x, point.y)).filter((point): point is { x: number; y: number } => !!point)
-  const landing = radarPoint(map, impact?.x ?? last.x, impact?.y ?? last.y)
-  if (projected.length < 2 || !landing) return null
-  return { projected, start: projected[0], current: projected.at(-1)!, landing, lineVisible: time <= last.t + 2, landingVisible: time >= impactT && time <= effectEnd }
-}
 
 function samplePlayers(round: Round | undefined, t: number): PlayerState[] {
   const frames=round?.frames??[];if(!frames.length)return[]
@@ -895,17 +195,6 @@ function samplePlayersInto(round: Round | undefined, t: number, out: PlayerState
 const scenePlayerScratch: PlayerState[] = []
 const scenePoseScratch = new Map<string, PlayerMotion>()
 // Previous-frame followed-player pose for the viewmodel motion metrics
-// (frame-to-frame speed/turn rates, teleport-guarded by the >200u jump check).
-let povMotionPrev = { key: '', t: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vz: 0, air: false }
-/** POV landing-dip spring (keyed by round|player so switches reset it). */
-const povLand = { key: '', air: false, off: 0, vel: 0 }
-/** Shortest signed angle between two degree values (a - b folded to -180..180). */
-function shortestAngleDeg(diff: number): number {
-  let a = diff % 360
-  if (a > 180) a -= 360
-  if (a < -180) a += 360
-  return a
-}
 const radarPlayerScratch: PlayerState[] = []
 const radarPoseScratch = new Map<string, PlayerMotion>()
 const listenerPlayerScratch: PlayerState[] = []
@@ -1085,71 +374,6 @@ function makeDefuseKitMesh(template: THREE.Mesh | undefined): THREE.Group {
 // and the 16:9 viewport widens horizontally from that 4:3 frame (0.75/1.33).
 // Same mapping the viewmodel camera uses below. 90 -> 73.739, 40 -> 30.69,
 // 15 -> 11.27, 45 -> 34.71.
-function csHorizontalFovToVertical(fovDeg: number): number {
-  return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fovDeg) / 2) * 0.75))
-}
-
-// Scoped-weapon zoom semantics: snipers (awp/ssg08/scar20/g3sg1) have two
-// scope stages (4:3 FOV 40 then 15); the AUG/SG556 has one ADS stage (45).
-type ZoomWeaponClass = { maxStages: 0 | 1 | 2; sniper: boolean }
-function weaponZoomClass(weapon: string | undefined): ZoomWeaponClass {
-  // Normalize both raw item ids ('ssg08') and the parser's display names
-  // ('SSG 08', 'SCAR-20', 'SG 553'): lowercase + strip separators.
-  const w = (weapon ?? '').toLowerCase().replace(/[\s-]/g, '')
-  if (w === 'awp' || w === 'ssg08' || w === 'scar20' || w === 'g3sg1') return { maxStages: 2, sniper: true }
-  if (w === 'aug' || w === 'sg556' || w === 'sg553') return { maxStages: 1, sniper: false }
-  return { maxStages: 0, sniper: false }
-}
-const isSniperWeapon = (weapon: string | undefined) => weaponZoomClass(weapon).sniper
-
-// Per-player chronological scope-relevant events (zoom toggles increment the
-// stage; equip/reload/death reset it), indexed once per round so timestamp
-// lookups are O(events per player) and seeking/scrubbing stays deterministic.
-function playerEventIndex(round: Round): Map<string, GameEvent[]> {
-  const index = new Map<string, GameEvent[]>()
-  for (const e of round.events) {
-    // round.events is in demo order; keep it that way in each bucket.
-    // Shots are indexed too: bolt-action rifles drop their scope at fire.
-    if (e.type === 'shot' && e.steamId) {
-      let list = index.get(e.steamId); if (!list) { list = []; index.set(e.steamId, list) }
-      list.push(e)
-    } else if (e.type === 'zoom' || e.type === 'equip' || e.type === 'reload') {
-      if (!e.steamId) continue
-      let list = index.get(e.steamId); if (!list) { list = []; index.set(e.steamId, list) }
-      list.push(e)
-    } else if (e.type === 'kill' && e.victimSteamId) {
-      let list = index.get(e.victimSteamId); if (!list) { list = []; index.set(e.victimSteamId, list) }
-      list.push(e)
-    }
-  }
-  return index
-}
-
-// Zoom stage of `steamId` at demo time `t` holding `weapon`: walk that
-// player's events up to t; equip/reload/death reset to 0, zoom toggles
-// cycle 0 -> 1 -> .. -> maxStages -> 0, and a shot drops bolt-action rifles
-// (AWP / SSG 08) to 0 — CS2 unscopes them on fire, while the auto-snipers
-// (SCAR-20 / G3SG1) and the AUG/SG556 stay scoped. Anything else (or dead)
-// is stage 0. `scoped` (CCSPlayerPawn.m_bIsScoped, when the demo exposes it)
-// is authoritative over the event simulation: true keeps at least stage 1,
-// false forces stage 0.
-function playerZoomStage(playerEvents: GameEvent[], steamId: string, t: number, weapon: string | undefined, alive: boolean, scoped?: boolean): number {
-  void steamId // events are already bucketed per player
-  const cls = weaponZoomClass(weapon)
-  if (!alive || cls.maxStages === 0) return 0
-  if (scoped === false) return 0
-  const boltAction = cls.sniper && (weapon ?? '').toLowerCase().replace(/[\s-]/g, '') !== 'scar20' && (weapon ?? '').toLowerCase().replace(/[\s-]/g, '') !== 'g3sg1'
-  let stage = 0
-  for (const e of playerEvents) {
-    if (e.t > t) break
-    if (e.type === 'zoom') stage = (stage + 1) % (cls.maxStages + 1)
-    else if (e.type === 'shot' && boltAction) stage = 0
-    else if (e.type !== 'shot') stage = 0
-  }
-  if (scoped === true) stage = Math.max(stage, 1)
-  return stage
-}
-
 function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=dt) {
   const t=runtime.timeRef.current,players=samplePlayersInto(runtime.round,t,scenePlayerScratch,scenePoseScratch)
   const demoTick=Math.floor((runtime.round?.freezeStartTick??0)+t*runtime.demoTickRate)
@@ -1358,7 +582,7 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
   let motionPacket: VmMotion | undefined
   if (followed) {
     const mvKey = `${runtime.round?.number ?? -1}|${id}`
-    const prev = povMotionPrev
+    const prev = povMotionPrev.prev
     const dtp = t - prev.t
     const jump = Math.hypot(followed.x - prev.x, followed.y - prev.y, followed.z - prev.z) > 200
     if (prev.key === mvKey && dtp > 0 && dtp <= 0.5 && !jump) {
@@ -1373,10 +597,10 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
         zoomStage,
         landed: prev.air && !airNow,
       }
-      povMotionPrev = { key: mvKey, t, x: followed.x, y: followed.y, z: followed.z, yaw: followed.yaw, pitch: followed.pitch ?? 0, vz: motionPacket.vz, air: airNow }
+      povMotionPrev.prev = { key: mvKey, t, x: followed.x, y: followed.y, z: followed.z, yaw: followed.yaw, pitch: followed.pitch ?? 0, vz: motionPacket.vz, air: airNow }
     } else {
       motionPacket = { horizSpeed: 0, vz: 0, air: !!followed.air, duck: followed.duck ?? 0, dYaw: 0, dPitch: 0, zoomStage, landed: false }
-      povMotionPrev = { key: mvKey, t, x: followed.x, y: followed.y, z: followed.z, yaw: followed.yaw, pitch: followed.pitch ?? 0, vz: 0, air: !!followed.air }
+      povMotionPrev.prev = { key: mvKey, t, x: followed.x, y: followed.y, z: followed.z, yaw: followed.yaw, pitch: followed.pitch ?? 0, vz: 0, air: !!followed.air }
     }
   }
   api.viewmodel?.update(t,demoDt,{mode,weapon:followed?.weapon,alive:!!followed?.alive,round:runtime.round,followId:runtime.followId||runtime.row?.path.throwerSteamId||'',side:followed?.side,onReady:()=>api.invalidate(),motion:motionPacket})
@@ -1406,26 +630,6 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
   }
   api.lastMode=mode
 }
-
-const UtilityPanel=memo(function UtilityPanel({visibleThrows,selected,onWatch,playerMeta,filter,setFilter,roundFilter,setRoundFilter,replaySummary}: {visibleThrows:ThrowRow[];selected:ThrowRow|null;onWatch:(row:ThrowRow)=>void;playerMeta:(id:string|null)=>string;filter:string;setFilter:(value:string)=>void;roundFilter:string;setRoundFilter:(value:string)=>void;replaySummary:ReplaySummary|null}) {
-  const demoTickRate=replaySummary?.demoTickRate??64
-  return <aside className="utility-panel">
-      <div className="panel-head"><h2>Utility throws</h2></div>
-      <div className="filter-row"><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All utility</option>{Object.keys(typeName).map(k=><option key={k} value={k}>{typeName[k]}</option>)}</select><select value={roundFilter} disabled={!replaySummary} onChange={e=>setRoundFilter(e.target.value)}><option value="current">This round</option><option value="all">All rounds</option>{replaySummary?.rounds.map(r=><option key={r.number} value={String(r.number)}>Round {r.number}</option>)}</select></div><div className="throw-list">{visibleThrows.map((row,i)=><button key={`${row.meta.number}-${row.index}-${i}`} className={`throw-card ${selected===row?'chosen':''}`} onClick={()=>onWatch(row)}><span className="throw-icon">*</span><span className="throw-main"><strong>{typeName[row.path.kind] ?? row.path.kind}</strong><small>{playerMeta(row.path.throwerSteamId)} · R{row.meta.number}</small></span><span className="throw-time">{row.path.points[0]?roundGameClock(row.meta,row.path.points[0].t,demoTickRate):'--:--'}</span></button>)}{!visibleThrows.length&&<div className="list-empty">{replaySummary?'No throws for this filter.':'Load a demo to populate throws.'}</div>}</div><div className="selected-summary"><div className="eyebrow">SELECTED THROW</div>{selected?<><strong>{typeName[selected.path.kind]} · Round {selected.meta.number}</strong><span>{playerMeta(selected.path.throwerSteamId)} · {selected.path.points.length} trajectory samples</span><button onClick={()=>onWatch(selected)}>WATCH THROW POV</button></>:<span>Choose a utility throw to inspect its recorded release view.</span>}</div>
-  </aside>
-})
-
-// Mini radar, memoized: the 12 Hz playback clock re-render (setTime) used to
-// rebuild this whole subtree — grenade trail math + SVG + one span per player
-// — every tick. The player icons are repositioned imperatively at 30 Hz by
-// the updateMarkers effect (data-player-id selectors), so the React tree only
-// needs to re-render when the set of shown players, the round's grenade
-// paths, or the floor level changes. `trailTime` only moves when a grenade
-// is actually in flight; `playerKey` is the identity of the shown icons.
-const MiniRadar=memo(function MiniRadar({map,radar,hasLower,showLower,paths,round,trailTime,players,playerKey,playerMeta,containerRef}: {map:string;radar:string;hasLower:boolean;showLower:boolean;paths:GrenadePath[];round:Round|undefined;trailTime:number;players:PlayerState[];playerKey:string;playerMeta:(id:string|null)=>string;containerRef:React.Ref<HTMLDivElement>}) {
-  const shownPlayers=useMemo(()=>players.filter(p=>p.alive),[playerKey]) // eslint-disable-line react-hooks/exhaustive-deps
-  return <div className="mini-radar"><div className="mini-radar-head"><div className="mini-radar-map-title"><img className="mini-radar-map-icon" src={`/map_icons/map_icon_${map}.svg`} alt="" aria-hidden="true" onError={e=>{e.currentTarget.style.display='none'}}/><span>{map.replace('de_','').toUpperCase()}</span></div>{hasLower&&<span>{showLower?'LOWER':'UPPER'}</span>}</div><div className="mini-radar-map" ref={containerRef}><img src={radar} alt={`${map} radar`} draggable={false}/><svg className="radar-trails" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Utility trajectories">{paths.map((path,index)=>{if(!round)return null;const trail=radarTrail(path,trailTime,map,showLower,round);if(!trail)return null;const color=kindColor[path.kind]??'#fff';return <g key={`${path.kind}-${index}`}>{trail.lineVisible&&<><polyline points={trail.projected.map(p=>`${p.x*100},${p.y*100}`).join(' ')} fill="none" stroke={color} strokeWidth=".85" strokeLinejoin="round" strokeLinecap="round"/><circle cx={trail.start.x*100} cy={trail.start.y*100} r="1.3" fill={color}/></>}{trail.landingVisible?<><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="3.1" fill="none" stroke={color} strokeWidth=".7"/><circle cx={trail.landing.x*100} cy={trail.landing.y*100} r="1.7" fill={color}/></>:<circle cx={trail.current.x*100} cy={trail.current.y*100} r="1.2" fill={color}/>}</g>})}</svg>{shownPlayers.map(p=>{const point=radarPoint(map,p.x,p.y);const isOtherFloor=!!(radarCalibration[map]?.lower&&(p.z<radarCalibration[map]!.lower!.maxZ)!==showLower);if(!point||point.x<0||point.x>1||point.y<0||point.y>1||isOtherFloor)return null;const color=p.side==='CT'?'#78b9ed':'#f0ae69';return <span key={p.steamId} className="radar-player" data-player-id={p.steamId} title={`${playerMeta(p.steamId)} · ${p.side}`} style={{left:`${point.x*100}%`,top:`${point.y*100}%`,borderColor:color,color:color,transform:`translate(-50%,-50%) rotate(${90-p.yaw}deg)`}}><i style={{backgroundColor:color}}/></span>})}</div></div>
-})
 
 function App() {
   const [replaySummary, setReplaySummary] = useState<ReplaySummary | null>(null)
