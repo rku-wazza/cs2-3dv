@@ -13,21 +13,23 @@ import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
 import { chunkMapMeshes, convertMapMaterial, findMapLights, ChunkPvs } from './mapChunks'
 import type { DetailCullEntry } from './mapChunks'
 import { type SilhouetteRig, makeSilhouetteRig, disposeSilhouetteRig, createSilhouetteMeshes, removeSilhouetteMeshes } from './scene/xray'
-import { hudScene, hudCamera, updatePlayerLabels, labelOccluded, clearLabelOcclusion, disposeLabels, labelOcclusionBudget } from './scene/labels'
+import { hudScene, hudCamera, updatePlayerLabels, labelOccluded, clearLabelOcclusion, disposeLabels, labelOcclusionBudget } from './hud/labels'
 import { firstPointAtOrAfter, firstPointAfter, latestAtOrBefore } from './scene/util'
 import { formatClock, roundGameClock } from './scene/format'
 import { EMPTY_GRENADE_PATHS, radarTrail, radarTrailWindows, activeTrailTime, type GrenadeImpact } from './scene/radar'
 import { csHorizontalFovToVertical, weaponZoomClass, isSniperWeapon, playerEventIndex, playerZoomStage, shortestAngleDeg, povMotionPrev, povLand } from './scene/camera'
-import { hudTickSignature } from './components/hudTickSignature'
+import { hudTickSignature } from './hud/hudTickSignature'
 import { type SceneApi, type SceneRuntime, type ThrowRow, type FpsStats, stageLines, vmPlayerSettings, createSceneController } from './scene/engine'
-type ErrorDiagnostic = { fileName:string; fileSize:number|null; fileLastModified:string; stage:string; progressPercent:number; errorName:string; errorStack:string; message:string; occurredAt:string }
 import { audioDir } from './scene/engine'
-import { buildSoundCues, buildDamageEffects, type DamageMarker, initCueCursor, reseekCueCursor, dispatchDueCues, computeAudioListener } from './audio/cues'
+import { buildSoundCues, buildDamageEffects, type DamageMarker } from './audio/cues'
 import { type SmokeCloud } from './scene/engine'
-import { RecordedCrosshair, UtilityPanel, MiniRadar, ScoreboardHud, RosterSidebar, Killfeed, TimelineBar, RosterPlayer } from './components'
+import { createPlaybackStep, emitPlaybackTime, onPlaybackTick } from './playback/step'
+import { createDemoLoader, type ErrorDiagnostic } from './loader/demoLoad'
+import { RecordedCrosshair, MiniRadar, ScoreboardHud, RosterSidebar, Killfeed, RosterPlayer } from './hud'
+import { UtilityPanel, TimelineBar } from './ui'
 import { samplePlayers, samplePlayersInto, motionFrameAt, ensureProjectileModel, ensureBombModel, ensureDefuserModel, makeDefuseKitMesh, resetKitModelLoad } from './scene/worldObjects'
 
-import { equipmentIcon, rosterGun, rosterWeapon, KNIFE_ACTIVE, typeName, kindColor } from './components/hudShared'
+import { equipmentIcon, rosterGun, rosterWeapon, KNIFE_ACTIVE, typeName, kindColor } from './hud/hudShared'
 
 // ---- parse cache (Tauri) ----------------------------------------------------
 // The parsed replaySummary (MessagePack) + voice blob live on disk keyed by the demo
@@ -35,8 +37,6 @@ import { equipmentIcon, rosterGun, rosterWeapon, KNIFE_ACTIVE, typeName, kindCol
 // SCHEMA_TAG whenever the Replay format changes so stale entries stop matching.
 // 7: groundWeapons now carry dropped Defuse Kits and planted C4 keyframes
 // take the exact CPlantedC4 entity origin.
-const SCHEMA_TAG='replay2-msgpack-8'
-const cacheKeyFor=(name:string,size:number,modified:number)=>`${SCHEMA_TAG}|${name}|${size}|${modified}`
 type TauriInvoke=(cmd:string,args?:unknown)=>Promise<unknown>
 import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, handlingCues, c4PlantCue, c4PlantedCue, c4BeepSchedule, c4DefuseCue, c4ExplosionCue, weaponSoundevent, killSoundCue, setAudioMap } from './demoAudio'
 import type { Side } from './schema'
@@ -50,8 +50,6 @@ type HudPlayerState = PlayerState & { disconnected?: boolean }
 // timecode) follows the clock through these imperative subscriptions — every
 // rendered frame, zero React re-renders. React state (`time`) only advances
 // when the discrete HUD signature changes (see hudTickSignature below).
-const playbackTickListeners = new Set<(t: number) => void>()
-function emitPlaybackTime(t: number) { for (const l of playbackTickListeners) l(t) }
 
 // Discrete HUD signature, evaluated by the playback step at its 12 Hz tick:
 // everything the React HUD displays that can change while playing. The step
@@ -119,6 +117,8 @@ function App() {
     errorDiagnostic.current={...errorDiagnostic.current,...details,message,occurredAt:new Date().toISOString()}
     setError(message)
   },[])
+  // The demo load pipeline (loader/demoLoad.ts) wired to App state.
+
   useEffect(()=>{
     const onError=(event:ErrorEvent)=>reportError(event.message||'Uncaught application error',{stage:'Window error',errorName:event.error?.name??'Error',errorStack:event.error?.stack??''})
     // Preserve the load phase the rejection interrupted: the old handler
@@ -223,6 +223,7 @@ function App() {
   const scheduleTopChromeHide=useCallback(()=>{clearTopChromeTimer();topChromeTimer.current=window.setTimeout(()=>setTopChromeVisible(false),1400)},[clearTopChromeTimer])
   const scheduleBottomChromeHide=useCallback(()=>{clearBottomChromeTimer();bottomChromeTimer.current=window.setTimeout(()=>setBottomChromeVisible(false),1400)},[clearBottomChromeTimer])
   const [followId, setFollowId] = useState('')
+
   const timeRef=useRef(0)
   const lookOffset=useRef({yaw:0,pitch:0})
   const movementKeys=useRef(new Set<string>())
@@ -291,13 +292,6 @@ function App() {
     return throws.filter(row => (filter === 'all' || row.path.kind === filter) && roundMatch(row)).sort((a,b)=>a.meta.number-b.meta.number||(a.path.points[0]?.t??0)-(b.path.points[0]?.t??0)||a.index-b.index)
   },[throws,filter,roundFilter,spectatedRoundNumber])
 
-  async function loadFile(file?: File) {
-    if (!file) return
-    if(!file.name.toLowerCase().endsWith('.dem')){reportError('Please choose a Counter-Strike 2 .dem file.',{fileName:file.name,fileSize:file.size,fileLastModified:file.lastModified?new Date(file.lastModified).toISOString():'(not available)',stage:'File validation',progressPercent:0,errorName:'InvalidFileType',errorStack:''});return}
-    const invoke=nativeApi.current
-    if(!invoke){reportError('Demo parsing requires the desktop app.',{fileName:file.name,stage:'Initialization',errorName:'NativeApiMissing',errorStack:''});return}
-    await loadNative({path:(file as any).path ?? file.name,name:file.name,size:file.size,modifiedMs:file.lastModified??0})
-  }
 
   const fetchRound=useCallback(async (roundIndex:number):Promise<Round|null>=>{
     const cached=roundCacheRef.current.get(roundIndex)
@@ -319,142 +313,14 @@ function App() {
     return promise
   },[])
 
-  async function applySummary(summary:ReplaySummary,generation:number,cacheKey:string){
-    if(generation!==loadGeneration.current)return
-    cacheKeyRef.current=cacheKey
-    roundCacheRef.current=new Map()
-    setReplaySummary(summary)
-    setRoundIndex(0)
-    setRoundFilter('current')
-    setSelected(null)
-    setFollowId('')
-    setCameraMode('pov')
-    lookOffset.current={yaw:0,pitch:0}
-    timeRef.current=0
-    setTime(0)
-    setPlaying(false)
-    setError('')
-    // Load first round
-    try{
-      const round=await fetchRound(0)
-      if(generation!==loadGeneration.current)return
-      setActiveRound(round)
-      const firstAlive=round?.frames.flatMap(frame=>frame.players).find(player=>player.alive)
-      if(firstAlive) setFollowId(firstAlive.steamId)
-      setProgressPercent(100)
-      setProgress('')
-    }catch(e){
-      if(generation!==loadGeneration.current)return
-      const err=e instanceof Error?e:new Error(String(e))
-      reportError(`Failed to load round: ${err.message}`,{stage:'Round load',errorName:err.name,errorStack:err.stack??''})
-    }
-  }
+  const loader=createDemoLoader({
+    reportError,nativeApi,loadGeneration,cancelPendingLoad,errorDiagnostic,
+    setBusy,setError,setReplaySummary,setActiveRound,setSelected,setRoundIndex,
+    setFollowId,setCameraMode,lookOffset,timeRef,setTime,setPlaying,
+    setProgressPercent,setProgress,setRoundFilter,fetchRound,inputRef,cacheKeyRef,roundCacheRef,
+  })
+  const { loadFile, applySummary, loadNative, nativePick } = loader
 
-  async function loadNative(info:{path:string;name:string;size:number;modifiedMs:number}) {
-    const generation=++loadGeneration.current
-    cancelPendingLoad.current?.()
-    cancelPendingLoad.current=null
-    errorDiagnostic.current={fileName:info.name,fileSize:info.size,fileLastModified:info.modifiedMs?new Date(info.modifiedMs).toISOString():'(not available)',stage:'Reading demo file',progressPercent:0,errorName:'',errorStack:'',message:'',occurredAt:''}
-    const nav=navigator as Navigator&{deviceMemory?:number}
-    const invoke=nativeApi.current
-    if(!invoke){reportError('Native API is not available.',{stage:'Initialization',errorName:'NativeApiMissing',errorStack:''});return}
-    setBusy(true); setError(''); setReplaySummary(null); setActiveRound(null); setSelected(null); setRoundIndex(0); setFollowId(''); setCameraMode('pov'); setPlaying(false); lookOffset.current={yaw:0,pitch:0}; timeRef.current=0; setTime(0); setProgressPercent(0); setProgress('Reading demo file')
-
-    const cacheKey=cacheKeyFor(info.name,info.size,info.modifiedMs)
-    let cancelled=false
-    cancelPendingLoad.current=()=>{cancelled=true}
-    try{
-      // 1) Try cached summary
-      setProgress('Checking cache\u2026')
-      let summary:ReplaySummary|null=null
-      try{
-        const cached=await invoke('cache_read_summary',{key:cacheKey}) as ArrayBuffer|Uint8Array|number[]|null
-        if(cancelled||generation!==loadGeneration.current)return
-        if(cached){
-          const arr=cached instanceof Uint8Array?cached:new Uint8Array(cached as ArrayBuffer)
-          if(arr.length>0){
-            summary=decodeMsgpack(arr) as ReplaySummary
-          }
-        }
-      }catch(e){
-        // Cache miss/corruption falls through to a fresh parse; log so a
-        // poisoned cache entry is visible instead of silently re-parsing.
-        console.warn('[demo] cached summary unreadable, parsing fresh',e)
-      }
-
-      if(!summary){
-        // 2) Parse
-        errorDiagnostic.current.stage='Native parse'
-        setProgress('Parsing demo\u2026')
-        let jobId=0
-        try{
-          jobId=await invoke('parse_demo_path',{path:info.path,cacheKey}) as number
-        }catch(e){
-          const err=e instanceof Error?e:new Error(String(e))
-          throw new Error(`Parse start failed: ${err.message}`)
-        }
-        if(cancelled||generation!==loadGeneration.current){
-          try{await invoke('parse_cancel',{job:jobId})}catch{}
-          return
-        }
-        // Poll progress
-        let done=false
-        while(!done){
-          if(cancelled||generation!==loadGeneration.current){
-            try{await invoke('parse_cancel',{job:jobId})}catch{}
-            return
-          }
-          await new Promise(r=>setTimeout(r,200))
-          if(cancelled||generation!==loadGeneration.current){
-            try{await invoke('parse_cancel',{job:jobId})}catch{}
-            return
-          }
-          let prog:any=null
-          try{ prog=await invoke('parse_progress',{job:jobId}) }catch{ prog=null }
-          if(prog){
-            // Rust sends [stage, tick, total, done] — the percent is tick/total
-            // (stage: 0 = parsing, 1 = building replay, 2 = serializing).
-            const [stage,current,total,isDone]=prog as [number,number,number,boolean]
-            const percent=total>0?Math.min(100,Math.round(current/total*100)):0
-            errorDiagnostic.current.stage=`Native parse (${current}/${total})`
-            setProgressPercent(percent)
-            setProgress(stage===0&&total>0?`${Math.round(current/1000)}k/${Math.round(total/1000)}k ticks`:stage===1?'Building replay\u2026':'Serializing replay\u2026')
-            done=!!isDone
-          }
-        }
-        // Wait for result (summary bytes)
-        setProgress('Decoding summary\u2026')
-        errorDiagnostic.current.stage='Decoding summary'
-        const summaryBytes=await invoke('parse_wait',{job:jobId}) as ArrayBuffer|Uint8Array|number[]
-        if(cancelled||generation!==loadGeneration.current)return
-        const summaryArr=summaryBytes instanceof Uint8Array?summaryBytes:new Uint8Array(summaryBytes as ArrayBuffer)
-        summary=decodeMsgpack(summaryArr) as ReplaySummary
-      }
-
-      if(cancelled||generation!==loadGeneration.current)return
-      await applySummary(summary,generation,cacheKey)
-    } catch (e) {
-      if(generation===loadGeneration.current){
-        const err=e instanceof Error?e:new Error(String(e))
-        if(err.message!=='Demo parse cancelled.'){
-          reportError(err.message,{stage:errorDiagnostic.current.stage||'Loading',errorName:err.name,errorStack:err.stack??'',progressPercent:errorDiagnostic.current.progressPercent})
-        }
-        setProgress('');setProgressPercent(0)
-      }
-    } finally {
-      if(generation===loadGeneration.current){setBusy(false);cancelPendingLoad.current=null}
-    }
-  }
-
-  async function nativePick(){
-    const invoke=nativeApi.current
-    if(!invoke){inputRef.current?.click();return}
-    const info=await invoke('pick_demo_file') as {path:string;size:number;modifiedMs:number}|null
-    if(!info)return
-    const name=info.path.split('/').pop()??info.path
-    if(!name.toLowerCase().endsWith('.dem')){reportError('Please choose a Counter-Strike 2 .dem file.',{fileName:name,fileSize:info.size,fileLastModified:'(not available)',stage:'File validation',progressPercent:0,errorName:'InvalidFileType',errorStack:''});return}
-    void loadNative({path:info.path,name,size:info.size,modifiedMs:info.modifiedMs})
-  }
 
   function errorLogText(){
     const d=errorDiagnostic.current
@@ -548,7 +414,7 @@ function App() {
     lookOffset.current={yaw:0,pitch:0}
   }
 
-  function seekTo(value:number){timeRef.current=value;setTime(value);clearLabelOcclusion()}
+  function seekTo(value:number){timeRef.current=value;setTime(value);emitPlaybackTime(value);clearLabelOcclusion()}
 
   const activeRoundIndex = selected?.roundIndex ?? roundIndex
   activeRoundIndexRef.current = activeRoundIndex
@@ -610,9 +476,9 @@ function App() {
       const code=timecodeRef.current
       if(code)code.textContent=`${formatClock(t)} / ${formatClock(roundEnd)}`
     }
-    playbackTickListeners.add(update)
+    const un=onPlaybackTick(update)
     update(timeRef.current)
-    return()=>{playbackTickListeners.delete(update)}
+    return()=>{un()}
   },[roundEnd])
   const liveElapsed=Math.max(0,time-freezeDuration)
   const decisionTime=activeRound&&replaySummary?(activeRound.decidedTick-activeRound.freezeStartTick)/replaySummary.demoTickRate:Infinity
@@ -836,11 +702,11 @@ function App() {
     radarMarkersRef.current=updateMarkers
     return()=>{radarMarkersRef.current=null}
   },[playing,activeRound,replaySummary,hudPlayerId,radarPlayerKey])
-  const renderRosterPlayer=(p:HudPlayerState,side:'left'|'right')=>{
+  const renderRosterPlayer=(p:HudPlayerState,side:'left'|'right',key?:string)=>{
     const kd=roundKda.get(p.steamId)??{kills:0,deaths:0}
     const hasBomb=bombState?.state==='carried'&&bombState.carrierSteamId===p.steamId
     const activeBlind=p.disconnected?undefined:activeRound?.blinds.filter(blind=>blind.steamId===p.steamId&&time>=blind.t&&time<blind.t+blind.duration).at(-1)
-    return <RosterPlayer p={p} side={side} kd={kd} hasBomb={hasBomb} activeBlind={activeBlind} time={time} hudPlayerId={hudPlayerId} playerMeta={playerMeta} onPick={(id)=>{setFollowId(id);setCameraMode('pov')}}/>
+    return <RosterPlayer key={key} p={p} side={side} kd={kd} hasBomb={hasBomb} activeBlind={activeBlind} time={time} hudPlayerId={hudPlayerId} playerMeta={playerMeta} onPick={(id)=>{setFollowId(id);setCameraMode('pov')}}/>
   }
   const sideAtTick=(steamId:string|null|undefined,tick:number):'CT'|'T'|undefined=>{
     if(!steamId)return undefined
@@ -1228,59 +1094,17 @@ function App() {
 
   useEffect(() => {
     if(!playing||!activeRound)return
-    const hudPlayerId=followId||selected?.path.throwerSteamId||''
-    hudSigRef.current='' // force one render on (re)install so stale sigs never pin a stale HUD
-    let last=performance.now(),uiTick=0
-    const end=activeRound.frames.at(-1)?.t??time
-    const cursor=initCueCursor(soundCues,damageEffects,timeRef.current)
-    const watchedDeaths=cameraMode==='pov'&&followId?activeRound.events.filter((event):event is KillEvent=>event.type==='kill'&&event.victimSteamId===followId&&!!event.attackerSteamId).sort((a,b)=>a.t-b.t):[]
-    let deathIndex=watchedDeaths.findIndex(event=>event.t>timeRef.current)
-    if(deathIndex<0)deathIndex=watchedDeaths.length
-    const step=(now:number)=>{
-      const dt=Math.max(0,(now-last)/1000);last=now
-      const current=timeRef.current,next=current+dt*speed
-      if(next>=end){timeRef.current=end;setTime(end);setPlaying(false);return}
-      const soughtBackward=current<cursor.lastPlaybackTime-.05
-      const soughtForward=current-cursor.lastPlaybackTime>dt*speed+.15
-      if(soughtBackward||soughtForward){
-        reseekCueCursor(cursor,soundCues,damageEffects,current,damageMarkersRef.current)
-      }
-      else if(audioEnabled){
-        // Listener ear for spatial pan + wall occlusion. POV: the followed
-        // player's eye (+64u above their feet z). Other camera modes: the
-        // camera pose converted back to CS2 space (x, -z, y) so audio stays
-        // anchored to what the viewer sees, with yaw from the camera forward.
-        const listener=computeAudioListener(cameraMode,followId,activeRound,current,sceneApi,audioDir)
-        dispatchDueCues(cursor,soundCues,damageEffects,audioEngine,listener,current,next,audioEnabled,sceneApi.current,damageMarkersRef.current)
-      }
-      cursor.lastPlaybackTime=next
-      while(deathIndex<watchedDeaths.length&&watchedDeaths[deathIndex].t<=current)deathIndex++
-      const death=watchedDeaths[deathIndex]
-      if(death&&death.t<=next){
-        deathIndex++
-        const killerId=death.attackerSteamId!
-        window.setTimeout(()=>{if(timeRef.current>=death.t&&cameraMode==='pov'&&followId===death.victimSteamId){setFollowId(killerId);setCameraMode('pov')}},1000)
-      }
-      timeRef.current=next
-      // Transport first: the seek slider + timecode follow every rendered
-      // frame through the imperative tick store — no React re-render.
-      emitPlaybackTime(next)
-      // React re-render only when the discrete HUD signature changed
-      // (roster values, clock text, bomb/defuse bars, killfeed, POV scope
-      // and flash overlays, radar trails). A quiet stretch of gameplay —
-      // running, holding an angle — never touches the React tree now.
-      if(now-uiTick>=83){
-        uiTick=now
-        const sig=hudTickSignature(activeRound,next,samplePlayersInto(activeRound,next,hudSigPlayers,hudSigPoses),{
-          hudPlayerId,cameraMode,demoTickRate:replaySummary?.demoTickRate??64,freezeDuration,decisionTime,
-          killTimes:roundKillTimes,povEvents:povEventIndex.get(hudPlayerId),connectionHistory,
-        })
-        if(sig!==hudSigRef.current){hudSigRef.current=sig;setTime(next)}
-      }
-    }
-    // The step is driven by the scene effect's render rAF (single loop); no
-    // rAF scheduling of our own.
-    playbackStepRef.current=step
+    // The step closure lives in playback/step.ts; it is driven by the scene
+    // engine's render rAF (single loop) — no rAF scheduling of our own.
+    playbackStepRef.current=createPlaybackStep({
+      activeRound,replaySummary,followId,cameraMode,speed,audioEnabled,
+      soundCues,damageEffects,
+      end:activeRound.frames.at(-1)?.t??time,
+      decisionTime,freezeDuration,roundKillTimes,povEventIndex,connectionHistory,
+      selectedThrowerSteamId:selected?.path.throwerSteamId||'',
+      timeRef,playbackStepRef,audioEngine,sceneApi,damageMarkersRef,hudSigRef,
+      emitPlaybackTime,setTime,setPlaying,setFollowId,setCameraMode,
+    })
     timeRef.current=timeRef.current||time
     return()=>{playbackStepRef.current=null;audioEngine.current?.stopAll()}
   },[playing,activeRound,speed,followId,cameraMode,soundCues,damageEffects,audioEnabled,selected,roundKillTimes,povEventIndex,connectionHistory])

@@ -4,9 +4,9 @@
 // per player on a staggered cadence. All caches dispose via disposeLabels()
 // on scene unmount (StrictMode-safe: everything recreates lazily).
 import * as THREE from 'three'
-import type { SceneApi, SceneRuntime } from './engine'
+import type { SceneApi, SceneRuntime } from '../scene/engine'
 import type { PlayerState } from '../schema'
-import { equipmentIcon, rosterGun } from '../components/hudShared'
+import { equipmentIcon, rosterGun } from './hudShared'
 
 const camUp = new THREE.Vector3(0, 1, 0)
 
