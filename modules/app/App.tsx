@@ -9,6 +9,7 @@ import { radarCalibration, radarPoint } from './mapCalibration'
 import { decodeMsgpack } from './msgpack'
 import { ViewmodelManager, viewmodelRuntime, WEAPON_VIEWMODELS, VIEWMODEL_CAMERA_FOV, type VmMotion } from './viewmodel'
 import { initKTX2, makeGltfLoader } from './viewmodelArms'
+import { loadMapProps } from './scene/mapProps'
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
 import { chunkMapMeshes, convertMapMaterial, findMapLights, ChunkPvs } from './mapChunks'
 import type { DetailCullEntry } from './mapChunks'
@@ -904,6 +905,13 @@ function App() {
       const gltf = await new Promise<GLTF>((resolve, reject) =>
         makeGltfLoader().parse(buffer, '', resolve, reject))
       const object = gltf.scene
+      // Breakable prop panels (wall-hole vents, market window shutters) are
+      // prop model entities the world GLB export omits — add their instances
+      // before material conversion so they bake + collide like the map.
+      try {
+        const props = await loadMapProps(replaySummary.map, makeGltfLoader)
+        if (props) object.add(props)
+      } catch (e) { console.warn('[map-props] load failed', e) }
       // The packed GLB carries real tiled albedo textures (WebP) per material.
       // GLTFLoader gives MeshStandardMaterial; lighting is baked per-vertex
       // into a color attribute (mapChunks.bakeVertexLighting) and the map
