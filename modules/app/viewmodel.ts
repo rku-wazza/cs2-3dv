@@ -553,9 +553,11 @@ export class WeaponViewmodel {
     if (motion) {
       this.speedS += (motion.horizSpeed - this.speedS) * Math.min(1, dt * 10)
       if (!motion.air && dt > 0) this.bobPhase += this.speedS * dt * 0.05
+      // Scoped (AUG/SG 553 1x zoom): steady the rig like the game does.
+      const scopedDamp = motion.zoomStage > 0 ? 0.25 : 1
       const k = 120, c = 2 * Math.sqrt(k)
-      const tx = THREE.MathUtils.clamp(-motion.dYaw * 0.004, -0.09, 0.09)
-      const ty = THREE.MathUtils.clamp(motion.dPitch * 0.004, -0.06, 0.06)
+      const tx = THREE.MathUtils.clamp(-motion.dYaw * 0.004 * scopedDamp, -0.09, 0.09)
+      const ty = THREE.MathUtils.clamp(motion.dPitch * 0.004 * scopedDamp, -0.06, 0.06)
       this.lagVX += (k * (tx - this.lagX) - c * this.lagVX) * dt
       this.lagX += this.lagVX * dt
       this.lagVY += (k * (ty - this.lagY) - c * this.lagVY) * dt
@@ -564,8 +566,8 @@ export class WeaponViewmodel {
       const kT = 160, cT = 2 * Math.sqrt(kT)
       this.thumpV += (-kT * this.thumpOff - cT * this.thumpV) * dt
       this.thumpOff += this.thumpV * dt
-      swayVec.x += this.lagX * viewmodelRuntime.scale * 0.05
-      swayVec.y += this.lagY * viewmodelRuntime.scale * 0.03 - motion.duck * viewmodelRuntime.scale * 0.012 + this.thumpOff
+      swayVec.x += this.lagX * viewmodelRuntime.scale * 0.05 * scopedDamp
+      swayVec.y += this.lagY * viewmodelRuntime.scale * 0.03 * scopedDamp - motion.duck * viewmodelRuntime.scale * 0.012 + this.thumpOff * viewmodelRuntime.scale / 35.1
     }
     const ph = t * 1.05
     swayVec.x += Math.sin(ph) * amp
@@ -574,7 +576,7 @@ export class WeaponViewmodel {
     // walk/run bob: figure-8 stride loop, scaled by the SMOOTHED ground speed,
     // damped in air
     const bobW = motion ? Math.min(1, this.speedS / 250) * (motion.air ? 0.25 : 1) : 0
-    const bw = viewmodelRuntime.scale * 0.0045 * bobW
+    const bw = viewmodelRuntime.scale * 0.0045 * bobW * (motion && motion.zoomStage > 0 ? 0.25 : 1)
     swayVec.x += Math.sin(this.bobPhase) * bw
     swayVec.y += -Math.abs(Math.cos(this.bobPhase)) * bw * 0.6
     swayVec.z += Math.sin(this.bobPhase * 2.0 + 0.5) * bw * 0.3
