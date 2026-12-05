@@ -602,23 +602,23 @@ button,input,select,summary{-webkit-tap-highlight-color:transparent}
 .round-clock .clock-bomb-icon{width:15px;height:15px;object-fit:contain}
 .round-clock strong.bomb-timer{color:#ff6a5c}
 
-/* CS2-style defuse indicator: full scoreboard-width cyan-accented bar
-   attached directly beneath the red fuse strip (1px gap) so the bomb fuse
-   and the defuse progress can be compared at a glance. */
-.defuse-status{position:absolute;z-index:3;left:-1px;right:-1px;top:calc(100% + 5px);display:grid;gap:3px;padding:4px 10px 5px;border:1px solid #2f5a78;border-top:2px solid #3fc0ff;border-radius:0;background:#12222c;color:#cfeeff;font:700 10px/1 'Segoe UI',Arial,sans-serif;letter-spacing:.05em;pointer-events:none;box-shadow:0 3px 10px #0007}
-.defuse-status .defuse-head{display:flex;align-items:center;gap:6px;white-space:nowrap}
+/* CS2-style defuse indicator: full scoreboard-width cyan-accented bar in
+   the SAME slot the round-end win banner occupies (top:100% + 15px), so
+   the defuse bar hands over to the banner without a jump. */
+.defuse-status{position:absolute;z-index:3;left:-1px;right:-1px;top:calc(100% + 15px);display:grid;gap:5px;padding:6px 10px;border:none;border-radius:0;background:#12222c;color:#cfeeff;font:700 12px/1 'Segoe UI',Arial,sans-serif;letter-spacing:.05em;pointer-events:none;box-shadow:0 3px 10px #0007}
+.defuse-status .defuse-head{display:flex;align-items:center;gap:6px;white-space:nowrap;margin-top:-1px}
 .defuse-status .defuse-head img{width:13px;height:13px;object-fit:contain;flex:0 0 auto}
-.defuse-status .defuse-name{color:#eaf6ff;font-size:10px;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.defuse-status .defuse-name{color:#eaf6ff;font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .defuse-status .defuse-label{color:#7fd4ff}
 .defuse-status .defuse-time{margin-left:auto;font-variant-numeric:tabular-nums;color:#bfeaff}
 .defuse-progress{height:5px;border-radius:0;background:#0d141bcc;overflow:hidden}
 .defuse-progress i{display:block;height:100%;background:#3fc0ff}
 
 /* Full-width broadcast WIN banner for every round outcome: attached
-   under the scoreboard (below the fuse strip, 15px down). Default
+   under the scoreboard (15px down). Default
    palette = CT defusal (green); .ct-win blue; .t-win amber. The two
    variants without an icon center their text via justify-content. */
-.round-win-banner{position:absolute;z-index:3;left:-1px;right:-1px;top:calc(100% + 15px);display:flex;align-items:center;justify-content:center;gap:8px;padding:7px 12px;border:1px solid #2f6b4d;border-top:2px solid #45d483;border-radius:0;background:linear-gradient(180deg,#123024,#0e241c);color:#d8ffe7;font:700 11px/1 'Segoe UI',Arial,sans-serif;letter-spacing:.08em;pointer-events:none}
+.round-win-banner{position:absolute;z-index:3;left:-1px;right:-1px;top:calc(100% + 15px);display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 12px;border:1px solid #2f6b4d;border-top:2px solid #45d483;border-radius:0;background:linear-gradient(180deg,#123024,#0e241c);color:#d8ffe7;font:700 12px/1 'Segoe UI',Arial,sans-serif;letter-spacing:.08em;pointer-events:none}
 .round-win-banner img{width:14px;height:14px;object-fit:contain;flex:0 0 auto}
 .round-win-banner.ct-win{border:1px solid #2c5170;border-top:2px solid #5ca8f6;background:linear-gradient(180deg,#102438,#0c1a29);color:#dceeff}
 .round-win-banner.t-win{border:1px solid #755324;border-top:2px solid #eabe54;background:linear-gradient(180deg,#2d2110,#1f160b);color:#fff0d1}

@@ -160,7 +160,10 @@ type LabelSpriteEntry = { sprite: THREE.Sprite; material: THREE.SpriteMaterial; 
 const labelSpritePool = new Map<string, LabelSpriteEntry>()
 export const hudScene = new THREE.Scene()
 export const hudCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -10, 10)
-let hudViewport = { w: 0, h: 0 }
+/** The label badge sprites' ortho frustum — single copy shared with
+ *  engine.ts (the resize handler writes it; a duplicated module `let` here
+ *  stayed {w:0,h:0} forever and killed every label). */
+export const hudViewport = { w: 0, h: 0 }
 
 // Paints one badge at 2× into `canvas`: origin = the ▼ tip at
 // bottom-center, identical local layout to the old per-frame 2D path
