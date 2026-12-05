@@ -1,0 +1,100 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>vmthrow</title><style>
+body{margin:0;background:#101820;color:#cfe}canvas{width:100vw;height:80vh;display:block}
+#out{font:12px monospace;padding:4px;white-space:pre-wrap}
+</style></head><body>
+<div id="out">replaying Baghdad's real round-8 grenade sequence (HE rel=24.1, Molotov rel=26.6)…</div>
+<script type="module">
+window.addEventListener('error', e => { document.getElementById('out').textContent += '\nERR ' + (e.message || e) })
+window.addEventListener('unhandledrejection', e => { document.getElementById('out').textContent += '\nREJ ' + (e.reason && e.reason.stack || e.reason) })
+import * as THREE from 'three'
+import { initKTX2 } from '/modules/app/viewmodelArms'
+import { ViewmodelManager, WEAPON_VIEWMODELS } from '/modules/app/viewmodel.ts?b=12'
+
+
+const canvas = document.createElement('canvas')
+document.body.appendChild(canvas)
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
+renderer.setSize(1280, 720)
+initKTX2(renderer)
+renderer.autoClear = false
+const scene = new THREE.Scene()
+scene.background = new THREE.Color(0x0a0e12)
+const camera = new THREE.PerspectiveCamera(90, 1280 / 720, 0.01, 1000)
+scene.add(camera)
+const hemi = new THREE.HemisphereLight(0xffffff, 0x445566, 2.2)
+hemi.layers.enable(1); scene.add(hemi)
+const dir = new THREE.DirectionalLight(0xffffff, 2.0)
+dir.position.set(0.5, 1, 0.5); dir.layers.enable(1); scene.add(dir)
+const vmCam = new THREE.PerspectiveCamera(54, 1280 / 720, 0.01, 1000)
+vmCam.layers.set(1); scene.add(vmCam)
+renderer.autoClear = false
+
+const vm = new ViewmodelManager()
+vm.attach(camera)
+window.__vm = vm
+
+const round = await (await fetch('/dev-fixtures/round8-baghdad.json')).json()
+const SID = '76561199654663513'
+const weaponAt = t => round.frames.find(f => f.t >= t)?.players[0]?.weapon ?? 'AK-47'
+
+// realistic drive: 0.5s frame cadence handled internally by the manager via
+// the weapon label flipping exactly as the demo frames say
+const marks = []
+let simT = 20.0
+let last = performance.now()
+const log = []
+let done = false
+const shots = {}
+
+function render() {
+  vmCam.position.copy(camera.position); vmCam.quaternion.copy(camera.quaternion)
+  renderer.clear()
+  renderer.render(scene, camera)
+  renderer.clearDepth()
+  renderer.render(scene, vmCam)
+}
+
+async function step() {
+  const now = performance.now()
+  const wall = Math.min((now - last) / 1000, 0.05); last = now
+  const nextT = simT + wall
+  // cross any 0.5 s demo frame boundary this wall step (weapon flip fidelity)
+  simT = nextT
+  const w = weaponAt(simT)
+  vm.update(simT, wall, { mode: 'pov', weapon: w, alive: true, round, followId: SID, side: 'T' })
+  // layer sweep like the app
+  for (const p of vm.loaded.values()) p.then(v => { v?.group.traverse(o => o.layers.set(1)); if (v?.arms) v.arms.root.traverse(o => o.layers.set(1)) })
+  if (vm.arms) vm.arms.root.traverse(o => o.layers.set(1))
+
+  for (const [mt, name] of [[22.5, 'he_draw'], [23.5, 'he_pullpin_mid'], [24.15, 'he_release'], [24.6, 'he_after'], [25.9, 'pullpin_mid'], [26.6, 'release'], [26.9, 'just_after'], [28.2, 'should_be_ak']]) {
+    if (simT >= mt && !shots[name]) {
+      render()
+      const fire = await vm.loaded.get('Molotov')
+      void 0
+      const hev = await vm.loaded.get('HE')
+      const gvis = fire ? fire.group.visible : null
+      const bodyHid = fire ? fire.bodyMeshes.every(m => !m.visible) : null
+      const holdersHid = fire ? (fire.sharedHolders || []).every(m => !m.visible) : null
+      const heVis = hev ? hev.group.visible : null
+      const hevNow = name.startsWith('he') ? hev : fire
+      const actions = hevNow ? Object.entries(hevNow.actions).filter(([k, a]) => a.isRunning()).map(([k]) => k) : []
+      const heActions = hev ? Object.entries(hev.actions).filter(([k, a]) => a.isRunning()).map(([k]) => k) : []
+      const c = document.createElement('canvas'); c.width = 320; c.height = 180
+      c.getContext('2d').drawImage(renderer.domElement, 0, 0, 320, 180)
+      shots[name] = c.toDataURL('image/png')
+      log.push(`${name} t=${simT.toFixed(2)} weapon=${w} moVis=${gvis} bodyHid=${bodyHid} holdersHid=${holdersHid} running=${actions.join(',')} | heVis=${heVis} heRun=${heActions.join(',')}`)
+      document.getElementById('out').textContent = log.join('\n')
+      document.title = 'throw@' + name
+    }
+  }
+  if (simT < 29.0) { setTimeout(step, 16) } else {
+    // strip ghost AK check: any visible weapon meshes from a non-active VM?
+    render()
+    done = true
+    document.title = 'done'
+    document.getElementById('out').textContent = log.join('\n') + '\nDONE'
+  }
+}
+setTimeout(step, 16)
+</script></body></html>

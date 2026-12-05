@@ -1,0 +1,134 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>vmsweep</title><style>
+body{margin:0;background:#101820;color:#cfe}canvas{width:640px;height:360px;display:block}
+#out{font:12px monospace;padding:4px;white-space:pre-wrap}
+</style></head><body>
+<div id="out">grenade sweep…</div>
+<script type="module">
+window.addEventListener('error', e => { document.getElementById('out').textContent += '\nERR ' + (e.message || e) })
+window.addEventListener('unhandledrejection', e => { document.getElementById('out').textContent += '\nREJ ' + (e.reason && e.reason.stack || e.reason).slice(0, 300) })
+import * as THREE from 'three'
+import { initKTX2 } from '/modules/app/viewmodelArms'
+import { ViewmodelManager } from '/modules/app/viewmodel.ts?b=12'
+import { vmLogStart, installVmLogGlobals } from '/modules/app/vmLog.ts'
+installVmLogGlobals()
+
+const canvas = document.createElement('canvas')
+document.body.appendChild(canvas)
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
+renderer.setSize(640, 360)
+initKTX2(renderer)
+renderer.autoClear = false
+const scene = new THREE.Scene()
+scene.background = new THREE.Color(0x0a0e12)
+const camera = new THREE.PerspectiveCamera(90, 640 / 360, 0.01, 1000)
+scene.add(camera)
+const hemi = new THREE.HemisphereLight(0xffffff, 0x445566, 2.2)
+hemi.layers.enable(1); scene.add(hemi)
+const dir = new THREE.DirectionalLight(0xffffff, 2.0)
+dir.position.set(0.5, 1, 0.5); dir.layers.enable(1); scene.add(dir)
+const vmCam = new THREE.PerspectiveCamera(54, 640 / 360, 0.01, 1000)
+vmCam.layers.set(1); scene.add(vmCam)
+
+const SID = '76561199654663513'
+// LATE-MOUNT case for every grenade: the demo weapon label flips R-1.07
+// (the actual r8 molotov hold) while the synthesized pullpin event sits at
+// R-1.3 — the event is in the past at mount time and must be RETAINED.
+// The incendiary case exercises the CT-side sideFile swap (side 'CT').
+const cases = [
+  { label: 'HE', weapon: 'HE', kind: 'he', side: 'T', activeKey: 'HE' },
+  { label: 'Smoke', weapon: 'Smoke', kind: 'smoke', side: 'T', activeKey: 'Smoke' },
+  { label: 'Flash', weapon: 'Flash', kind: 'flash', side: 'T', activeKey: 'Flash' },
+  { label: 'Decoy', weapon: 'Decoy', kind: 'decoy', side: 'T', activeKey: 'Decoy' },
+  { label: 'Incendiary', weapon: 'Molotov', kind: 'fire', side: 'CT', activeKey: 'Molotov@incendiary.glb' },
+]
+
+function buildRound(num, kind, R) {
+  const frames = []
+  for (let t = R - 3.2; t < R + 1.5; t += 0.25) {
+    const w = t < R - 1.07 ? 'Faca' : t < R + 0.21 ? cases.find(c => c.kind === kind).weapon : 'AK-47'
+    frames.push({ t, players: [{ steamId: SID, weapon: w, ammo: null, reserve: null }] })
+  }
+  return {
+    number: num,
+    frames,
+    events: [],
+    grenadePaths: [{ kind, throwerSteamId: SID, points: [{ t: R, x: 100, y: 100, z: -64 }, { t: R + 1.4, x: 200, y: 200, z: -64 }] }],
+  }
+}
+
+function render(mgr) {
+  vmCam.position.copy(camera.position); vmCam.quaternion.copy(camera.quaternion)
+  renderer.clear()
+  renderer.render(scene, camera)
+  renderer.clearDepth()
+  renderer.render(scene, vmCam)
+}
+
+const out = []
+const TL = []
+const FAILS = []
+async function runCase(c, idx) {
+  const mgr = new ViewmodelManager()
+  vmLogStart()
+  mgr.attach(camera)
+  const R = 31.0
+  const round = buildRound(90 + idx, c.kind, R)
+  const weaponAt = t => round.frames[round.frames.findLastIndex(f => f.t <= t)]?.players[0]?.weapon ?? 'Faca'
+  let simT = R - 3.2
+  let last = performance.now()
+  const marks = [
+    [R - 0.4, 'mid', vm => ({ pullpin: Object.entries(vm.actions).filter(([k, a]) => k.startsWith('pullpin') && a.isRunning()).length > 0
+        || Object.entries(vm.actions).filter(([k, a]) => k.startsWith('throw_overhand') && a.isRunning()).length > 0 })],
+    [R + 0.06, 'rel', vm => ({ runningAll: Object.entries(vm.actions).filter(([k, a]) => a.isRunning()).map(([k]) => k), pending: vm.pendingThrow, relT: vm.throwReleaseT, bodyHid: vm.bodyMeshes.length > 0 && vm.bodyMeshes.every(m => !m.visible) })],
+    [R + 0.6, 'after', vm => ({ bodyHid: vm.bodyMeshes.length > 0 && vm.bodyMeshes.every(m => !m.visible), vis: vm.group.visible })],
+  ]
+  const results = {}
+  await new Promise(resolve => {
+    function step() {
+      const now = performance.now()
+      const wall = Math.min((now - last) / 1000, 0.05); last = now
+      simT += wall
+      const w = weaponAt(simT)
+      mgr.update(simT, wall, { mode: 'pov', weapon: w, alive: true, round, followId: SID, side: c.side })
+      for (const p of mgr.loaded.values()) p.then(v => { v?.group.traverse(o => o.layers.set(1)); if (v?.arms) v.arms.root.traverse(o => o.layers.set(1)) })
+      if (simT > R - 0.7 && simT < R + 0.5) {
+        mgr.loaded.get(c.activeKey)?.then(vm => { if (vm) TL.push('t=' + simT.toFixed(3) + ' [' + Object.entries(vm.actions).filter(([k, a]) => a.isRunning()).map(([k]) => k).join(',') + '] pend=' + (vm.pendingThrow ? vm.pendingThrow.at.toFixed(3) : '-') + ' relT=' + (vm.throwReleaseT?.toFixed(3) ?? '-')) })
+      }
+      const due = marks.filter(([mt]) => simT >= mt && !(mt in results))
+      if (due.length) {
+        mgr.loaded.get(c.activeKey)?.then(vm => {
+          if (!vm) return
+          for (const [mt, name, probe] of due) {
+            const r = { ...probe(vm), at: simT.toFixed(3) }
+            results[mt] = { name, ...r }
+            const ok = name === 'mid' ? r.pullpin : name === 'rel' ? (r.runningAll||[]).some(k => k.startsWith('throw_overhand')) && r.bodyHid : r.bodyHid
+            if (!ok && window.__vmDump) out.push('[vmlog tail]\n' + window.__vmDump(800).split('\n').filter(l => !/ik |melee |footstep/.test(l)).join('\n'))
+            if (!ok) FAILS.push(`${c.label}/${name}: ${JSON.stringify(r).slice(0,200)}`)
+            out.push(`${c.label} ${name}@${simT.toFixed(2)}: ${JSON.stringify(r)} ${ok ? 'OK' : 'FAIL'}`)
+            render(mgr)
+            document.getElementById('out').textContent = out.join('\n')
+          }
+        })
+      }
+      if (simT < R + 0.8) setTimeout(step, 16)
+      else {
+        // timeout guard: mark misses
+        for (const [mt, name] of marks) if (!(mt in results)) FAILS.push(`${c.label}/${name}: NEVER CHECKED`)
+        resolve()
+      }
+    }
+    step()
+  })
+}
+
+for (const [i, c] of cases.entries()) {
+  await runCase(c, i)
+}
+out.push('---');
+out.push(...(TL.filter(l => { const t = parseFloat(l.slice(2)); return t >= 30.9 && t <= 31.8 }).slice(0, 90)))
+out.push('---')
+out.push(FAILS.length ? 'FAILURES:\n' + FAILS.join('\n') : 'ALL GRENADES PASS')
+document.getElementById('out').textContent = out.join('\n')
+document.title = FAILS.length ? 'FAIL' : 'ALL-PASS'
+</script></body></html>
