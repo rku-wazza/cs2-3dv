@@ -115,6 +115,12 @@ export function loadArmsModel(): Promise<ArmsModel | null> {
  *  call); team only changes on player switches, so the last applied side is
  *  tracked and identical calls are no-ops. */
 let appliedArmsTeam: 'CT' | 'T' | undefined = undefined
+/** The side the shared arms skeleton currently displays. A viewmodel that
+ *  was hidden through a team switch syncs its per-instance teamSide but
+ *  never fires setTeam — so its own side can agree with teamSide while the
+ *  SHARED arms state moved on via another viewmodel. The visible gate must
+ *  therefore also check this module-level truth. */
+export function appliedArmsTeamSide(): 'CT' | 'T' | undefined { return appliedArmsTeam }
 export function setArmsTeam(side: 'CT' | 'T' | undefined) {
   if (!armsPromise || side === appliedArmsTeam) return
   appliedArmsTeam = side
@@ -172,8 +178,44 @@ export function convertViewmodelMaterials(root: THREE.Object3D) {
  * After this every clip track (arm bones AND weapon nodes) resolves under
  * the arms root, so ONE mixer rooted at arms.root drives the whole rig.
  */
-export function bindWeaponToArms(weaponScene: THREE.Object3D, arms: ArmsModel): THREE.Mesh[] {
+// Per-instance bind id: two loaded weapons share node names (molotov and
+// elite both carry 'weapon_hand_l'/'weapon_hand_r', every pistol has
+// 'slide'/'hammer'/'magazine'), and ONE shared AnimationMixer rooted at the
+// arms resolves clip tracks with a depth-first node search — PropertyBinding
+// would bind the SECOND weapon's tracks to the FIRST weapon's same-named
+// nodes, leaving them frozen at rest pose (molotov bottle behind the
+// camera, Zippo floating huge, dead slides/pins/rings/blades/ammoboxes).
+// Renaming with a per-instance prefix makes that search unambiguous.
+let nextWeaponBindId = 1
+export function bindWeaponToArms(weaponScene: THREE.Object3D, arms: ArmsModel, animations?: THREE.AnimationClip[]): THREE.Mesh[] {
   const isBone = (name: string) => arms.bonesByName.has(name)
+  // 0. Unique-ify every NON-BONE named node of this weapon instance before
+  //    anything re-parents onto the shared skeleton. Bones keep their names
+  //    (they re-bind by name via bonesByName); meshes keep theirs (the
+  //    ghost-guard and body-mesh scans match on them). GLTFLoader already
+  //    de-duplicated in-document name clashes (molotov's second 'molotov'
+  //    node arrives as 'molotov_1'), so both get cleanly prefixed.
+  const bindId = nextWeaponBindId++
+  const renamed = new Map<string, string>()
+  weaponScene.traverse(o => {
+    if (o === weaponScene || !o.name || isBone(o.name) || (o as THREE.Mesh).isMesh) return
+    if (o.name.startsWith(`vm${bindId}_`)) return // re-bind idempotency
+    const newName = `vm${bindId}_${o.name}`
+    renamed.set(o.name, newName)
+    o.name = newName
+  })
+  // The mixer's clips were captured against the ORIGINAL names — rewrite
+  // their track targets so clipAction resolves against the renamed nodes.
+  if (renamed.size > 0 && animations?.length) {
+    for (const clip of animations) {
+      for (const track of clip.tracks) {
+        const dot = track.name.lastIndexOf('.')
+        if (dot <= 0) continue
+        const newName = renamed.get(track.name.slice(0, dot))
+        if (newName) track.name = `${newName}${track.name.slice(dot)}`
+      }
+    }
+  }
   // 1. Re-bind every skinned mesh onto the shared skeleton FIRST — the
   //    strip below re-parents mesh holders out of this subtree, and a
   //    traverse after it would miss them.

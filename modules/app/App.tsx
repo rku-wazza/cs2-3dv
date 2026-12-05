@@ -1207,7 +1207,7 @@ const UtilityPanel=memo(function UtilityPanel({visibleThrows,selected,onWatch,pl
   const demoTickRate=replaySummary?.demoTickRate??64
   return <aside className="utility-panel">
       <div className="panel-head"><h2>Utility throws</h2></div>
-      <div className="filter-row"><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All utility</option>{Object.keys(typeName).map(k=><option key={k} value={k}>{typeName[k]}</option>)}</select><select value={roundFilter} disabled={!replaySummary} onChange={e=>setRoundFilter(e.target.value)}><option value="all">All rounds</option>{replaySummary?.rounds.map(r=><option key={r.number} value={String(r.number)}>Round {r.number}</option>)}</select></div><div className="throw-list">{visibleThrows.map((row,i)=><button key={`${row.meta.number}-${row.index}-${i}`} className={`throw-card ${selected===row?'chosen':''}`} onClick={()=>onWatch(row)}><span className="throw-icon">*</span><span className="throw-main"><strong>{typeName[row.path.kind] ?? row.path.kind}</strong><small>{playerMeta(row.path.throwerSteamId)} · R{row.meta.number}</small></span><span className="throw-time">{row.path.points[0]?roundGameClock(row.meta,row.path.points[0].t,demoTickRate):'--:--'}</span></button>)}{!visibleThrows.length&&<div className="list-empty">{replaySummary?'No throws for this filter.':'Load a demo to populate throws.'}</div>}</div><div className="selected-summary"><div className="eyebrow">SELECTED THROW</div>{selected?<><strong>{typeName[selected.path.kind]} · Round {selected.meta.number}</strong><span>{playerMeta(selected.path.throwerSteamId)} · {selected.path.points.length} trajectory samples</span><button onClick={()=>onWatch(selected)}>WATCH THROW POV</button></>:<span>Choose a utility throw to inspect its recorded release view.</span>}</div>
+      <div className="filter-row"><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All utility</option>{Object.keys(typeName).map(k=><option key={k} value={k}>{typeName[k]}</option>)}</select><select value={roundFilter} disabled={!replaySummary} onChange={e=>setRoundFilter(e.target.value)}><option value="current">This round</option><option value="all">All rounds</option>{replaySummary?.rounds.map(r=><option key={r.number} value={String(r.number)}>Round {r.number}</option>)}</select></div><div className="throw-list">{visibleThrows.map((row,i)=><button key={`${row.meta.number}-${row.index}-${i}`} className={`throw-card ${selected===row?'chosen':''}`} onClick={()=>onWatch(row)}><span className="throw-icon">*</span><span className="throw-main"><strong>{typeName[row.path.kind] ?? row.path.kind}</strong><small>{playerMeta(row.path.throwerSteamId)} · R{row.meta.number}</small></span><span className="throw-time">{row.path.points[0]?roundGameClock(row.meta,row.path.points[0].t,demoTickRate):'--:--'}</span></button>)}{!visibleThrows.length&&<div className="list-empty">{replaySummary?'No throws for this filter.':'Load a demo to populate throws.'}</div>}</div><div className="selected-summary"><div className="eyebrow">SELECTED THROW</div>{selected?<><strong>{typeName[selected.path.kind]} · Round {selected.meta.number}</strong><span>{playerMeta(selected.path.throwerSteamId)} · {selected.path.points.length} trajectory samples</span><button onClick={()=>onWatch(selected)}>WATCH THROW POV</button></>:<span>Choose a utility throw to inspect its recorded release view.</span>}</div>
   </aside>
 })
 
@@ -1284,7 +1284,8 @@ function App() {
   const timecodeRef=useRef<HTMLSpanElement>(null)
   const hudSigRef=useRef('')
   const [filter, setFilter] = useState('all')
-  const [roundFilter, setRoundFilter] = useState('all')
+  // 'current' follows the round being spectated; 'all' opts out.
+  const [roundFilter, setRoundFilter] = useState('current')
   const [isDropping,setIsDropping]=useState(false)
   const dropDepth=useRef(0)
   // Tauri native layer: file dialog, drag-drop with real paths, native parse.
@@ -1416,7 +1417,13 @@ function App() {
       return meta ? { roundIndex: t.roundIndex, meta, path: t.path, index } : null
     }).filter((t): t is ThrowRow => t !== null)
   }, [replaySummary])
-  const visibleThrows = useMemo(()=>throws.filter(row => (filter === 'all' || row.path.kind === filter) && (roundFilter === 'all' || row.meta.number === Number(roundFilter))).sort((a,b)=>a.meta.number-b.meta.number||(a.path.points[0]?.t??0)-(b.path.points[0]?.t??0)||a.index-b.index),[throws,filter,roundFilter])
+  const spectatedRoundNumber=activeRound?.number
+  const visibleThrows = useMemo(()=>{
+    const roundMatch = roundFilter === 'all' ? () => true
+      : roundFilter === 'current' ? (row: ThrowRow) => spectatedRoundNumber===undefined || row.meta.number === spectatedRoundNumber
+      : (row: ThrowRow) => row.meta.number === Number(roundFilter)
+    return throws.filter(row => (filter === 'all' || row.path.kind === filter) && roundMatch(row)).sort((a,b)=>a.meta.number-b.meta.number||(a.path.points[0]?.t??0)-(b.path.points[0]?.t??0)||a.index-b.index)
+  },[throws,filter,roundFilter,spectatedRoundNumber])
 
   async function loadFile(file?: File) {
     if (!file) return
@@ -1452,6 +1459,7 @@ function App() {
     roundCacheRef.current=new Map()
     setReplaySummary(summary)
     setRoundIndex(0)
+    setRoundFilter('current')
     setSelected(null)
     setFollowId('')
     setCameraMode('pov')
@@ -1950,6 +1958,16 @@ function App() {
   // Latest C4 keyframe at or before t — the keyframe list is tick-ordered,
   // so scan forward and stop instead of filtering the whole list per render.
   const bombState=useMemo(()=>{let last:BombKeyframe|undefined;for(const frame of activeRound?.bomb??[]){if(frame.t>time)break;last=frame}return last},[activeRound,time])
+  // T win by C4 detonation — for the broadcast win banner. Prefer the
+  // parser's m_eRoundWinReason ('1' = TargetBombed). 2026 demos that omit
+  // bomb_exploded events fall back to (planted, never defused, and the bomb
+  // keyframes show it gone or the 40s fuse elapsed). reason '9' (T
+  // elimination AFTER a plant) must NOT trip this: bombEnded stays false
+  // there, so the fuse-elapsed check is the only trigger and it lines up
+  // with the detonation in post-round.
+  const explodedAtOrBefore=useMemo(()=>{for(const e of activeRound?.events??[]){if(e.t>time)break;if(e.type==='bomb_exploded'&&plantedAt!==undefined&&e.t>=plantedAt)return true}return false},[activeRound,time,plantedAt])
+  const tBombDetonated=activeRound?.reason==='1'||(activeRound?.reason==null&&plantedAt!==undefined&&!bombDefused&&(explodedAtOrBefore||bombState?.state==='gone'||time>=plantedAt+40))
+
   // Active defuse attempt: the bar runs from startT over the kit duration
   // (5s with kit, 10s without) and stops at the actual end when aborted.
   const activeDefuse=activeRound?.defuses.find(d=>time>=d.startT&&time<d.endT)
@@ -2201,6 +2219,7 @@ function App() {
     if(!replaySummary)return
     next=Math.min(replaySummary.rounds.length-1,Math.max(0,next))
     setRoundIndex(next)
+    if(roundFilter!=='all')setRoundFilter('current')
     const meta=replaySummary.rounds[next]
     const row=throws.find(x=>x.meta.number===meta.number)
     setSelected(row??null)
@@ -2216,7 +2235,13 @@ function App() {
     }
     if(!round){ seekTo(0); return }
     seekTo(round.frames[0]?.t??0)
-    if(row){ setFollowId(row.path.throwerSteamId??''); setCameraMode('pov') }
+    // Keep spectating the player we were watching: they carry across rounds
+    // (a grenade-throw row only redirects when the previous follow is gone
+    // from the round — dead or disconnected — so an auto-next-round never
+    // jumps teams and never flips the viewmodel's side).
+    const prior=row?.path.throwerSteamId??followId
+    const carried=prior?round.frames[0]?.players.find(player=>player.steamId===prior):undefined
+    if(carried&&carried.alive){ setFollowId(carried.steamId); setCameraMode('pov') }
     else { const firstAlive=round.frames.flatMap(frame=>frame.players).find(player=>player.alive); setFollowId(firstAlive?.steamId??replaySummary.players[0]?.steamId??''); setCameraMode('pov') }
   }
   function changeRound(direction:number) { gotoRound(roundIndex+direction) }
@@ -3018,7 +3043,7 @@ function App() {
     <header className="topbar"><div className="brand"><span className="brand-wordmark">CS2</span><span className="brand-title">Demo Viewer</span></div><input ref={inputRef} type="file" accept=".dem" hidden onChange={e=>{void loadFile(e.currentTarget.files?.[0]);e.currentTarget.value=""}}/></header>
     <section className="body-grid">
       <aside className="sidebar"><div className="nav-item active">Demo Viewer</div></aside>
-      <section className="content"><div className="page-head"><div><div className="eyebrow">MATCH ANALYSIS / {replaySummary?.map?.toUpperCase() ??'--'}</div><h1>{replaySummary ? `${replaySummary.finalCtName || 'CT'} vs ${replaySummary.finalTName || 'T'}` : 'Review every throw in 3D.'}</h1><p>{replaySummary ? `Final score ${replaySummary.finalScoreCt} : ${replaySummary.finalScoreT} / ${replaySummary.players.length} players` : 'Open a CS2 .dem file to inspect player POV, grenade paths and lineups.'}</p></div></div>
+      <section className="content"><div className="page-head"><div><div className="eyebrow">MAP: {(replaySummary?.map??'').replace(/^de_/i,'').toUpperCase() || '--'}</div><h1>{replaySummary ? `${replaySummary.finalCtName || 'CT'} vs ${replaySummary.finalTName || 'T'}` : 'Review every throw in 3D.'}{replaySummary&&<span className="head-score">{replaySummary.finalScoreCt} : {replaySummary.finalScoreT}</span>}</h1>{!replaySummary&&<p>Open a CS2 .dem file to inspect player POV, grenade paths and lineups.</p>}</div></div>
         {error && <div className="error-banner"><span>{error}</span><button type="button" className="error-log-copy" onClick={e=>void copyErrorLog(e.currentTarget)}>COPY ERROR LOG</button></div>}
         <div className="viewer-grid">
           <div className={`viewer-column${topChromeVisible?'':' top-chrome-hidden'}${bottomChromeVisible?'':' bottom-chrome-hidden'}`} ref={viewerRef} onPointerMove={handleViewerPointerMove}>
@@ -3059,8 +3084,15 @@ function App() {
                   </div>
                   <div className="defuse-progress"><i style={{width:`${defuseDone?100:defuseProgress}%`}}/></div>
                 </div>}
-                {/* Full-width WIN banner (replaces the old rounded pill). */}
-                {bombDefused&&<div className="bomb-win-banner"><img src="/icons/cs2/defuser.svg" alt=""/><span>COUNTER-TERRORISTS WIN · BOMB DEFUSED</span></div>}
+                {/* Full-width broadcast WIN banner: one outcome at a time.
+                    CT defusal keeps the defuser icon; T detonation carries the
+                    planted-C4 icon in the same left slot; elimination/time
+                    wins are centered with no icon. */}
+                {bombDefused&&<div className="round-win-banner defused"><img src="/icons/cs2/defuser.svg" alt=""/><span>COUNTER-TERRORISTS WIN · BOMB DEFUSED</span></div>}
+                {!bombDefused&&roundWinnerNow==='CT'&&<div className="round-win-banner ct-win"><span>COUNTER-TERRORISTS WIN</span></div>}
+                {!bombDefused&&roundWinnerNow==='T'&&(tBombDetonated
+                  ? <div className="round-win-banner t-win"><img src="/icons/cs2/planted_c4.svg" alt=""/><span>TERRORISTS WIN</span></div>
+                  : <div className="round-win-banner t-win"><span>TERRORISTS WIN</span></div>)}
               </div>
               {/* CS2's classic center defuse bar: only when the POV follows the defusing player. */}
               {cameraMode==='pov'&&activeDefuse&&followId===activeDefuse.steamId&&<div className="pov-defuse-bar">
@@ -3085,7 +3117,7 @@ function App() {
                     <span style={{'--feed-team-color':sideAtTick(event.victimSteamId,event.tick)==='CT'?'#6f9ce6':'#eabe54'} as React.CSSProperties}>{playerMeta(event.victimSteamId)}</span>
                   </div>
                 })}</div>
-                {hudPlayer&&<div className="spectator-player-card"><div className="focus-player"><small>Spectating:</small><strong>{playerMeta(hudPlayerId)}</strong><span className="spectator-weapon" title="Held weapon and carried equipment">{equipmentIcon(rosterWeapon(hudPlayer))&&<img className="spectator-active-weapon" src={equipmentIcon(rosterWeapon(hudPlayer))!} alt={rosterWeapon(hudPlayer)}/>}{hudPlayer.helmet&&<img className="spectator-item-icon" src="/icons/cs2/armor_helmet.svg" alt="Helmet" title="Helmet"/>}{hudPlayer.defuser&&<img className="spectator-item-icon" src="/icons/cs2/defuser.svg" alt="Defuse kit" title="Defuse kit"/>}{bombState?.state==='carried'&&bombState.carrierSteamId===hudPlayerId&&<img className="spectator-item-icon" src="/icons/cs2/c4.svg" alt="Bomb" title="Bomb"/>}</span></div><div><small>HEALTH</small><strong>{hudPlayer.health}</strong></div><div><small>AMMO</small><strong>{hudPlayer.ammo??'--'}/{hudPlayer.reserve??'--'}</strong></div></div>}
+                {hudPlayer&&<div className={`spectator-player-card ${hudPlayer.side==='T'?'side-t':'side-ct'}`}><div className="focus-player"><small>Spectating:</small><strong>{playerMeta(hudPlayerId)}</strong><span className="spectator-weapon" title="Held weapon and carried equipment">{equipmentIcon(rosterWeapon(hudPlayer))&&<img className="spectator-active-weapon" src={equipmentIcon(rosterWeapon(hudPlayer))!} alt={rosterWeapon(hudPlayer)}/>}{hudPlayer.helmet&&<img className="spectator-item-icon" src="/icons/cs2/armor_helmet.svg" alt="Helmet" title="Helmet"/>}{hudPlayer.defuser&&<img className="spectator-item-icon" src="/icons/cs2/defuser.svg" alt="Defuse kit" title="Defuse kit"/>}{bombState?.state==='carried'&&bombState.carrierSteamId===hudPlayerId&&<img className="spectator-item-icon" src="/icons/cs2/c4.svg" alt="Bomb" title="Bomb"/>}</span></div><div><small>HEALTH</small><strong>{hudPlayer.health}</strong></div><div><small>AMMO</small><strong>{hudPlayer.ammo??'--'}/{hudPlayer.reserve??'--'}</strong></div></div>}
               </>}
             </div>
               {!replaySummary&&<div className="empty-state">{busy?<div className="parsing-state"><h2>Parsing demo</h2><div className={`parse-track${progressPercent?'':' indeterminate'}`}><div style={progressPercent?{width:`${progressPercent}%`}:undefined}/></div><p>{progress||'Reading demo file'}</p><span>{progressPercent?`${progressPercent}%`:'working…'}</span></div>:<button className="load-btn" onClick={()=>{if(nativeReady)void nativePick();else inputRef.current?.click()}}>Choose .dem file</button>}</div>}

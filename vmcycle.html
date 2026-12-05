@@ -69,6 +69,16 @@ hemi.layers.enable(1); dir.layers.enable(1); dir2.layers.enable(1)
 
 const vm = new ViewmodelManager()
 window.__mgr = vm
+// Bone-collision order test: ?partner=<label> pre-loads a SAME-NAMED-bone
+// weapon BEFORE the weapon under test (elite's weapon_hand_l/r vs
+// molotov's) — PropertyBinding must resolve against the per-instance
+// prefixed nodes, not the first-loaded weapon's.
+const PARTNER = new URLSearchParams(location.search).get('partner')
+if (PARTNER && WEAPON_VIEWMODELS[PARTNER]) {
+  const pv = await vm.ensure(WEAPON_VIEWMODELS[PARTNER])
+  pv?.update(0, 0, false, 'T')
+  document.title = 'partner ' + PARTNER + ' loaded'
+}
 window.__drive = { renderer, scene, camera, THREE }
 vm.attach(camera)
 import('/modules/app/viewmodel.ts?b=12').then(m => {

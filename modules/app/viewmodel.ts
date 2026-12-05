@@ -8,7 +8,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { loadArmsModel, bindWeaponToArms, setArmsTeam, applyHandIK, captureIKChainRest, glbBytes, makeGltfLoader, convertViewmodelMaterials, VIEWMODEL_LAYER, type ArmsModel } from './viewmodelArms'
+import { loadArmsModel, appliedArmsTeamSide, bindWeaponToArms, setArmsTeam, applyHandIK, captureIKChainRest, glbBytes, makeGltfLoader, convertViewmodelMaterials, VIEWMODEL_LAYER, type ArmsModel } from './viewmodelArms'
 export { applyHandIK, captureIKChainRest }
 import type { GrenadeKind, Round, ShotEvent } from './schema'
 import { vmLog, vmLogStart, installVmLogGlobals } from './vmLog'
@@ -297,11 +297,18 @@ export class WeaponViewmodel {
     this.group.visible = false
     if (arms) {
       this.arms = arms
+      // Resolve the silencer node BEFORE the rebind: bindWeaponToArms
+      // renames per-gun nodes (with a per-instance prefix) and re-parents
+      // 'silencer' onto the arms' weapon_offset — a traverse AFTER it would
+      // miss the node by its original name.
+      gltfScene.traverse(o => { if (o.name === (config.silencerBone ?? 'silencer')) this.silencer = o })
       // Split-file scheme: this GLB carries only the weapon meshes + clips;
       // re-bind them onto the shared arms skeleton. ONE mixer rooted at the
       // arms root then drives arm bones AND weapon nodes (every clip track
       // resolves under it after the weapon's duplicate bones are stripped).
-      this.sharedHolders = bindWeaponToArms(gltfScene, arms)
+      // Pass the clips so the per-instance node rename also rewrites their
+      // track targets BEFORE clipAction resolves them.
+      this.sharedHolders = bindWeaponToArms(gltfScene, arms, animations)
       for (const h of this.sharedHolders) h.frustumCulled = false
       this.mixer = new THREE.AnimationMixer(arms.root)
       this.ikRoot = arms.root
@@ -385,7 +392,6 @@ export class WeaponViewmodel {
         }
       }
     })
-    gltfScene.traverse(o => { if (o.name === (config.silencerBone ?? 'silencer')) this.silencer = o })
     if (!arms) {
       // Legacy: capture the IK chain's authored pose before any mixer.update.
       captureIKChainRest(gltfScene)
@@ -459,10 +465,12 @@ export class WeaponViewmodel {
     // Track the followed player's side even while HIDDEN: a weapon hidden
     // through a team switch must still sync teamSide, or its per-instance
     // gate compares equal when shown again while the shared arms state moved
-    // on via another viewmodel — arms then show the wrong side. setTeam
-    // (→ setArmsTeam) only fires for the visible viewmodel; hidden ones
+    // on via another viewmodel — arms then show the wrong side. The visible
+    // viewmodel applies setTeam when EITHER its own gate moved OR the module
+    // level arms state differs from its side (a hidden-synced instance
+    // reactivating after the arms were changed by someone else). Hidden ones
     // just sync their gate value.
-    if (side !== this.teamSide) {
+    if (side !== this.teamSide || (visible && side !== appliedArmsTeamSide())) {
       this.teamSide = side
       if (visible) this.setTeam(side)
     }
