@@ -244,6 +244,16 @@ pub(crate) struct PlayerMotion {
     /// scope overlay.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) scoped: Option<bool>,
+    /// Camera punch angles (degrees, pitch/yaw/roll) from
+    /// m_pCameraServices.m_vecCsViewPunchAngle: Some only while any axis is
+    /// non-zero (recoil/flinch active). Omitted at rest to keep msgpack tight.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) view_punch: Option<[f64; 3]>,
+    /// Airborne state from m_fFlags bit 0: Some(true) ONLY while explicitly
+    /// airborne; None when grounded or when the flag prop is absent (never a
+    /// fallback 0 on a missing property).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) air: Option<bool>,
 }
 
 #[derive(Serialize)]

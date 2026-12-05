@@ -1,12 +1,14 @@
 // DEV ONLY: query-gated Tauri mock (?mocktauri=1) used to reproduce the
-// cache-read flow in a plain browser. Serves the REAL on-disk cache blob
-// from /cache-test.bin so the exact production code path runs.
+// cache-read flow in a plain browser. Serves the REAL on-disk v3 cache blobs
+// (public/summary.msgpack + public/round-N.msgpack) so the exact production
+// code path runs.
 export async function installMock() {
   if (!import.meta.env.DEV) return
   if (!new URLSearchParams(location.search).has('mocktauri')) return
   const w = window as Window & { __TAURI_INTERNALS__?: { invoke: (cmd: string, payload: unknown, options: unknown) => Promise<unknown> } }
   const log = (line: string) => { console.warn('[mock]', line) }
-  const cacheBlobPromise: Promise<ArrayBuffer> = fetch('/cache-test.bin').then(r => r.arrayBuffer())
+  const fetchBuf = async (url: string) => new Uint8Array(await (await fetch(url)).arrayBuffer())
+  const summaryPromise = fetchBuf('/summary.msgpack')
   w.__TAURI_INTERNALS__ = {
     invoke: async (cmd: string, payload: unknown) => {
       switch (cmd) {
@@ -14,14 +16,14 @@ export async function installMock() {
           return { path: '/demo.dem', size: 226083346, modifiedMs: 1795216228614 }
         case 'demo_file_info':
           return { path: '/demo.dem', size: 226083346, modifiedMs: 1795216228614 }
-        case 'cache_read': {
-          const bytes = payload as ArrayBuffer
-          const dv = new DataView(bytes)
-          const keyLen = dv.getUint32(0, true)
-          const key = new TextDecoder().decode(new Uint8Array(bytes, 4, keyLen))
-          const blob = await cacheBlobPromise
-          log(`cache_read key="${key}" returning ${blob.byteLength} bytes`)
+        case 'cache_read_summary': {
+          const blob = await summaryPromise
+          log(`cache_read_summary returning ${blob.byteLength} bytes`)
           return blob
+        }
+        case 'cache_read_round': {
+          const idx = (payload as { roundIndex: number }).roundIndex
+          return fetchBuf(`/round-${idx}.msgpack`)
         }
         case 'cache_write':
           return true

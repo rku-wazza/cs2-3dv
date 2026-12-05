@@ -102,6 +102,29 @@ pub(crate) fn pawn_eye_angles(e: &Entity) -> (f64, f64) {
     }
 }
 
+/// Camera punch angles (degrees) from `m_pCameraServices.m_vecCsViewPunchAngle`:
+/// the recoil/flinch kick the game adds on top of the recorded eye angles.
+/// Encoding quirk measured on GOTV demos: resting axes are exact 0.0, while
+/// non-zero axes carry the same 180° offset as m_angEyeAngles (179.01° =
+/// -0.99°, 180.07° = +0.07°). Returns None when the prop is absent or every
+/// axis rounds below 0.01 (no punch to apply).
+pub(crate) fn pawn_view_punch(e: &Entity) -> Option<[f64; 3]> {
+    let a = match e.get_property("m_pCameraServices.m_vecCsViewPunchAngle") {
+        Ok(FieldValue::Vector3D(a)) => a,
+        _ => return None,
+    };
+    let wrap = |v: f64| {
+        let v = (v - 180.0).rem_euclid(360.0);
+        if v > 180.0 { v - 360.0 } else { v }
+    };
+    let mut out = [0.0f64; 3];
+    for (i, c) in a.iter().enumerate() {
+        let c = *c as f64;
+        out[i] = if c.abs() < 1e-4 { 0.0 } else { (wrap(c) * 100.0).round() / 100.0 };
+    }
+    if out.iter().any(|c| c.abs() >= 0.01) { Some(out) } else { None }
+}
+
 /// Aim yaw (degrees): m_angEyeAngles is a Vector3D [pitch, yaw, roll]. The value
 /// comes 180 degrees off from the convention the viewer expects (validated against
 /// movement direction and the offline parser format), so we correct it here.

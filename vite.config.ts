@@ -14,6 +14,18 @@ const devFixtures = () => ({
         fs.createReadStream('dev-fixtures/cache-test.bin').pipe(res)
         return
       }
+      // Split v3 cache fixture (summary.msgpack + round-N.msgpack) for the
+      // cache_read_summary/cache_read_round mock path.
+      const mFix = req.url?.match(/^\/(summary|round-\d+)\.msgpack$/)
+      if (mFix) {
+        const fs = require('node:fs')
+        const p = require('node:path').join(process.env.CS2_FIXTURE_DIR || '/tmp/mir-v3', mFix[1] + '.msgpack')
+        if (fs.existsSync(p)) {
+          res.setHeader('Content-Type', 'application/octet-stream')
+          fs.createReadStream(p).pipe(res)
+          return
+        }
+      }
       // POST /__save-shot?name=x.png — test-page screenshot capture
       if (req.url?.startsWith('/__save-shot') && req.method === 'POST') {
         const fs = require('node:fs')

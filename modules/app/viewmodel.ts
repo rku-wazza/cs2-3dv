@@ -13,6 +13,27 @@ export { applyHandIK, captureIKChainRest }
 import type { GrenadeKind, Round, ShotEvent } from './schema'
 import { vmLog, vmLogStart, installVmLogGlobals } from './vmLog'
 
+/** Per-frame followed-player metrics driving the procedural movement layer
+ *  (walk/run bob, look lag, land thump, crouch dip). All optional-safe:
+ *  omitted motion = static rig at the shipped transform. */
+export interface VmMotion {
+  /** Ground speed in units/s (0 while airborne for bob purposes). */
+  horizSpeed: number
+  /** Vertical velocity (units/s, negative = falling). */
+  vz: number
+  /** Explicitly airborne (m_fFlags bit 0 cleared). */
+  air: boolean
+  /** Crouch amount 0..1. */
+  duck: number
+  /** Aim-turn rates (deg/s) driving look lag. */
+  dYaw: number
+  dPitch: number
+  /** Scope stage 0/1/2 (damps + hides bob while scoped). */
+  zoomStage: number
+  /** Air -> ground edge this frame. */
+  landed: boolean
+}
+
 installVmLogGlobals()
 
 // Meters (the models' native space) to CS units. The player capsule stands
@@ -225,6 +246,19 @@ type VmEvent = { t: number; kind: 'shot' | 'reload' | 'inspect' | 'plant' | 'pla
 export class WeaponViewmodel {
   group = new THREE.Group()
   private mixer: THREE.AnimationMixer
+  // Procedural movement state: bob phase (ground stride), look-lag springs
+  // (aim-turn chase), land-thump spring and crouch-dip offset.
+  private bobPhase = 0
+  private lagX = 0
+  private lagVX = 0
+  private lagY = 0
+  private lagVY = 0
+  private thumpOff = 0
+  private thumpV = 0
+  private prevDuck = 0
+  /** Smoothed ground speed: 64 Hz samples step between values, which would
+   *  make the bob amplitude jitter; an EMA keeps it fluid. */
+  private speedS = 0
   private actions: Record<string, THREE.AnimationAction> = {}
   private silencer: THREE.Object3D | null = null
   private root: THREE.Object3D
@@ -469,7 +503,7 @@ export class WeaponViewmodel {
   /** Per-frame drive: fires events crossing t, then advances animations.
    *  onSoundEvent receives every CNmSoundEvent the running clips' poses
    *  crossed this frame (frame-perfect, from anim-events.json). */
-  update(t: number, dt: number, visible: boolean, side: 'CT' | 'T' | undefined, onSoundEvent?: (soundevent: string) => void) {
+  update(t: number, dt: number, visible: boolean, side: 'CT' | 'T' | undefined, onSoundEvent?: (soundevent: string) => void, motion?: VmMotion) {
     // Track the followed player's side even while HIDDEN: a weapon hidden
     // through a team switch must still sync teamSide, or its per-instance
     // gate compares equal when shown again while the shared arms state moved
@@ -512,8 +546,38 @@ export class WeaponViewmodel {
     // (~millimetres at viewmodel scale), demo-time driven so it freezes
     // with the demo.
     const amp = viewmodelRuntime.scale * 0.0035
+    swayVec.set(0, 0, 0)
+    // Procedural movement layer: bob phase accumulates with GROUND speed only
+    // (airborne strides don't count), springs chase the aim-turn rates, and
+    // the land thump dips the rig on the air -> ground edge.
+    if (motion) {
+      this.speedS += (motion.horizSpeed - this.speedS) * Math.min(1, dt * 10)
+      if (!motion.air && dt > 0) this.bobPhase += this.speedS * dt * 0.05
+      const k = 120, c = 2 * Math.sqrt(k)
+      const tx = THREE.MathUtils.clamp(-motion.dYaw * 0.004, -0.09, 0.09)
+      const ty = THREE.MathUtils.clamp(motion.dPitch * 0.004, -0.06, 0.06)
+      this.lagVX += (k * (tx - this.lagX) - c * this.lagVX) * dt
+      this.lagX += this.lagVX * dt
+      this.lagVY += (k * (ty - this.lagY) - c * this.lagVY) * dt
+      this.lagY += this.lagVY * dt
+      if (motion.landed && dt > 0) this.thumpV -= 6
+      const kT = 160, cT = 2 * Math.sqrt(kT)
+      this.thumpV += (-kT * this.thumpOff - cT * this.thumpV) * dt
+      this.thumpOff += this.thumpV * dt
+      swayVec.x += this.lagX * viewmodelRuntime.scale * 0.05
+      swayVec.y += this.lagY * viewmodelRuntime.scale * 0.03 - motion.duck * viewmodelRuntime.scale * 0.012 + this.thumpOff
+    }
     const ph = t * 1.05
-    swayVec.set(Math.sin(ph) * amp, Math.sin(ph * 0.53 + 1.7) * amp * 0.6, Math.sin(ph * 0.23 + 0.4) * amp * 0.3)
+    swayVec.x += Math.sin(ph) * amp
+    swayVec.y += Math.sin(ph * 0.53 + 1.7) * amp * 0.6
+    swayVec.z += Math.sin(ph * 0.23 + 0.4) * amp * 0.3
+    // walk/run bob: figure-8 stride loop, scaled by the SMOOTHED ground speed,
+    // damped in air
+    const bobW = motion ? Math.min(1, this.speedS / 250) * (motion.air ? 0.25 : 1) : 0
+    const bw = viewmodelRuntime.scale * 0.0045 * bobW
+    swayVec.x += Math.sin(this.bobPhase) * bw
+    swayVec.y += -Math.abs(Math.cos(this.bobPhase)) * bw * 0.6
+    swayVec.z += Math.sin(this.bobPhase * 2.0 + 0.5) * bw * 0.3
     rigShift.set(0, 0, this.config.posShiftZ ?? 0)
     this.group.position.copy(viewmodelRuntime.position).add(rigShift).add(swayVec)
     this.group.scale.setScalar(viewmodelRuntime.scale)
@@ -524,6 +588,10 @@ export class WeaponViewmodel {
       this.arms.root.rotation.copy(viewmodelRuntime.rotation)
     }
     if (t < this.lastT) { // seeked backwards: play events from here forward
+      // Motion springs reset with the timeline so a seek never carries a
+      // stale dip/lag impulse into the new position.
+      this.bobPhase = 0; this.lagX = 0; this.lagVX = 0; this.lagY = 0; this.lagVY = 0
+      this.thumpOff = 0; this.thumpV = 0; this.speedS = 0
       const at = this.queue.findIndex(e => e.t > t)
       // No event after the seek point -> everything already fired: clamp to
       // the end (findIndex's -1 would read queue[-1] and crash below).
@@ -604,10 +672,15 @@ export class WeaponViewmodel {
       const throwName = Object.keys(this.actions).find(k => k.startsWith('throw_overhand'))
       const running = throwName ? (this.actions[throwName]?.isRunning() ?? false) : false
       if (!running && this.pendingThrow == null) {
-        // Clip done: the hands stay empty until the demo's weapon label
-        // switches (the game auto-deploys the next weapon) or a new throw
-        // starts. Leave the grenade hidden.
+        // Clip done. If the demo STILL holds this grenade (the game
+        // auto-deployed the second flash / re-equipped the same kind), the
+        // manager's rebuild key never changes — re-deploy here: body back,
+        // draw clip, so the hands are not left empty until the next throw.
         this.throwReleaseT = null
+        if (visible) {
+          for (const m of this.bodyMeshes) m.visible = true
+          this.drawOnce()
+        }
       }
     }
     // Explicit weight handoffs first so this frame's mixer pass sees the
@@ -1060,18 +1133,18 @@ export class ViewmodelManager {
   update(
     t: number,
     dt: number,
-    opts: { mode: string; weapon: string | undefined; alive: boolean; round: Round | undefined; followId: string; side?: 'CT' | 'T'; onReady?: () => void }
+    opts: { mode: string; weapon: string | undefined; alive: boolean; round: Round | undefined; followId: string; side?: 'CT' | 'T'; onReady?: () => void; motion?: VmMotion }
   ) {
     const config = opts.mode === 'pov' && opts.alive && opts.weapon ? WEAPON_VIEWMODELS[opts.weapon] : undefined
     const activeFile = opts.side === 'CT' && config?.sideFiles?.CT ? config.sideFiles.CT : config?.file
     const activeKey = config && activeFile === config.file ? config.label : `${config?.label}@${activeFile}`
 
     for (const [label, vm] of this.ready) {
-      if (label !== activeKey) vm.update(t, dt, false, opts.side)
+      if (label !== activeKey) vm.update(t, dt, false, opts.side, this.soundHandler ?? undefined, opts.motion)
     }
     for (const [label, p] of this.loaded) {
       if (label === activeKey || this.ready.has(label)) continue
-        void p.then(vm => vm?.update(t, dt, false, opts.side))
+        void p.then(vm => vm?.update(t, dt, false, opts.side, this.soundHandler ?? undefined, opts.motion))
     }
 
     if (!config) {
@@ -1081,7 +1154,7 @@ export class ViewmodelManager {
       const vm = this.lastActive
       if (vm?.isThrowing()) {
         if (this.arms) this.arms.root.visible = true
-        vm.update(t, dt, true, opts.side, this.soundHandler ?? undefined)
+        vm.update(t, dt, true, opts.side, this.soundHandler ?? undefined, opts.motion)
         this.sweepArmsGhost(vm)
         return
       }
@@ -1116,7 +1189,7 @@ export class ViewmodelManager {
           vmLog('draw', `${config.label}: deploy triggered on spawn/switch`)
         }
       }
-      vm.update(t, dt, true, opts.side, this.soundHandler ?? undefined)
+      vm.update(t, dt, true, opts.side, this.soundHandler ?? undefined, opts.motion)
       this.lastActive = vm
       this.sweepArmsGhost(vm)
   }

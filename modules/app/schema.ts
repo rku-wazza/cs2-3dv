@@ -303,6 +303,10 @@ export interface PlayerMotion {
   duck?: number
   /** Authoritative scope state (CCSPlayerPawn.m_bIsScoped); absent when not scoped. */
   scoped?: boolean
+  /** Camera punch angles (deg, pitch/yaw/roll) while recoil/flinch is active. */
+  viewPunch?: [number, number, number]
+  /** Explicitly airborne (m_fFlags bit 0 cleared); absent when grounded. */
+  air?: boolean
 }
 
 export interface PlayerState {
@@ -343,6 +347,10 @@ export interface PlayerState {
   helmet?: boolean
   /** Has defuse kit, CT only (omitted when false). */
   defuser?: boolean
+  /** Camera punch angles (deg, pitch/yaw/roll) while recoil/flinch is active. */
+  viewPunch?: [number, number, number]
+  /** Explicitly airborne (m_fFlags bit 0 cleared); absent when grounded. */
+  air?: boolean
   /** Grenades in inventory, as short labels (omitted when empty). */
   grenades?: string[]
 }

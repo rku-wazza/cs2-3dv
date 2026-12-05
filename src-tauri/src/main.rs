@@ -117,7 +117,9 @@ async fn demo_cache_key(path: String) -> Result<String, String> {
         }
         // v2: the parser now records weapon inspect events (m_bInspectPending
         // edges) — old cached parses lack them, so every key changed.
-        Ok(format!("demo-sha256-v2|{}", hex))
+        // v3: motion frames now carry viewPunch (m_pCameraServices.
+        // m_vecCsViewPunchAngle) + air (m_fFlags bit 0) for the 1:1 POV camera.
+        Ok(format!("demo-sha256-v3|{}", hex))
     })
     .await
     .map_err(|e| e.to_string())?

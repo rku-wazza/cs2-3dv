@@ -637,7 +637,16 @@ impl Collector {
             // bolt-action fire on some demo builds). None when the demo's
             // network schema predates the prop.
             let scoped = prop_bool_some(pawn, "m_bIsScoped");
-            motion_players.push(PlayerMotion { steam_id: steam_id.clone(), x, y, z, yaw: round1(yaw), pitch: round1(pitch), alive: prop_i32(pawn, "m_lifeState") == 0, duck, scoped });
+            // Camera punch (recoil/flinch) + airborne flag, both optional:
+            // absent from old schemas or at rest -> None, keeping msgpack
+            // compact and old parses backward-compatible.
+            let view_punch = pawn_view_punch(pawn);
+            let air = match pawn.get_property("m_fFlags") {
+                Ok(FieldValue::Unsigned32(f)) => ((f & 1) == 0).then_some(true),
+                Ok(FieldValue::Signed32(f)) => ((f & 1) == 0).then_some(true),
+                _ => None,
+            };
+            motion_players.push(PlayerMotion { steam_id: steam_id.clone(), x, y, z, yaw: round1(yaw), pitch: round1(pitch), alive: prop_i32(pawn, "m_lifeState") == 0, duck, scoped, view_punch, air });
             if !capture_full { continue; }
 
             // Metadata (name + starting side) the first time we see the player.

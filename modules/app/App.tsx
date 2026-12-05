@@ -7,7 +7,7 @@ import { crosshairToCanvas } from '@setposgg/cs2-crosshair/renderers'
 import type { Replay, ReplaySummary, Round, RoundMeta, GrenadePath, PlayerState, PlayerMotion, PlayerConnectionEvent, KillEvent, MotionFrame, GameEvent, ThrowIndexEntry, BombKeyframe, PlayerMeta } from './schema'
 import { radarCalibration, radarPoint } from './mapCalibration'
 import { decodeMsgpack } from './msgpack'
-import { ViewmodelManager, viewmodelRuntime, WEAPON_VIEWMODELS, VIEWMODEL_CAMERA_FOV } from './viewmodel'
+import { ViewmodelManager, viewmodelRuntime, WEAPON_VIEWMODELS, VIEWMODEL_CAMERA_FOV, type VmMotion } from './viewmodel'
 import { initKTX2, makeGltfLoader } from './viewmodelArms'
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
 import { chunkMapMeshes, convertMapMaterial, findMapLights, ChunkPvs } from './mapChunks'
@@ -138,7 +138,7 @@ const silhouetteCompositeMaterial = new THREE.ShaderMaterial({
   depthWrite: false,
 })
 const silhouetteCompositeScene = new THREE.Scene()
-silhouetteCompositeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), silhouetteCompositeMaterial))
+silhouetteCompositeScene.add(Object.assign(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), silhouetteCompositeMaterial), { frustumCulled: false }))
 // Per-player silhouette mirror: for each visible player mesh we keep clones
 // of its silhouette-covered meshes in the offscreen scene. Keyed by steamId.
 const silhouetteMeshes = new Map<string, THREE.Group>()
@@ -194,7 +194,7 @@ function stageLines(stats:FpsStats):string[]{
 // a replaySummary loads; the render loop applies the followed player's own framing.
 const vmPlayerSettings = new Map<string, { fov: number; offset: [number, number, number] }>()
 
-type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; collisionMesh: THREE.Mesh | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; lastDemoT: number; lastVmFov: number; hideViewmodelForScope: boolean; bombMesh: THREE.Group; bombGlow: THREE.Sprite|null; kitTemplate: THREE.Mesh|null; kitMeshes: Map<string, THREE.Group>; detailCullMeshes: DetailCullEntry[]; pvs: ChunkPvs|null; vmScene: THREE.Scene }
+type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; collisionMesh: THREE.Mesh | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; projectilePool: Map<string, THREE.Object3D>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; lastDemoT: number; lastVmFov: number; hideViewmodelForScope: boolean; bombMesh: THREE.Group; bombGlow: THREE.Sprite|null; kitTemplate: THREE.Mesh|null; kitMeshes: Map<string, THREE.Group>; detailCullMeshes: DetailCullEntry[]; pvs: ChunkPvs|null; vmScene: THREE.Scene }
 type SceneRuntime = { round?: Round; row?: ThrowRow; timeRef: React.MutableRefObject<number>; cameraMode: string; followId: string; playing: boolean; speed:number; fpsEnabled:boolean; xrayEnabled:boolean; lookOffset:React.MutableRefObject<{yaw:number;pitch:number}>; movementKeys:React.MutableRefObject<Set<string>>; connectionHistory:Map<string,PlayerConnectionEvent[]>; demoTickRate:number; zoomEventCache?: { round: Round; index: Map<string, GameEvent[]> } }
 
 const RecordedCrosshair=memo(function RecordedCrosshair({code}:{code?:string}) {
@@ -820,9 +820,13 @@ function samplePlayersInto(round: Round | undefined, t: number, out: PlayerState
   const states=frames[Math.max(0,lo-1)].players
   poses.clear()
   const motion=round?.motion
+  let f1players: PlayerMotion[]|undefined, f0t=0, f1t=0
   if(motion?.length){
     lo=0;hi=motion.length;while(lo<hi){const mid=(lo+hi)>>>1;if(motion[mid].t<=t)lo=mid+1;else hi=mid}
-    for(const p of motion[Math.max(0,lo-1)].players)poses.set(p.steamId,p)
+    const f0=motion[Math.max(0,lo-1)]
+    f0t=f0.t
+    for(const p of f0.players)poses.set(p.steamId,p)
+    if(lo<motion.length){const f1=motion[lo];f1players=f1.players;f1t=f1.t}
   }
   const n=states.length
   while(out.length<n)out.push({steamId:'',x:0,y:0,z:0,yaw:0,health:0,alive:false,side:'CT',weapon:'',money:0,equipValue:0,armor:0})
@@ -837,13 +841,47 @@ function samplePlayersInto(round: Round | undefined, t: number, out: PlayerState
     dst.primary=src.primary;dst.money=src.money;dst.equipValue=src.equipValue;dst.armor=src.armor
     dst.helmet=src.helmet;dst.defuser=src.defuser;dst.grenades=src.grenades
     const pose=poses.get(src.steamId)
-    if(pose){dst.x=pose.x;dst.y=pose.y;dst.z=pose.z;dst.yaw=pose.yaw;dst.pitch=pose.pitch;dst.alive=pose.alive;dst.duck=pose.duck;dst.scoped=pose.scoped??src.scoped}
+    if(pose){
+      let x=pose.x,y=pose.y,z=pose.z,yaw=pose.yaw,pitch=pose.pitch,duck=pose.duck
+      const vp=dst.viewPunch??(dst.viewPunch=[0,0,0])
+      if(pose.viewPunch){vp[0]=pose.viewPunch[0];vp[1]=pose.viewPunch[1];vp[2]=pose.viewPunch[2]}else{vp[0]=0;vp[1]=0;vp[2]=0}
+      // Sub-tick interpolation: when the NEXT motion frame brackets t closely
+      // (and the alive state matches), lerp the pose — 64 Hz-smooth camera and
+      // motion metrics instead of stepped samples. Zero allocations: writes
+      // into the pre-allocated dst.viewPunch tuple.
+      if(f1players&&f1t>f0t&&f1t-f0t<=0.15){
+        for(const p1 of f1players){
+          if(p1.steamId!==src.steamId||p1.alive!==pose.alive)continue
+          const f=(t-f0t)/(f1t-f0t)
+          x+=(p1.x-x)*f;y+=(p1.y-y)*f;z+=(p1.z-z)*f
+          yaw+=shortestAngleDeg(p1.yaw-yaw)*f
+          pitch+=((p1.pitch??pitch)-pitch)*f
+          const d0=duck??0,dd=(p1.duck??0)-d0;duck=d0+dd*f>0.01?d0+dd*f:undefined
+          if(p1.viewPunch){vp[0]+=(p1.viewPunch[0]-vp[0])*f;vp[1]+=(p1.viewPunch[1]-vp[1])*f;vp[2]+=(p1.viewPunch[2]-vp[2])*f}
+          else{vp[0]-=vp[0]*f;vp[1]-=vp[1]*f;vp[2]-=vp[2]*f}
+          break
+        }
+      }
+      dst.x=x;dst.y=y;dst.z=z;dst.yaw=yaw;dst.pitch=pitch;dst.alive=pose.alive;dst.duck=duck;dst.scoped=pose.scoped??src.scoped;dst.air=pose.air
+    }
     else dst.scoped=src.scoped
   }
   return out
 }
 const scenePlayerScratch: PlayerState[] = []
 const scenePoseScratch = new Map<string, PlayerMotion>()
+// Previous-frame followed-player pose for the viewmodel motion metrics
+// (frame-to-frame speed/turn rates, teleport-guarded by the >200u jump check).
+let povMotionPrev = { key: '', t: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vz: 0, air: false }
+/** POV landing-dip spring (keyed by round|player so switches reset it). */
+const povLand = { key: '', air: false, off: 0, vel: 0 }
+/** Shortest signed angle between two degree values (a - b folded to -180..180). */
+function shortestAngleDeg(diff: number): number {
+  let a = diff % 360
+  if (a > 180) a -= 360
+  if (a < -180) a += 360
+  return a
+}
 const radarPlayerScratch: PlayerState[] = []
 const radarPoseScratch = new Map<string, PlayerMotion>()
 const listenerPlayerScratch: PlayerState[] = []
@@ -1194,26 +1232,56 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
   for(const object of api.trajectories.children){const line=object as THREE.Line;line.visible=t>=line.userData.startTime&&t<=line.userData.endTime+4}
   for(const [id,group] of silhouetteMeshes){const pm=api.playerMeshes.get(id);if(!pm||!pm.visible){group.visible=false;continue}group.visible=true;group.position.copy(pm.position);group.quaternion.copy(pm.quaternion);group.scale.copy(pm.scale)}
   for(const smoke of api.smokes){const age=t-smoke.start,remaining=smoke.end-t;smoke.mesh.visible=age>=0&&remaining>0;if(smoke.mesh.visible)smoke.mesh.scale.setScalar(Math.min(1,Math.max(.01,age/1.1)))}
+  // Watch-throw camera still follows the SELECTED path; the projectile
+  // rendering below shows EVERY in-flight grenade in the round.
   let flight: { x:number;y:number;z:number } | null = null
   if(row&&row.path.points.length){const points=row.path.points,first=points[0],last=points[points.length-1];if(t>=first.t&&t<last.t){let next=firstPointAtOrAfter(points,t);if(next>=points.length)next=points.length-1;const a=points[Math.max(0,next-1)],b=points[next],f=THREE.MathUtils.clamp((t-a.t)/Math.max(.0001,b.t-a.t),0,1);flight={x:THREE.MathUtils.lerp(a.x,b.x,f),y:THREE.MathUtils.lerp(a.z,b.z,f),z:-THREE.MathUtils.lerp(a.y,b.y,f)}}}
-  if(flight){
-    // Prefer the real grenade model for this throw kind; the marker sphere
-    // only shows while that model is still loading.
-    ensureProjectileModel(api, row!.path.kind)
-    const model = api.projectileModels.get(row!.path.kind)
-    for (const [kind, mesh] of api.projectileModels) mesh.visible = kind === row!.path.kind
-    if (model) {
-      api.projectile.visible = false
-      model.visible = true
-      model.position.set(flight.x, flight.y, flight.z)
-      model.rotation.set(t * 2.7, t * 1.9, t * 1.3)
-    } else {
-      api.projectile.visible = true
-      api.projectile.position.set(flight.x, flight.y, flight.z)
+  // All in-flight grenades: one pooled mesh per flying grenade path, real
+  // model when loaded, yellow marker sphere while it isn't. The trajectory
+  // grows progressively (drawRange) — the trail builds behind the grenade.
+  for(const object of api.trajectories.children){
+    const line=object as THREE.Line
+    const inWindow=t>=line.userData.startTime&&t<=line.userData.endTime+4
+    line.visible=inWindow
+    if(inWindow&&line.userData.times){
+      const times:number[]=line.userData.times
+      let lo2=0,hi2=times.length;while(lo2<hi2){const mid=(lo2+hi2)>>>1;if(times[mid]<=t)lo2=mid+1;else hi2=mid}
+      line.geometry.setDrawRange(0,lo2)
     }
-  } else {
-    api.projectile.visible = false
-    for (const mesh of api.projectileModels.values()) mesh.visible = false
+  }
+  {
+    const paths=runtime.round?.grenadePaths??[]
+    for(let pi=0;pi<paths.length;pi++){
+      const path=paths[pi],points=path.points
+      if(points.length<2)continue
+      const key=`${pi}`
+      const first=points[0],last=points[points.length-1]
+      const flying=t>=first.t&&t<last.t
+      let mesh=api.projectilePool.get(key)
+      if(!flying){if(mesh)mesh.visible=false;continue}
+      // Interpolated flight position for this path.
+      let next=firstPointAtOrAfter(points,t);if(next>=points.length)next=points.length-1
+      const a=points[Math.max(0,next-1)],b=points[next],f=THREE.MathUtils.clamp((t-a.t)/Math.max(.0001,b.t-a.t),0,1)
+      const pos={x:THREE.MathUtils.lerp(a.x,b.x,f),y:THREE.MathUtils.lerp(a.z,b.z,f),z:-THREE.MathUtils.lerp(a.y,b.y,f)}
+      ensureProjectileModel(api, path.kind)
+      if(!mesh){
+        const template=api.projectileModels.get(path.kind)
+        mesh=template?template.clone():api.projectile.clone()
+        if(!template)mesh.userData.isFallbackSphere=true
+        api.scene.add(mesh)
+        api.projectilePool.set(key,mesh)
+      } else if(mesh.userData.isFallbackSphere){
+        // The real model finished loading after this path spawned its sphere:
+        // swap in place.
+        const template=api.projectileModels.get(path.kind)
+        if(template){api.scene.remove(mesh);mesh=template.clone();api.scene.add(mesh);api.projectilePool.set(key,mesh)}
+      }
+      mesh.visible=true
+      mesh.position.set(pos.x,pos.y,pos.z)
+      mesh.rotation.set(t*2.7,t*1.9,t*1.3)
+    }
+    for(const [key,mesh] of api.projectilePool)if(!paths[Number(key)]||!(t>=paths[Number(key)].points[0].t&&t<paths[Number(key)].points[paths[Number(key)].points.length-1].t))mesh.visible=false
+    api.projectile.visible=false
   }
   api.controls.enabled=mode==='free'
   // POV scope: target FOV derived deterministically from the recorded event
@@ -1236,7 +1304,23 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
   if (Math.abs(api.camera.fov - targetVfov) > 0.05) { api.camera.fov = targetVfov; api.camera.updateProjectionMatrix() }
   api.hideViewmodelForScope = mode === 'pov' && zoomStage > 0 && zoomClass.sniper
   if(mode==='pov'&&followed){// Crouch-aware eye height: 64u standing -> 46u fully crouched.
-const eyeZ=64-18*(followed.duck??0),exact=row?.path.throwerSteamId===id&&row.path.throw&&row.path.points[0]&&Math.abs(t-row.path.points[0].t)<.12?row.path.throw:undefined,pitch=THREE.MathUtils.clamp(THREE.MathUtils.degToRad(exact?.pitch??followed.pitch??0),-1.48,1.48),yaw=THREE.MathUtils.degToRad(exact?.yaw??followed.yaw);camOrigin.set(followed.x,followed.z+eyeZ,-followed.y);camDir.set(Math.cos(pitch)*Math.cos(yaw),-Math.sin(pitch),-Math.cos(pitch)*Math.sin(yaw));api.camera.position.copy(camOrigin);api.camera.lookAt(camTarget.copy(camOrigin).add(camDir));api.controls.target.copy(camTarget.copy(camOrigin).addScaledVector(camDir,128))}
+    // 1:1 CS2 camera: recorded m_pCameraServices.m_vecCsViewPunchAngle rides
+    // on top of the eye angles (1.0x — recoil + flinch), roll applies with a
+    // NEGATIVE sign (Source 2 +roll tilts clockwise around +X forward; the
+    // three.js camera looks down -Z). A damped spring dips the eye ~1.8u on
+    // the air -> ground edge (landing).
+    const vp=followed.viewPunch
+    const airNow=!!followed.air
+    const landKey=`${runtime.round?.number??-1}|${id}`
+    if(povLand.key!==landKey){povLand.key=landKey;povLand.air=airNow;povLand.off=0;povLand.vel=0}
+    else if(demoDt>0){
+      if(povLand.air&&!airNow){povLand.vel=-14}
+      const kL=300,cL=2*Math.sqrt(kL)
+      povLand.vel+=(-kL*povLand.off-cL*povLand.vel)*demoDt
+      povLand.off+=povLand.vel*demoDt
+    }
+    povLand.air=airNow
+    const eyeZ=64-18*(followed.duck??0)+povLand.off,exact=row?.path.throwerSteamId===id&&row.path.throw&&row.path.points[0]&&Math.abs(t-row.path.points[0].t)<.12?row.path.throw:undefined,pitch=THREE.MathUtils.clamp(THREE.MathUtils.degToRad((exact?.pitch??followed.pitch??0)+(vp?vp[0]:0)),-1.48,1.48),yaw=THREE.MathUtils.degToRad((exact?.yaw??followed.yaw)+(vp?vp[1]:0)),roll=THREE.MathUtils.degToRad(vp?vp[2]:0);camOrigin.set(followed.x,followed.z+eyeZ,-followed.y);camDir.set(Math.cos(pitch)*Math.cos(yaw),-Math.sin(pitch),-Math.cos(pitch)*Math.sin(yaw));api.camera.position.copy(camOrigin);api.camera.lookAt(camTarget.copy(camOrigin).add(camDir));if(roll)api.camera.rotateZ(-roll);api.controls.target.copy(camTarget.copy(camOrigin).addScaledVector(camDir,128))}
   if(mode==='follow'&&followed){const yaw=THREE.MathUtils.degToRad(followed.yaw),target=camTarget.set(followed.x,followed.z+34,-followed.y);api.camera.position.set(followed.x-Math.cos(yaw)*170,followed.z+125,-followed.y+Math.sin(yaw)*170);api.camera.lookAt(target);api.controls.target.copy(target)}
   if(mode==='tactical'){const target=followed?camTarget.set(followed.x,0,-followed.y):camTarget.set(0,0,0);api.camera.position.set(target.x+500,850,target.z+500);api.camera.lookAt(target);api.controls.target.copy(target)}
   if(mode==='free'&&api.lastMode!=='free'){api.camera.getWorldDirection(api.controls.target);api.controls.target.multiplyScalar(350).add(api.camera.position)}
@@ -1244,7 +1328,34 @@ const eyeZ=64-18*(followed.duck??0),exact=row?.path.throwerSteamId===id&&row.pat
   // First-person weapon viewmodels. The manager decides which registered
   // weapon (if any) the followed player is holding and drives its clips.
   // Use demoDt so animations freeze when paused and follow playback speed.
-  api.viewmodel?.update(t,demoDt,{mode,weapon:followed?.weapon,alive:!!followed?.alive,round:runtime.round,followId:runtime.followId||runtime.row?.path.throwerSteamId||'',side:followed?.side,onReady:()=>api.invalidate()})
+  // Followed-player motion metrics: frame-to-frame deltas on the interpolated
+  // state, teleport-guarded; feeds the viewmodel's procedural bob/lag and the
+  // POV landing dip.
+  let motionPacket: VmMotion | undefined
+  if (followed) {
+    const mvKey = `${runtime.round?.number ?? -1}|${id}`
+    const prev = povMotionPrev
+    const dtp = t - prev.t
+    const jump = Math.hypot(followed.x - prev.x, followed.y - prev.y, followed.z - prev.z) > 200
+    if (prev.key === mvKey && dtp > 0 && dtp <= 0.5 && !jump) {
+      const airNow = !!followed.air
+      motionPacket = {
+        horizSpeed: Math.min(300, Math.hypot(followed.x - prev.x, followed.y - prev.y) / dtp),
+        vz: (followed.z - prev.z) / dtp,
+        air: airNow,
+        duck: followed.duck ?? 0,
+        dYaw: shortestAngleDeg(followed.yaw - prev.yaw) / dtp,
+        dPitch: shortestAngleDeg((followed.pitch ?? 0) - prev.pitch) / dtp,
+        zoomStage: 0,
+        landed: prev.air && !airNow,
+      }
+      povMotionPrev = { key: mvKey, t, x: followed.x, y: followed.y, z: followed.z, yaw: followed.yaw, pitch: followed.pitch ?? 0, vz: motionPacket.vz, air: airNow }
+    } else {
+      motionPacket = { horizSpeed: 0, vz: 0, air: !!followed.air, duck: followed.duck ?? 0, dYaw: 0, dPitch: 0, zoomStage: 0, landed: false }
+      povMotionPrev = { key: mvKey, t, x: followed.x, y: followed.y, z: followed.z, yaw: followed.yaw, pitch: followed.pitch ?? 0, vz: 0, air: !!followed.air }
+    }
+  }
+  api.viewmodel?.update(t,demoDt,{mode,weapon:followed?.weapon,alive:!!followed?.alive,round:runtime.round,followId:runtime.followId||runtime.row?.path.throwerSteamId||'',side:followed?.side,onReady:()=>api.invalidate(),motion:motionPacket})
   // Render with the followed player's OWN viewmodel settings (the game
   // replicates viewmodel_fov + offsets on the pawn). Baseline = the Classic
   // preset (fov 68, offset 2.5/0/-1.5) which the rig's shipped transform is
@@ -2420,6 +2531,10 @@ function App() {
     const playerMeshes=new Map<string,THREE.Mesh>()
     const projectile = new THREE.Mesh(new THREE.SphereGeometry(7,12,8),new THREE.MeshLambertMaterial({color:'#f0c56e',emissive:'#5c3512'})); projectile.visible=false; scene.add(projectile)
     const projectileModels=new Map<string,THREE.Mesh>()
+    // In-flight grenade meshes, one pool entry per flying grenade path
+    // (key `${pathIndex}`): clones of the per-kind body model, or the yellow
+    // marker sphere while that kind's GLB is still loading.
+    const projectilePool=new Map<string,THREE.Object3D>()
     function resize() {
       const w = host.clientWidth, h = host.clientHeight
       if (!w || !h) return
@@ -2444,7 +2559,7 @@ function App() {
     bombGroup.userData.ledY = 10
     scene.add(bombGroup)
     // Warm the world bomb model so the box fallback shows for at most one frame.
-    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, collisionMesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined,lastDemoT:-1, lastVmFov:-1, hideViewmodelForScope:false, bombMesh: bombGroup, bombGlow: null, kitTemplate: null, kitMeshes: new Map(), detailCullMeshes: [], pvs: null, vmScene }
+    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, collisionMesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, projectilePool, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined,lastDemoT:-1, lastVmFov:-1, hideViewmodelForScope:false, bombMesh: bombGroup, bombGlow: null, kitTemplate: null, kitMeshes: new Map(), detailCullMeshes: [], pvs: null, vmScene }
     ensureBombModel(api)
     // Warm the defuser kit model too, so the first dropped kit never waits on
     // a network fetch that starts only when a CT with a kit dies.
@@ -2889,6 +3004,9 @@ function App() {
     }
     for(const smoke of api.smokes){api.scene.remove(smoke.mesh);smoke.mesh.geometry.dispose();(smoke.mesh.material as THREE.Material).dispose()}
     api.smokes=[]
+    // In-flight grenade pool clones ride the old round's scene — drop them.
+    for(const mesh of api.projectilePool.values())api.scene.remove(mesh)
+    api.projectilePool.clear()
     // Defuse-kit meshes belong to the round's ground items; rebuild them fresh.
     // Template instances share the cached defuser GLB geometry/material — only
     // dispose the fallback pouches' own buffers.
@@ -2903,6 +3021,7 @@ function App() {
       const line=new THREE.Line(geo,new THREE.LineBasicMaterial({color:kindColor[path.kind]??'#ffffff',transparent:true,opacity:.95}))
       line.userData.startTime=path.points[0].t
       line.userData.endTime=path.points[path.points.length-1].t
+      line.userData.times=path.points.map(p=>p.t)
       line.frustumCulled=true
       api.trajectories.add(line)
     }
