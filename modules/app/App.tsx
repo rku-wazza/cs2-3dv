@@ -63,36 +63,104 @@ const kindColor: Record<string, string> = { smoke: '#8fa6b3', fire: '#ff7449', h
 function KillfeedIcon({file,label}:{file:string;label:string}) { return <img className="killfeed-icon" src={`/icons/cs2/${file}.svg`} alt={label} title={label}/> }
 const XRAY_CT_COLOR = '#5cb2ff'
 const XRAY_T_COLOR = '#f5a638'
-function makeXrayMaterial(side: 'CT' | 'T') {
-  const color = side === 'CT' ? XRAY_CT_COLOR : XRAY_T_COLOR
+// Silhouette-pass shaders: the silhouette meshes render ONLY into the
+// offscreen target (coverage + team tag in r); the composite paints the
+// outline band over the world pass.
+const silhouetteVert = `
+  void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+`
+function makeXraySilhouetteMaterial(side: 'CT' | 'T') {
   return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(color) } },
-    vertexShader: `
-      varying vec3 vNormal;
-      varying vec3 vWorldPos;
-      void main(){
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
-        vNormal = normalize(mat3(modelMatrix) * normal);
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 uColor;
-      varying vec3 vNormal;
-      varying vec3 vWorldPos;
-      void main(){
-        vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        float rim = pow(1.0 - abs(dot(normalize(vNormal), viewDir)), 2.2);
-        float a = mix(0.18, 0.85, rim);
-        gl_FragColor = vec4(uColor * a, a);
-      }
-    `,
+    vertexShader: silhouetteVert,
+    fragmentShader: `void main() { gl_FragColor = vec4(${side === 'T' ? '0.25' : '0.75'}, 0.0, 0.0, 1.0); }`,
     depthTest: true,
-    depthFunc: THREE.GreaterDepth,
-    depthWrite: false,
-    transparent: true,
+    depthWrite: true,
   })
+}
+const silhouetteScene = new THREE.Scene()
+const silhouetteMaterials: Record<'CT' | 'T', THREE.ShaderMaterial> = {
+  CT: makeXraySilhouetteMaterial('CT'),
+  T: makeXraySilhouetteMaterial('T'),
+}
+// Offscreen target the silhouette meshes render into; 1x1 until the first
+// X-ray frame sizes it to the drawing buffer.
+const silhouetteTarget = new THREE.WebGLRenderTarget(1, 1, {
+  minFilter: THREE.NearestFilter,
+  magFilter: THREE.NearestFilter,
+  depthBuffer: true,
+})
+const silhouetteResizeVec = new THREE.Vector2()
+// Composite: a pixel paints the outline iff it is OUTSIDE every silhouette
+// but sits within the dilate radius of one — a clean ~4 texel band hugging
+// the silhouette; interiors stay 100% untouched (zero Z-fighting, no fill).
+const silhouetteCompositeMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    tSilhouette: { value: silhouetteTarget.texture },
+    uTexel: { value: new THREE.Vector2(1, 1) },
+    uColorCT: { value: new THREE.Color(XRAY_CT_COLOR) },
+    uColorT: { value: new THREE.Color(XRAY_T_COLOR) },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = vec4(position.xy, 0.0, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tSilhouette;
+    uniform vec2 uTexel;
+    uniform vec3 uColorCT;
+    uniform vec3 uColorT;
+    varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tSilhouette, vUv);
+      if (c.a >= 0.5) discard; // interior: the player mesh itself draws there
+      bool inner = false, outer = false;
+      float tag = 0.0;
+      for (int i = 0; i < 12; i++) {
+        float ang = float(i) * 0.5235988; // 2pi/12
+        vec2 dir = vec2(cos(ang), sin(ang));
+        vec4 s1 = texture2D(tSilhouette, vUv + dir * 2.0 * uTexel);
+        vec4 s2 = texture2D(tSilhouette, vUv + dir * 4.5 * uTexel);
+        if (s1.a >= 0.5) { inner = true; tag = max(tag, s1.r); }
+        if (s2.a >= 0.5) { outer = true; tag = max(tag, s2.r); }
+      }
+      if (!inner && !outer) discard;
+      vec3 col = tag >= 0.5 ? uColorCT : uColorT;
+      float glow = inner ? 1.0 : 0.45; // soft 2-ring falloff
+      gl_FragColor = vec4(col, 0.85 * glow);
+      #include <colorspace_fragment>
+    }
+  `,
+  transparent: true,
+  depthTest: false,
+  depthWrite: false,
+})
+const silhouetteCompositeScene = new THREE.Scene()
+silhouetteCompositeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), silhouetteCompositeMaterial))
+// Per-player silhouette mirror: for each visible player mesh we keep clones
+// of its silhouette-covered meshes in the offscreen scene. Keyed by steamId.
+const silhouetteMeshes = new Map<string, THREE.Group>()
+function createSilhouetteMeshes(id: string, side: 'CT' | 'T', mesh: THREE.Mesh) {
+  removeSilhouetteMeshes(id)
+  const group = new THREE.Group()
+  const mat = silhouetteMaterials[side]
+  const body = new THREE.Mesh(mesh.geometry, mat); group.add(body)
+  for (const child of mesh.children) {
+    if (!(child instanceof THREE.Mesh)) continue
+    const m = new THREE.Mesh(child.geometry, mat)
+    m.position.copy(child.position); m.quaternion.copy(child.quaternion); m.scale.copy(child.scale)
+    group.add(m)
+  }
+  silhouetteScene.add(group)
+  silhouetteMeshes.set(id, group)
+}
+function removeSilhouetteMeshes(id: string) {
+  const sil = silhouetteMeshes.get(id)
+  if (!sil) return
+  silhouetteScene.remove(sil)
+  silhouetteMeshes.delete(id)
 }
 type ThrowRow = { roundIndex: number; meta: RoundMeta; path: GrenadePath; index: number }
 type HudPlayerState = PlayerState & { disconnected?: boolean }
@@ -1124,6 +1192,7 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
   for(const mesh of api.playerMeshes.values()){mesh.visible=false;const xg=mesh.children.find(c=>c.userData.isXray) as THREE.Group|undefined;if(xg)xg.visible=false}
   for(const state of players){const mesh=api.playerMeshes.get(state.steamId);if(!mesh)continue;const connection=latestAtOrBefore(runtime.connectionHistory.get(state.steamId),demoTick);if(connection?.connected===false)continue;mesh.visible=state.alive;if(mode==='pov'&&state.steamId===id)mesh.visible=false;if(mesh.userData.side!==state.side){(mesh.material as THREE.MeshStandardMaterial).color.set(state.side==='CT'?'#75a9e7':'#e9a05e');mesh.userData.side=state.side;const xg2=mesh.children.find(c=>c.userData.isXray) as THREE.Group|undefined;const xmat=xg2?.userData.material as THREE.ShaderMaterial|undefined;xmat?.uniforms.uColor.value.set(state.side==='CT'?XRAY_CT_COLOR:XRAY_T_COLOR)}const xrayGroup=mesh.children.find(c=>c.userData.isXray) as THREE.Group|undefined; if(xrayGroup) xrayGroup.visible=runtime.xrayEnabled&&mesh.visible;const duck=state.duck??0;mesh.scale.y=1-0.25*duck;mesh.position.set(state.x,state.z+29*mesh.scale.y,-state.y);mesh.rotation.y=THREE.MathUtils.degToRad(state.yaw)}
   for(const object of api.trajectories.children){const line=object as THREE.Line;line.visible=t>=line.userData.startTime&&t<=line.userData.endTime+4}
+  for(const [id,group] of silhouetteMeshes){const pm=api.playerMeshes.get(id);if(!pm||!pm.visible){group.visible=false;continue}group.visible=true;group.position.copy(pm.position);group.quaternion.copy(pm.quaternion);group.scale.copy(pm.scale)}
   for(const smoke of api.smokes){const age=t-smoke.start,remaining=smoke.end-t;smoke.mesh.visible=age>=0&&remaining>0;if(smoke.mesh.visible)smoke.mesh.scale.setScalar(Math.min(1,Math.max(.01,age/1.1)))}
   let flight: { x:number;y:number;z:number } | null = null
   if(row&&row.path.points.length){const points=row.path.points,first=points[0],last=points[points.length-1];if(t>=first.t&&t<last.t){let next=firstPointAtOrAfter(points,t);if(next>=points.length)next=points.length-1;const a=points[Math.max(0,next-1)],b=points[next],f=THREE.MathUtils.clamp((t-a.t)/Math.max(.0001,b.t-a.t),0,1);flight={x:THREE.MathUtils.lerp(a.x,b.x,f),y:THREE.MathUtils.lerp(a.z,b.z,f),z:-THREE.MathUtils.lerp(a.y,b.y,f)}}}
@@ -2325,6 +2394,9 @@ function App() {
     vmScene.add(vmCamera)
     const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', alpha: false })
     renderer.autoClear = false
+    // Silhouette target clears to (0,0,0,0): alpha 0 marks "no player here"
+    // for the X-ray outline composite.
+    renderer.setClearColor(0x000000, 0)
     // Static map is never shadowed (baked lighting): keep the shadow pass off.
     renderer.shadowMap.enabled = false
     const controls=new OrbitControls(camera,renderer.domElement);controls.enabled=false;controls.enableDamping=true;controls.dampingFactor=.08;controls.addEventListener('change',()=>{if(controls.enabled)api.invalidate()})
@@ -2502,6 +2574,19 @@ function App() {
       const tWorld=measure?performance.now():0
       renderer.render(scene,camera)
       if(measure)pushStage(stats.stageMs.world,performance.now()-tWorld)
+      // X-ray silhouette pass: coverage into the offscreen target, then the
+      // outline composite over the world render (vm/hud draw on top of it).
+      if(runtime.xrayEnabled){
+        renderer.getDrawingBufferSize(silhouetteResizeVec)
+        if(silhouetteTarget.width!==silhouetteResizeVec.x||silhouetteTarget.height!==silhouetteResizeVec.y)silhouetteTarget.setSize(silhouetteResizeVec.x,silhouetteResizeVec.y)
+        const ut=silhouetteCompositeMaterial.uniforms.uTexel.value as THREE.Vector2
+        ut.set(1/silhouetteResizeVec.x,1/silhouetteResizeVec.y)
+        renderer.setRenderTarget(silhouetteTarget)
+        renderer.clear()
+        renderer.render(silhouetteScene,camera)
+        renderer.setRenderTarget(null)
+        renderer.render(silhouetteCompositeScene,camera)
+      }
       const pass1Calls=renderer.info.render.calls, pass1Tris=renderer.info.render.triangles
       // The scene background would be repainted by the second render call
       // and wipe the world pass — suppress it for the viewmodel pass.
@@ -2596,7 +2681,7 @@ function App() {
       return blocked/probes.length
     })
     api.invalidate()
-    return () => { cancelAnimationFrame(api.raf);audioEngine.current?.setOccluder(null);api.viewmodel?.dispose(vmCamera);observer.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointercancel',onUp);controls.dispose();renderer.dispose();host.removeChild(renderer.domElement);api.kitTemplate?.geometry.dispose();(api.kitTemplate?.material as THREE.Material|undefined)?.dispose();api.kitTemplate=null;api.kitMeshes.clear();defuserModelLoad=null;sceneApi.current=null }
+    return () => { cancelAnimationFrame(api.raf);audioEngine.current?.setOccluder(null);observer.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointercancel',onUp);controls.dispose();silhouetteTarget.dispose();silhouetteCompositeMaterial.dispose();renderer.dispose();host.removeChild(renderer.domElement);api.kitTemplate?.geometry.dispose();(api.kitTemplate?.material as THREE.Material|undefined)?.dispose();api.kitTemplate=null;api.kitMeshes.clear();defuserModelLoad=null;sceneApi.current=null }
   }, [])
 
   // Refill the per-player viewmodel settings whenever a replaySummary loads.
@@ -2836,25 +2921,17 @@ function App() {
         mesh=new THREE.Mesh(bodyGeo,material); mesh.visible=false; mesh.userData.side=state.side
         const head=new THREE.Mesh(headGeo,material); head.position.set(0,35,0); mesh.add(head)
         const heading=new THREE.Mesh(headingGeo,material); heading.position.set(15,7,0); mesh.add(heading)
-        const xrayMat=makeXrayMaterial(state.side)
-        const xrayGroup=new THREE.Group(); xrayGroup.userData.isXray=true; xrayGroup.userData.material=xrayMat
-        const xBody=new THREE.Mesh(bodyGeo,xrayMat); xBody.userData.isXrayMesh=true; xBody.renderOrder=6; xrayGroup.add(xBody)
-        const xHead=new THREE.Mesh(headGeo,xrayMat); xHead.position.set(0,35,0); xHead.userData.isXrayMesh=true; xHead.renderOrder=6; xrayGroup.add(xHead)
-        const xHeading=new THREE.Mesh(headingGeo,xrayMat); xHeading.position.set(15,7,0); xHeading.userData.isXrayMesh=true; xHeading.renderOrder=6; xrayGroup.add(xHeading)
-        mesh.add(xrayGroup)
         api.playerMeshes.set(state.steamId,mesh); api.playerGroup.add(mesh)
       }
       if(mesh.userData.side!==state.side){
         mesh.userData.side=state.side
-        ;(mesh.material as THREE.MeshStandardMaterial).color.set(state.side==='CT'?'#75a9e7':'#e9a05e')
-        const xrayGroup=mesh.children.find(c=>c.userData.isXray) as THREE.Group|undefined
-        const xrayMat=xrayGroup?.userData.material as THREE.ShaderMaterial|undefined
-        xrayMat?.uniforms.uColor.value.set(state.side==='CT'?XRAY_CT_COLOR:XRAY_T_COLOR)
       }
+      createSilhouetteMeshes(state.steamId, state.side, mesh)
     }
     for(const[id,mesh]of api.playerMeshes)if(!live.has(id)){
       api.playerGroup.remove(mesh)
       mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose()
+      removeSilhouetteMeshes(id)
       for(const child of mesh.children){
         if((child as THREE.Group).isGroup && child.userData.isXray){
           const xrayMat=(child as THREE.Group).userData.material as THREE.Material|undefined

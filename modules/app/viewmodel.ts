@@ -443,8 +443,16 @@ export class WeaponViewmodel {
     // round start and replay historical events — switching knife->USP fired
     // the stale reload the player had done BEFORE the switch over the fresh
     // deploy ("why is it reloading again, he already has 12/1").
-    this.queueIdx = events.findIndex(e => e.t > nowT)
-    if (this.queueIdx < 0) this.queueIdx = events.length
+    let qi = events.findIndex(e => e.t > nowT)
+    // Retain a still-unreleased throw whose trigger already passed: the
+    // viewmodel only mounts once the demo's weapon label flips to the
+    // grenade, which can lag the synthesized pullpin event (fast switches
+    // hold the grenade ~1.1 s before the release vs THROW_PULL_LEAD 1.3 s).
+    // Dropping the event killed the whole throw animation — pull, swing and
+    // the release-time body hide — and froze the grenade in the hand.
+    const throwIdx = events.findIndex(e => e.kind === 'throw' && nowT < (e.releaseT ?? e.t + THROW_PULL_LEAD))
+    if (throwIdx >= 0 && (qi < 0 || throwIdx < qi)) qi = throwIdx
+    this.queueIdx = qi < 0 ? events.length : qi
     // CS2 plant sync: the C4 draw IS the plant motion. When the followed
     // player switches to the C4 while a plant is in progress (nowT inside
     // the ~3.2s plant window), arm the plant event instead of dropping it
