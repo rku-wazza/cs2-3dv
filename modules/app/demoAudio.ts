@@ -1,5 +1,5 @@
 type Point3 = { x: number; y: number; z?: number }
-type ListenerPose = { x: number; y: number; yaw: number; z?: number }
+export type ListenerPose = { x: number; y: number; yaw: number; z?: number }
 
 type Side = 'CT' | 'T'
 

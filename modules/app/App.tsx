@@ -22,9 +22,9 @@ import { hudTickSignature } from './components/hudTickSignature'
 import { type SceneApi, type SceneRuntime, type ThrowRow, type FpsStats, stageLines, vmPlayerSettings, createSceneController } from './scene/engine'
 type ErrorDiagnostic = { fileName:string; fileSize:number|null; fileLastModified:string; stage:string; progressPercent:number; errorName:string; errorStack:string; message:string; occurredAt:string }
 import { audioDir } from './scene/engine'
-import { buildSoundCues, buildDamageEffects } from './audio/cues'
+import { buildSoundCues, buildDamageEffects, type DamageMarker, initCueCursor, reseekCueCursor, dispatchDueCues, computeAudioListener } from './audio/cues'
 import { type SmokeCloud } from './scene/engine'
-import { RecordedCrosshair, UtilityPanel, MiniRadar } from './components'
+import { RecordedCrosshair, UtilityPanel, MiniRadar, ScoreboardHud, RosterSidebar, Killfeed, TimelineBar, RosterPlayer } from './components'
 import { samplePlayers, samplePlayersInto, motionFrameAt, ensureProjectileModel, ensureBombModel, ensureDefuserModel, makeDefuseKitMesh, resetKitModelLoad } from './scene/worldObjects'
 
 import { equipmentIcon, rosterGun, rosterWeapon, KNIFE_ACTIVE, typeName, kindColor } from './components/hudShared'
@@ -42,7 +42,6 @@ import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue,
 import type { Side } from './schema'
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
 
-function KillfeedIcon({file,label}:{file:string;label:string}) { return <img className="killfeed-icon" src={`/icons/cs2/${file}.svg`} alt={label} title={label}/> }
 type HudPlayerState = PlayerState & { disconnected?: boolean }
 // Per-player viewmodel settings (steamId -> fov + offsets), refilled whenever
 // a replaySummary loads; the render loop applies the followed player's own framing.
@@ -78,8 +77,6 @@ const scenePlayerScratch: PlayerState[] = []
 const scenePoseScratch = new Map<string, PlayerMotion>()
 const radarPlayerScratch: PlayerState[] = []
 const radarPoseScratch = new Map<string, PlayerMotion>()
-const listenerPlayerScratch: PlayerState[] = []
-const listenerPoseScratch = new Map<string, PlayerMotion>()
 // Scratch for the playback step's discrete-HUD signature sample (separate
 // from the listener scratch above — both fill inside the same frame).
 const hudSigPlayers: PlayerState[] = []
@@ -588,36 +585,10 @@ function App() {
   // Bullet-impact markers: damage events with an amount, shown as floating
   // "−HP" sprites on the victim's model when the playhead crosses them.
   const damageEffects=useMemo(()=>buildDamageEffects(activeRound??undefined),[activeRound])
-  const damageMarkersRef=useRef<{sprite:THREE.Sprite;mesh:THREE.Mesh;until:number}[]>([])
-  function spawnDamageMarker(event:Extract<GameEvent,{type:'damage'}>){
-    const api=sceneApi.current
-    const mesh=api?.playerMeshes.get(event.victim!)
-    if(!api||!mesh)return
-    const text=`-${event.amount}`
-    const font='700 64px Arial, sans-serif'
-    const canvas=document.createElement('canvas');canvas.width=180;canvas.height=90
-    const ctx=canvas.getContext('2d')!
-    ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=font
-    ctx.shadowColor='rgba(0,0,0,0.9)';ctx.shadowBlur=8
-    ctx.fillStyle=event.noScope?'#ffd257':'#ff5a5a'
-    ctx.fillText(text,90,45)
-    const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace
-    const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false,depthWrite:false}))
-    sprite.scale.set(0.06,0.03,1);sprite.position.set(0,42,0);sprite.renderOrder=12
-    mesh.add(sprite)
-    damageMarkersRef.current.push({sprite,mesh,until:performance.now()+1100})
-  }
   // Bullet-impact markers: damage events with an amount, shown as floating
   // "−HP" sprites on the victim's model when the playhead crosses them.
-  function pruneDamageMarkers(now:number){
-    const markers=damageMarkersRef.current
-    for(let i=markers.length-1;i>=0;i--){
-      const m=markers[i]
-      if(now<m.until)continue
-      m.mesh.remove(m.sprite);m.sprite.material.map?.dispose();m.sprite.material.dispose()
-      markers.splice(i,1)
-    }
-  }
+  // Markers live in audio/cues.ts (spawn/prune/clear) — App holds the ref.
+  const damageMarkersRef=useRef<DamageMarker[]>([])
   useEffect(()=>{sceneApi.current?.invalidate()},[replaySummary,activeRound,selected,time,cameraMode,followId,playing,fpsEnabled,xrayEnabled])
   useEffect(()=>{
     const api=sceneApi.current
@@ -867,28 +838,9 @@ function App() {
   },[playing,activeRound,replaySummary,hudPlayerId,radarPlayerKey])
   const renderRosterPlayer=(p:HudPlayerState,side:'left'|'right')=>{
     const kd=roundKda.get(p.steamId)??{kills:0,deaths:0}
-    const health=p.alive?Math.max(0,Math.min(100,p.health)):0
-    const gun=rosterGun(p)
-    const gunIcon=equipmentIcon(gun)
     const hasBomb=bombState?.state==='carried'&&bombState.carrierSteamId===p.steamId
     const activeBlind=p.disconnected?undefined:activeRound?.blinds.filter(blind=>blind.steamId===p.steamId&&time>=blind.t&&time<blind.t+blind.duration).at(-1)
-    const flashOpacity=activeBlind?Math.min(.68,.68*(1-(time-activeBlind.t)/activeBlind.duration)):0
-    return <button type="button" onClick={()=>{if(!p.disconnected){setFollowId(p.steamId);setCameraMode('pov')}}} className={`roster-player ${side} ${p.disconnected?'disconnected':p.alive?'':'dead'} ${flashOpacity>0?'flash-blinded':''} ${p.steamId===hudPlayerId?'selected':''}`} style={{'--health-fill':`${p.disconnected?0:health}%`,'--flash-opacity':flashOpacity} as React.CSSProperties} key={p.steamId}>
-      <span className="roster-name-row"><b>{playerMeta(p.steamId)}</b></span>
-      <span className="roster-weapon-slot">{!p.disconnected&&p.alive&&gunIcon&&<img className="equipment-weapon-icon" src={gunIcon} alt={gun} title={gun}/>}</span>
-      <span className="roster-health">{p.disconnected?<img src="/icons/cs2/disconnect.svg" alt="Disconnected" title="Disconnected"/>:health}</span>
-      <span className="roster-kd" aria-label={`${kd.kills} kills, ${kd.deaths} deaths`}>
-        {!p.disconnected&&<>
-        <img className="roster-kd-icon" src="/icons/cs2/domination.svg" alt="Kills" title="Kills"/><b>{kd.kills}</b>
-        <img className="roster-kd-icon" src="/icons/cs2/icon_suicide.svg" alt="Deaths" title="Deaths"/><b>{kd.deaths}</b>
-        </>}
-      </span>
-      <span className="roster-money">{!p.disconnected&&`$${Math.max(0,p.money).toLocaleString('en-US')}`}</span>
-      <span className="roster-utility-slot">{p.alive&&(p.grenades??[]).map((g,i)=>{const src=equipmentIcon(g);return src?<img key={`${g}-${i}`} src={src} alt={g} title={g}/>:null})}</span>
-      <span className="roster-armor-icon-slot">{p.alive&&p.armor>0&&<img className="roster-armor-icon" src={p.helmet?'/icons/cs2/armor_helmet.svg':'/icons/cs2/armor.svg'} alt={p.helmet?'Kevlar and helmet':'Kevlar'} title={p.helmet?'Kevlar and helmet':'Kevlar'}/>}</span>
-      <span className="roster-kit-slot">{side==='left'&&p.alive&&p.defuser&&<img src="/icons/cs2/defuser.svg" alt="Defuse kit" title="Defuse kit"/>}</span>
-      <span className="roster-bomb-slot">{side==='right'&&p.alive&&hasBomb&&<img src="/icons/cs2/c4.svg" alt="Bomb" title="Bomb"/>}</span>
-    </button>
+    return <RosterPlayer p={p} side={side} kd={kd} hasBomb={hasBomb} activeBlind={activeBlind} time={time} hudPlayerId={hudPlayerId} playerMeta={playerMeta} onPick={(id)=>{setFollowId(id);setCameraMode('pov')}}/>
   }
   const sideAtTick=(steamId:string|null|undefined,tick:number):'CT'|'T'|undefined=>{
     if(!steamId)return undefined
@@ -1280,11 +1232,7 @@ function App() {
     hudSigRef.current='' // force one render on (re)install so stale sigs never pin a stale HUD
     let last=performance.now(),uiTick=0
     const end=activeRound.frames.at(-1)?.t??time
-    let cueIndex=soundCues.findIndex(cue=>cue.t>timeRef.current)
-    if(cueIndex<0)cueIndex=soundCues.length
-    let effectIndex=damageEffects.findIndex(event=>event.t>timeRef.current)
-    if(effectIndex<0)effectIndex=damageEffects.length
-    let lastPlaybackTime=timeRef.current
+    const cursor=initCueCursor(soundCues,damageEffects,timeRef.current)
     const watchedDeaths=cameraMode==='pov'&&followId?activeRound.events.filter((event):event is KillEvent=>event.type==='kill'&&event.victimSteamId===followId&&!!event.attackerSteamId).sort((a,b)=>a.t-b.t):[]
     let deathIndex=watchedDeaths.findIndex(event=>event.t>timeRef.current)
     if(deathIndex<0)deathIndex=watchedDeaths.length
@@ -1292,42 +1240,20 @@ function App() {
       const dt=Math.max(0,(now-last)/1000);last=now
       const current=timeRef.current,next=current+dt*speed
       if(next>=end){timeRef.current=end;setTime(end);setPlaying(false);return}
-      const soughtBackward=current<lastPlaybackTime-.05
-      const soughtForward=current-lastPlaybackTime>dt*speed+.15
+      const soughtBackward=current<cursor.lastPlaybackTime-.05
+      const soughtForward=current-cursor.lastPlaybackTime>dt*speed+.15
       if(soughtBackward||soughtForward){
-        cueIndex=soundCues.findIndex(cue=>cue.t>current);if(cueIndex<0)cueIndex=soundCues.length
-        effectIndex=damageEffects.findIndex(event=>event.t>current);if(effectIndex<0)effectIndex=damageEffects.length
-        for(const m of damageMarkersRef.current){m.mesh.remove(m.sprite);m.sprite.material.map?.dispose();m.sprite.material.dispose()}
-        damageMarkersRef.current=[]
+        reseekCueCursor(cursor,soundCues,damageEffects,current,damageMarkersRef.current)
       }
       else if(audioEnabled){
         // Listener ear for spatial pan + wall occlusion. POV: the followed
         // player's eye (+64u above their feet z). Other camera modes: the
         // camera pose converted back to CS2 space (x, -z, y) so audio stays
         // anchored to what the viewer sees, with yaw from the camera forward.
-        let listener:{x:number;y:number;yaw:number;z?:number}|undefined
-        if(cameraMode==='pov'){
-          const listenerState=samplePlayersInto(activeRound,current,listenerPlayerScratch,listenerPoseScratch).find(player=>player.steamId===followId)
-          listener=listenerState?{x:listenerState.x,y:listenerState.y,yaw:listenerState.yaw,z:listenerState.z+64-18*(listenerState.duck??0)}:undefined
-        }else{
-          const cam=sceneApi.current?.camera
-          if(cam){
-            cam.getWorldDirection(audioDir)
-            listener={x:cam.position.x,y:-cam.position.z,z:cam.position.y,yaw:Math.atan2(-audioDir.z,audioDir.x)*180/Math.PI}
-          }
-        }
-        while(cueIndex<soundCues.length&&soundCues[cueIndex].t<=next){
-          if(soundCues[cueIndex].t>current)void audioEngine.current?.play(soundCues[cueIndex],listener)?.catch?.((err:unknown)=>console.warn('[demo-audio] cue failed',err))
-          cueIndex++
-        }
-        while(effectIndex<damageEffects.length&&damageEffects[effectIndex].t<=next){
-          const event=damageEffects[effectIndex]
-          if(event.t>current)spawnDamageMarker(event)
-          effectIndex++
-        }
-        pruneDamageMarkers(now)
+        const listener=computeAudioListener(cameraMode,followId,activeRound,current,sceneApi,audioDir)
+        dispatchDueCues(cursor,soundCues,damageEffects,audioEngine,listener,current,next,audioEnabled,sceneApi.current,damageMarkersRef.current)
       }
-      lastPlaybackTime=next
+      cursor.lastPlaybackTime=next
       while(deathIndex<watchedDeaths.length&&watchedDeaths[deathIndex].t<=current)deathIndex++
       const death=watchedDeaths[deathIndex]
       if(death&&death.t<=next){
@@ -1489,37 +1415,11 @@ function App() {
             <div className="hud-space">
               {replaySummary&&activeRadar&&<MiniRadar map={replaySummary.map} radar={activeRadar} hasLower={!!radarCal?.lower} showLower={radarLower} paths={activeRound?.grenadePaths??EMPTY_GRENADE_PATHS} round={activeRound??undefined} trailTime={activeTrailTime(activeRound??undefined,time)} players={radarPlayers} playerKey={radarPlayerKey} playerMeta={playerMeta} containerRef={radarMapRef}/>}
               {cameraMode==='pov'&&!sniperScoped&&<RecordedCrosshair code={crosshairCode}/>}
-              {replaySummary&&<><div className="cs-hud">
-                <div className="broadcast-team"><span className="team-name">{activeRound?.ctName||'CT'}</span><b>{displayScoreCt}</b></div>
-                <div className="round-clock">
-                  {clockPhase==='BOMB'&&<img className="clock-bomb-icon" src="/icons/cs2/planted_c4.svg" alt="Bomb planted"/>}
-                  <strong className={clockPhase==='BOMB'?'bomb-timer':undefined}>{clockText}</strong>
-                  {clockPhase!=='BOMB'&&<span className={`phase-tag ${clockPhase.toLowerCase().replace(' ','-')}`}>{clockPhase}</span>}
-                  {clockPhase!=='BOMB'&&<small>ROUND {activeRound?.number??'--'}</small>}
-                </div>
-                <div className="broadcast-team right"><b>{displayScoreT}</b><span className="team-name">{activeRound?.tName||'T'}</span></div>
-                {/* Planted C4 fuse bar: full-width strip attached under the scoreboard. */}
-                {(bombActive||bombDefused)&&<div className={`bomb-status${bombDefused?' defused':''}`}><div className={`bomb-progress${bombDefused?' defused':''}`} aria-label={bombDefused?'Bomb defused':`Bomb time remaining ${formatClock(clockSeconds)}`}><i style={{width:`${bombProgress}%`}}/></div></div>}
-                {/* CS2 defuse indicator: full scoreboard-width cyan bar beneath the fuse strip. */}
-                {activeDefuse&&<div className="defuse-status" aria-label={activeDefuse.hasKit?'Defusing with a defuse kit':'Defusing without a defuse kit'}>
-                  <div className="defuse-head">
-                    {activeDefuse.hasKit&&<img src="/icons/cs2/defuser.svg" alt="Defuse kit" title="Defuse kit"/>}
-                    <span className="defuse-name">{playerMeta(activeDefuse.steamId)}</span>
-                    <span className="defuse-label">— DEFUSING</span>
-                    <span className="defuse-time">{defuseTimeLeft.toFixed(1)}s</span>
-                  </div>
-                  <div className="defuse-progress"><i style={{width:`${defuseDone?100:defuseProgress}%`}}/></div>
-                </div>}
-                {/* Full-width broadcast WIN banner: one outcome at a time.
-                    CT defusal keeps the defuser icon; T detonation carries the
-                    planted-C4 icon in the same left slot; elimination/time
-                    wins are centered with no icon. */}
-                {bombDefused&&<div className="round-win-banner defused"><img src="/icons/cs2/defuser.svg" alt=""/><span>COUNTER-TERRORISTS WIN · BOMB DEFUSED</span></div>}
-                {!bombDefused&&roundWinnerNow==='CT'&&<div className="round-win-banner ct-win"><span>COUNTER-TERRORISTS WIN</span></div>}
-                {!bombDefused&&roundWinnerNow==='T'&&(tBombDetonated
-                  ? <div className="round-win-banner t-win"><img src="/icons/cs2/planted_c4.svg" alt=""/><span>TERRORISTS WIN</span></div>
-                  : <div className="round-win-banner t-win"><span>TERRORISTS WIN</span></div>)}
-              </div>
+                {replaySummary&&<><ScoreboardHud
+                  activeRound={activeRound} displayScoreCt={displayScoreCt} displayScoreT={displayScoreT}
+                  clockPhase={clockPhase} clockText={clockText} clockSeconds={clockSeconds} bombActive={bombActive} bombDefused={bombDefused} bombProgress={bombProgress}
+                  activeDefuse={activeDefuse} defuseTimeLeft={defuseTimeLeft} defuseDone={defuseDone} defuseProgress={defuseProgress}
+                  playerMeta={playerMeta} roundWinnerNow={roundWinnerNow} tBombDetonated={tBombDetonated}/>
               {/* CS2's classic center defuse bar: only when the POV follows the defusing player. */}
               {cameraMode==='pov'&&activeDefuse&&followId===activeDefuse.steamId&&<div className="pov-defuse-bar">
                 <img src="/icons/cs2/defuser.svg" alt=""/>
@@ -1527,28 +1427,19 @@ function App() {
                 <span className="pov-defuse-time">{'0:'+String(Math.max(0,Math.ceil(defuseTimeLeft))).padStart(2,'0')}</span>
                 <div className="pov-defuse-progress"><i style={{width:`${defuseDone?100:defuseProgress}%`}}/></div>
               </div>}
-                <div className="broadcast-rosters"><div className="roster-side ct-roster"><div className="roster-title">{activeRound?.ctName||'CT'}</div>{ctRoster.map(p=>renderRosterPlayer(p,'left'))}</div><div className="roster-side t-roster"><div className="roster-title">{activeRound?.tName||'T'}</div>{tRoster.map(p=>renderRosterPlayer(p,'right'))}</div></div>
-                <div className="killfeed">{recentFeed.map(item=>{
-                  if(item.kind==='disconnect')return <div key={item.id} data-kill-id={item.id} style={{opacity:item.opacity}}><span style={{'--feed-team-color':sideAtTick(item.steamId,item.tick)==='CT'?'#6f9ce6':'#eabe54'} as React.CSSProperties}>{playerMeta(item.steamId)}</span><b className="killfeed-weapon"><img src="/icons/cs2/disconnect.svg" alt="Disconnected" title="Disconnected"/></b></div>
-                  const event=item.event
-                  const worldDeath=event.weapon.toLowerCase()==='world'||!event.attackerSteamId||event.attackerSteamId===event.victimSteamId
-                  if(worldDeath)return <div key={item.id} data-kill-id={item.id} style={{opacity:item.opacity}}><span style={{'--feed-team-color':sideAtTick(event.victimSteamId,event.tick)==='CT'?'#6f9ce6':'#eabe54'} as React.CSSProperties}>{playerMeta(event.victimSteamId)}</span><KillfeedIcon file="icon_suicide" label="World death"/></div>
-                  const weaponIcon=equipmentIcon(event.weapon)
-                  return <div key={item.id} data-kill-id={item.id} style={{opacity:item.opacity}}>
-                    {event.revenge&&<KillfeedIcon file="revenge" label="Revenge"/>}{event.dominated&&<KillfeedIcon file="domination" label="Domination"/>}{event.attackerBlind&&<KillfeedIcon file="blind_kill" label="Attacker blinded"/>}
-                    <span style={{'--feed-team-color':sideAtTick(event.attackerSteamId,event.tick)==='CT'?'#6f9ce6':'#eabe54'} as React.CSSProperties}>{playerMeta(event.attackerSteamId)}</span>
-                    {event.assisterSteamId&&event.assisterSteamId!==event.attackerSteamId&&<span className="killfeed-assist"><i>+</i>{event.assistedFlash&&<KillfeedIcon file="flashbang_assist" label="Flash assist"/>}<span style={{'--feed-team-color':sideAtTick(event.assisterSteamId,event.tick)==='CT'?'#6f9ce6':'#eabe54'} as React.CSSProperties}>{playerMeta(event.assisterSteamId)}</span></span>}
-                    {weaponIcon&&<b className="killfeed-weapon"><img src={weaponIcon} alt={event.weapon} title={event.weapon}/></b>}
-                    {event.noScope&&<KillfeedIcon file="noscope" label="No scope"/>}{event.thruSmoke&&<KillfeedIcon file="smoke_kill" label="Smoke kill"/>}{event.penetrated&&<KillfeedIcon file="penetrate" label="Wall penetration"/>}{event.headshot&&<KillfeedIcon file="icon_headshot" label="Headshot"/>}
-                    <span style={{'--feed-team-color':sideAtTick(event.victimSteamId,event.tick)==='CT'?'#6f9ce6':'#eabe54'} as React.CSSProperties}>{playerMeta(event.victimSteamId)}</span>
-                  </div>
-                })}</div>
+                <RosterSidebar activeRound={activeRound} ctRoster={ctRoster} tRoster={tRoster} renderRosterPlayer={renderRosterPlayer}/>
+                <Killfeed recentFeed={recentFeed} playerMeta={playerMeta} sideAtTick={sideAtTick}/>
                 {hudPlayer&&<div className={`spectator-player-card ${hudPlayer.side==='T'?'side-t':'side-ct'}`}><div className="focus-player"><small>Spectating:</small><strong>{playerMeta(hudPlayerId)}</strong><span className="spectator-weapon" title="Held weapon and carried equipment">{equipmentIcon(rosterWeapon(hudPlayer))&&<img className="spectator-active-weapon" src={equipmentIcon(rosterWeapon(hudPlayer))!} alt={rosterWeapon(hudPlayer)}/>}{hudPlayer.helmet&&<img className="spectator-item-icon" src="/icons/cs2/armor_helmet.svg" alt="Helmet" title="Helmet"/>}{hudPlayer.defuser&&<img className="spectator-item-icon" src="/icons/cs2/defuser.svg" alt="Defuse kit" title="Defuse kit"/>}{bombState?.state==='carried'&&bombState.carrierSteamId===hudPlayerId&&<img className="spectator-item-icon" src="/icons/cs2/c4.svg" alt="Bomb" title="Bomb"/>}</span></div><div><small>HEALTH</small><strong>{hudPlayer.health}</strong></div><div><small>AMMO</small><strong>{hudPlayer.ammo??'--'}/{hudPlayer.reserve??'--'}</strong></div></div>}
               </>}
             </div>
               {!replaySummary&&<div className="empty-state">{busy?<div className="parsing-state"><h2>Parsing demo</h2><div className={`parse-track${progressPercent?'':' indeterminate'}`}><div style={progressPercent?{width:`${progressPercent}%`}:undefined}/></div><p>{progress||'Reading demo file'}</p><span>{progressPercent?`${progressPercent}%`:'working…'}</span></div>:<button className="load-btn" onClick={()=>{if(nativeReady)void nativePick();else inputRef.current?.click()}}>Choose .dem file</button>}</div>}
             </div>
-            <div className="transport">{replaySummary&&<button className="skip-freeze" disabled={time>=freezeDuration} title="Skip the remaining freezetime" onClick={()=>seekTo(freezeDuration)}>SKIP FREEZE</button>}<button title="Back five seconds" aria-label="Back five seconds" onClick={()=>seekTo(Math.max(0,timeRef.current-5))}>&#8592;</button><button className="play-control" aria-label={playing?'Pause':'Play'} onClick={togglePlayback}>{playing?<span aria-hidden="true">&#x23F8;</span>:<span aria-hidden="true">&#x25B6;</span>}</button><button title="Forward five seconds" aria-label="Forward five seconds" onClick={()=>seekTo(Math.min(roundEnd,timeRef.current+5))}>&#8594;</button><div className="seek"><input ref={seekSliderRef} type="range" min={activeRound?.frames[0]?.t??0} max={roundEnd} step=".01" value={Math.min(timeRef.current,roundEnd)} onChange={e=>seekTo(Number(e.target.value))}/></div><span ref={timecodeRef} className="timecode" title="Round clock. Timeline position is in seconds since freeze time started.">{formatClock(timeRef.current)} / {formatClock(roundEnd)}</span><select aria-label="Playback speed" value={speed} onChange={e=>setSpeed(Number(e.target.value))}>{[.25,.5,1,1.5,2,4,8].map(v=><option key={v} value={v}>{v}x</option>)}</select>{replaySummary&&<div className="round-transport-controls"><button title="Previous round" aria-label="Previous round" onClick={()=>changeRound(-1)}>◀</button><button className="round-picker-toggle" title="Pick a round" aria-expanded={roundPickerOpen} onClick={()=>setRoundPickerOpen(o=>!o)}>R{activeRound?.number??'--'} / {replaySummary.rounds.length}</button><button title="Next round" aria-label="Next round" onClick={()=>changeRound(1)}>▶</button>{roundPickerOpen&&<div className="round-picker" role="menu" aria-label="Select a round">{replaySummary.rounds.map((r,i)=>(<button key={r.number} role="menuitem" className={i===roundIndex?'active':''} title={`Round ${r.number}`} onClick={()=>{setRoundPickerOpen(false);gotoRound(i)}}>R{r.number}</button>))}</div>}</div>}<button className="fullscreen-btn" title="Fullscreen" aria-label="Fullscreen" onClick={()=>void toggleFullscreen()}>⛶</button></div>
+            <TimelineBar
+              replaySummary={replaySummary} timeRef={timeRef} time={time} freezeDuration={freezeDuration} roundEnd={roundEnd} playing={playing}
+              speed={speed} activeRound={activeRound} roundIndex={roundIndex} roundPickerOpen={roundPickerOpen}
+              seekSliderRef={seekSliderRef} timecodeRef={timecodeRef} seekTo={seekTo} togglePlayback={togglePlayback}
+              setSpeed={setSpeed} changeRound={changeRound} setRoundPickerOpen={setRoundPickerOpen} gotoRound={gotoRound}
+              toggleFullscreen={toggleFullscreen}/>
           </div>
           <UtilityPanel visibleThrows={visibleThrows} selected={selected} onWatch={watch} playerMeta={playerMeta} filter={filter} setFilter={setFilter} roundFilter={roundFilter} setRoundFilter={setRoundFilter} replaySummary={replaySummary}/>
         </div>

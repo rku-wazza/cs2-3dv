@@ -2,7 +2,7 @@
 // round events to scheduled audio cues / damage markers. The playback step
 // in App.tsx schedules them against the demo clock.
 import type { Round, GameEvent, Side } from '../schema'
-import { gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, killSoundCue, c4PlantCue, c4PlantedCue, c4BeepSchedule, c4DefuseCue, c4ExplosionCue, weaponSoundevent, handlingCues, type DemoSoundCue } from '../demoAudio'
+import { gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, killSoundCue, c4PlantCue, c4PlantedCue, c4BeepSchedule, c4DefuseCue, c4ExplosionCue, weaponSoundevent, handlingCues, type DemoSoundCue, type DemoAudio, type ListenerPose } from '../demoAudio'
 import { WEAPON_VIEWMODELS } from '../viewmodel'
 
 type SoundCue = DemoSoundCue
@@ -167,4 +167,115 @@ export function buildDamageEffects(activeRound: Round | undefined): Extract<Game
   if(!activeRound)return []
   return activeRound.events.filter((event):event is Extract<GameEvent,{type:'damage'}>=>
     event.type==='damage'&&(event.amount??0)>0&&!!event.victim)
+}
+
+// ============================================================================
+// Damage markers + playback-step audio dispatch (moved from App.tsx).
+// ============================================================================
+
+import * as THREE from 'three'
+import type { SceneApi } from '../scene/engine'
+import type { PlayerState, PlayerMotion } from '../schema'
+import { samplePlayersInto } from '../scene/worldObjects'
+
+export type DamageMarker = { sprite: THREE.Sprite; mesh: THREE.Mesh; until: number }
+export type DamageMarkersRef = { current: DamageMarker[] }
+
+
+/** Floating "−HP" sprite on the victim's model when the playhead crosses a
+ *  damage event. Sprite parents to the victim's mesh; lifetime 1.1 s. */
+export function spawnDamageMarker(api: SceneApi | null | undefined, markers: DamageMarker[], event: Extract<GameEvent, { type: 'damage' }>) {
+  const mesh=api?.playerMeshes.get(event.victim!)
+  if(!api||!mesh)return
+  const text=`-${event.amount}`
+  const font='700 64px Arial, sans-serif'
+  const canvas=document.createElement('canvas');canvas.width=180;canvas.height=90
+  const ctx=canvas.getContext('2d')!
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=font
+  ctx.shadowColor='rgba(0,0,0,0.9)';ctx.shadowBlur=8
+  ctx.fillStyle=event.noScope?'#ffd257':'#ff5a5a'
+  ctx.fillText(text,90,45)
+  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace
+  const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false,depthWrite:false}))
+  sprite.scale.set(0.06,0.03,1);sprite.position.set(0,42,0);sprite.renderOrder=12
+  mesh.add(sprite)
+  markers.push({sprite,mesh,until:performance.now()+1100})
+}
+
+export function pruneDamageMarkers(markers: DamageMarker[], now:number) {
+  for(let i=markers.length-1;i>=0;i--){
+    const m=markers[i]
+    if(now<m.until)continue
+    m.mesh.remove(m.sprite);m.sprite.material.map?.dispose();m.sprite.material.dispose()
+    markers.splice(i,1)
+  }
+}
+
+export function clearDamageMarkers(markers: DamageMarker[]) {
+  for(const m of markers){m.mesh.remove(m.sprite);m.sprite.material.map?.dispose();m.sprite.material.dispose()}
+  markers.length=0
+}
+
+// Listener scratch (module-level, zero-alloc per frame like the scene's).
+const listenerPlayerScratch: PlayerState[] = []
+const listenerPoseScratch = new Map<string, PlayerMotion>()
+
+export type AudioListener = ListenerPose
+
+/** Listener ear for spatial pan + wall occlusion. POV: the followed player's
+ *  eye (+64u above their feet z). Other camera modes: the camera pose
+ *  converted back to CS2 space (x, -z, y) so audio stays anchored to what
+ *  the viewer sees, with yaw from the camera forward. */
+export function computeAudioListener(
+  cameraMode: string, followId: string, activeRound: Round | undefined, t: number,
+  sceneApi: { current: { camera: THREE.PerspectiveCamera } | null }, audioDir: THREE.Vector3,
+): AudioListener | undefined {
+  if(cameraMode==='pov'){
+    const listenerState=samplePlayersInto(activeRound,t,listenerPlayerScratch,listenerPoseScratch).find(player=>player.steamId===followId)
+    return listenerState?{x:listenerState.x,y:listenerState.y,yaw:listenerState.yaw,z:listenerState.z+64-18*(listenerState.duck??0)}:undefined
+  }
+  const cam=sceneApi.current?.camera
+  if(cam){
+    cam.getWorldDirection(audioDir)
+    return {x:cam.position.x,y:-cam.position.z,z:cam.position.y,yaw:Math.atan2(-audioDir.z,audioDir.x)*180/Math.PI}
+  }
+  return undefined
+}
+
+/** Mutable cue/damage cursor state for the playback step (indexes survive
+ *  across frames and are re-seeked on backward/forward jumps). */
+export type CueCursor = { cueIndex:number; effectIndex:number; lastPlaybackTime:number }
+
+export function initCueCursor(soundCues: SoundCue[], damageEffects: Extract<GameEvent,{type:'damage'}>[], t:number): CueCursor {
+  let cueIndex=soundCues.findIndex(cue=>cue.t>t);if(cueIndex<0)cueIndex=soundCues.length
+  let effectIndex=damageEffects.findIndex(event=>event.t>t);if(effectIndex<0)effectIndex=damageEffects.length
+  return {cueIndex,effectIndex,lastPlaybackTime:t}
+}
+
+export function reseekCueCursor(cursor: CueCursor, soundCues: SoundCue[], damageEffects: Extract<GameEvent,{type:'damage'}>[], current:number, markers: DamageMarker[]) {
+  let cueIndex=soundCues.findIndex(cue=>cue.t>current);if(cueIndex<0)cueIndex=soundCues.length
+  let effectIndex=damageEffects.findIndex(event=>event.t>current);if(effectIndex<0)effectIndex=damageEffects.length
+  cursor.cueIndex=cueIndex;cursor.effectIndex=effectIndex
+  clearDamageMarkers(markers)
+}
+
+/** Play every cue whose time falls in (current, next] and spawn the damage
+ *  markers the playhead just crossed. Returns the advanced cursor. */
+export function dispatchDueCues(
+  cursor: CueCursor, soundCues: SoundCue[], damageEffects: Extract<GameEvent,{type:'damage'}>[],
+  audioEngine: { current: DemoAudio | null }, listener: ListenerPose | undefined,
+  current:number, next:number, audioEnabled: boolean,
+  api: SceneApi | null | undefined, markers: DamageMarker[],
+) {
+  while(cursor.cueIndex<soundCues.length&&soundCues[cursor.cueIndex].t<=next){
+    if(soundCues[cursor.cueIndex].t>current)void audioEngine.current?.play(soundCues[cursor.cueIndex],listener)?.catch?.((err:unknown)=>console.warn('[demo-audio] cue failed',err))
+    cursor.cueIndex++
+  }
+  while(cursor.effectIndex<damageEffects.length&&damageEffects[cursor.effectIndex].t<=next){
+    const event=damageEffects[cursor.effectIndex]
+    if(event.t>current)spawnDamageMarker(api,markers,event)
+    cursor.effectIndex++
+  }
+  pruneDamageMarkers(markers,performance.now())
+  void audioEnabled
 }
