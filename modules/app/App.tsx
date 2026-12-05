@@ -25,8 +25,8 @@ import { buildSoundCues, buildDamageEffects, type DamageMarker } from './audio/c
 import { type SmokeCloud } from './scene/engine'
 import { createPlaybackStep, emitPlaybackTime, onPlaybackTick } from './playback/step'
 import { createDemoLoader, type ErrorDiagnostic } from './loader/demoLoad'
-import { RecordedCrosshair, MiniRadar, ScoreboardHud, RosterSidebar, Killfeed, RosterPlayer } from './hud'
-import { UtilityPanel, TimelineBar } from './ui'
+import { RecordedCrosshair, MiniRadar, ScoreboardHud, RosterSidebar, Killfeed, RosterPlayer, PovDefuseBar, SpectatorCard } from './hud'
+import { UtilityPanel, TimelineBar, TopBar, ReplayTools } from './ui'
 import { samplePlayers, samplePlayersInto, motionFrameAt, ensureProjectileModel, ensureBombModel, ensureDefuserModel, makeDefuseKitMesh, resetKitModelLoad } from './scene/worldObjects'
 
 import { equipmentIcon, rosterGun, rosterWeapon, KNIFE_ACTIVE, typeName, kindColor } from './hud/hudShared'
@@ -1216,22 +1216,21 @@ function App() {
   return <main className={`app-shell${replaySummary ? ' has-replay' : ' empty-app'}`} onDragEnter={e=>{e.preventDefault();dropDepth.current++;setIsDropping(true)}} onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect='copy'}} onDragLeave={e=>{e.preventDefault();dropDepth.current=Math.max(0,dropDepth.current-1);if(!dropDepth.current)setIsDropping(false)}} onDrop={e=>{e.preventDefault();dropDepth.current=0;setIsDropping(false);const file=Array.from(e.dataTransfer.files).find(f=>f.name.toLowerCase().endsWith('.dem'));if(file)void loadFile(file);else{const dropped=e.dataTransfer.files[0];reportError('Drop a Counter-Strike 2 .dem file here.',{fileName:dropped?.name??'(unknown)',fileSize:dropped?.size??null,fileLastModified:dropped?.lastModified?new Date(dropped.lastModified).toISOString():'(not available)',stage:'Dropped file validation',progressPercent:0,errorName:'InvalidFileType',errorStack:''})}}}>
     {isDropping&&<div className="drop-overlay"><div><strong>Drop CS2 demo to open</strong><span>Files are read locally in your browser.</span></div></div>}
     {vmPreload&&<div className="drop-overlay vm-preload" style={{pointerEvents:'auto'}}><div className="parsing-state"><h2>Preparing weapon models</h2><div className="parse-track"><div style={{width:`${Math.round(vmPreload.done/Math.max(1,vmPreload.total)*100)}%`}}/></div><span>{vmPreload.done} / {vmPreload.total} loaded</span></div></div>}
-    <header className="topbar"><div className="brand"><span className="brand-wordmark">CS2</span><span className="brand-title">Demo Viewer</span></div><input ref={inputRef} type="file" accept=".dem" hidden onChange={e=>{void loadFile(e.currentTarget.files?.[0]);e.currentTarget.value=""}}/></header>
+    <TopBar inputRef={inputRef} onPickFile={file=>void loadFile(file)}/>
     <section className="body-grid">
       <aside className="sidebar"><div className="nav-item active">Demo Viewer</div></aside>
       <section className="content"><div className="page-head"><div><div className="eyebrow">MAP: {(replaySummary?.map??'').replace(/^de_/i,'').toUpperCase() || '--'}</div><h1>{replaySummary ? `${replaySummary.finalCtName || 'CT'} vs ${replaySummary.finalTName || 'T'}` : 'Review every throw in 3D.'}{replaySummary&&<span className="head-score">{replaySummary.finalScoreCt} : {replaySummary.finalScoreT}</span>}</h1>{!replaySummary&&<p>Open a CS2 .dem file to inspect player POV, grenade paths and lineups.</p>}</div></div>
         {error && <div className="error-banner"><span>{error}</span><button type="button" className="error-log-copy" onClick={e=>void copyErrorLog(e.currentTarget)}>COPY ERROR LOG</button></div>}
         <div className="viewer-grid">
           <div className={`viewer-column${topChromeVisible?'':' top-chrome-hidden'}${bottomChromeVisible?'':' bottom-chrome-hidden'}`} ref={viewerRef} onPointerMove={handleViewerPointerMove}>
-            <div className="replay-tools">
-              <select aria-label="Camera mode" value={cameraMode} onChange={e=>setCameraMode(e.target.value as typeof cameraMode)}><option value="pov">Player POV</option><option value="follow">Third-Person</option><option value="tactical">Top-Down</option><option value="free">Free camera</option></select>
-              <span className="camera-hint">{cameraMode==='pov'?'Recorded aim':'Free camera to move'}</span>
-              {replaySummary&&<details className="fps-menu"><summary>{fpsEnabled?`FPS ${fpsDisplay.current.toFixed(0)}`:'FPS'}</summary><div className="fps-menu-panel"><strong>Frame rate monitor</strong><span>Live {fpsDisplay.current.toFixed(1)} FPS · Average {fpsDisplay.average.toFixed(1)} FPS</span><button type="button" className={fpsEnabled?'active':''} aria-pressed={fpsEnabled} onClick={toggleFpsMonitor}>{fpsEnabled?'Stop monitoring':'Start monitoring'}</button><button type="button" disabled={!fpsStatsRef.current.frames} onClick={e=>copyFpsLog(e.currentTarget)}>Copy FPS log</button></div></details>}
-              {replaySummary&&<div className="trajectory-legend" aria-label="Grenade trajectory colors"><span><i style={{backgroundColor:kindColor.smoke}}/>Smoke</span><span><i style={{backgroundColor:kindColor.fire}}/>Fire</span><span><i style={{backgroundColor:kindColor.he}}/>HE</span><span><i style={{backgroundColor:kindColor.flash}}/>Flash</span><span><i style={{backgroundColor:kindColor.decoy}}/>Decoy</span></div>}
-              {replaySummary&&<button type="button" className={`sound-toggle${audioEnabled?' active':''}`} aria-pressed={audioEnabled} title="Play recorded gunfire and grenade sounds in sync with the demo" onClick={()=>{const next=!audioEnabled;setAudioEnabled(next);if(next)void audioEngine.current?.resume().catch(error=>console.warn('[demo-audio] Could not start audio context',error))}}>{audioEnabled?'SOUND ON':'SOUND OFF'}</button>}
-              {replaySummary&&<input type="range" className="master-volume" min={0} max={1} step={0.01} value={masterVolume} aria-label="Master volume" title={`Master volume: ${(masterVolume*100).toFixed(0)}%`} style={{accentColor:'#52ddbc',width:90}} onChange={event=>setMasterVolume(Number(event.target.value))} onDoubleClick={()=>setMasterVolume(1)} />}
-              <div className="copy-actions toolbar-copy-actions"><button disabled={!copyPos} data-preview={setposCommand} title="Copies position and view-angle commands: setpos + setang" onClick={e=>copyPos&&void copy(setposCommand,e.currentTarget)}>COPY SETPOS</button>{(replaySummary||busy)&&<button type="button" className="stop-replay-btn" onClick={stopReplay}>{busy?'CANCEL LOAD':'STOP REPLAY'}</button>}</div>
-            </div>
+<ReplayTools
+    replaySummary={replaySummary} cameraMode={cameraMode} setCameraMode={setCameraMode}
+    fpsEnabled={fpsEnabled} fpsDisplay={fpsDisplay} fpsStatsRef={fpsStatsRef}
+    toggleFpsMonitor={toggleFpsMonitor} copyFpsLog={copyFpsLog}
+    audioEnabled={audioEnabled} setAudioEnabled={setAudioEnabled} audioEngine={audioEngine}
+    masterVolume={masterVolume} setMasterVolume={setMasterVolume}
+    copyPos={copyPos} setposCommand={setposCommand} copy={copy} busy={busy} stopReplay={stopReplay}
+  />
             
             <div className="viewer-frame" ref={frameRef}><div ref={canvasRef} className="scene-host"></div>
               {povFlashOpacity>0.005&&<div className="pov-flash-overlay" style={{opacity:povFlashOpacity}} aria-hidden="true"/>}
@@ -1245,15 +1244,10 @@ function App() {
                   activeDefuse={activeDefuse} defuseTimeLeft={defuseTimeLeft} defuseDone={defuseDone} defuseProgress={defuseProgress}
                   playerMeta={playerMeta} roundWinnerNow={roundWinnerNow} tBombDetonated={tBombDetonated}/>
               {/* CS2's classic center defuse bar: only when the POV follows the defusing player. */}
-              {cameraMode==='pov'&&activeDefuse&&followId===activeDefuse.steamId&&<div className="pov-defuse-bar">
-                <img src="/icons/cs2/defuser.svg" alt=""/>
-                <span className="pov-defuse-label">{activeDefuse.hasKit?'Defusing with a Defuse Kit':'Defusing...'}</span>
-                <span className="pov-defuse-time">{'0:'+String(Math.max(0,Math.ceil(defuseTimeLeft))).padStart(2,'0')}</span>
-                <div className="pov-defuse-progress"><i style={{width:`${defuseDone?100:defuseProgress}%`}}/></div>
-              </div>}
+              {cameraMode==='pov'&&activeDefuse&&followId===activeDefuse.steamId&&<PovDefuseBar defuse={activeDefuse} timeLeft={defuseTimeLeft} done={defuseDone} progress={defuseProgress}/>}
                 <RosterSidebar activeRound={activeRound} ctRoster={ctRoster} tRoster={tRoster} renderRosterPlayer={renderRosterPlayer}/>
                 <Killfeed recentFeed={recentFeed} playerMeta={playerMeta} sideAtTick={sideAtTick}/>
-                {hudPlayer&&<div className={`spectator-player-card ${hudPlayer.side==='T'?'side-t':'side-ct'}`}><div className="focus-player"><small>Spectating:</small><strong>{playerMeta(hudPlayerId)}</strong><span className="spectator-weapon" title="Held weapon and carried equipment">{equipmentIcon(rosterWeapon(hudPlayer))&&<img className="spectator-active-weapon" src={equipmentIcon(rosterWeapon(hudPlayer))!} alt={rosterWeapon(hudPlayer)}/>}{hudPlayer.helmet&&<img className="spectator-item-icon" src="/icons/cs2/armor_helmet.svg" alt="Helmet" title="Helmet"/>}{hudPlayer.defuser&&<img className="spectator-item-icon" src="/icons/cs2/defuser.svg" alt="Defuse kit" title="Defuse kit"/>}{bombState?.state==='carried'&&bombState.carrierSteamId===hudPlayerId&&<img className="spectator-item-icon" src="/icons/cs2/c4.svg" alt="Bomb" title="Bomb"/>}</span></div><div><small>HEALTH</small><strong>{hudPlayer.health}</strong></div><div><small>AMMO</small><strong>{hudPlayer.ammo??'--'}/{hudPlayer.reserve??'--'}</strong></div></div>}
+                {hudPlayer&&<SpectatorCard hudPlayer={hudPlayer} hudPlayerId={hudPlayerId} playerMeta={playerMeta} bombCarried={bombState?.state==='carried'&&bombState.carrierSteamId===hudPlayerId}/>}
               </>}
             </div>
               {!replaySummary&&<div className="empty-state">{busy?<div className="parsing-state"><h2>Parsing demo</h2><div className={`parse-track${progressPercent?'':' indeterminate'}`}><div style={progressPercent?{width:`${progressPercent}%`}:undefined}/></div><p>{progress||'Reading demo file'}</p><span>{progressPercent?`${progressPercent}%`:'working…'}</span></div>:<button className="load-btn" onClick={()=>{if(nativeReady)void nativePick();else inputRef.current?.click()}}>Choose .dem file</button>}</div>}
