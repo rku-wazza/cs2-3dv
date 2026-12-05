@@ -1,3 +1,67 @@
+/*
+ TABLE OF CONTENTS (Ctrl+F the selector; line numbers drift, selectors don't)
+ ==============================================================================
+ This file is order-dependent: later rules override earlier ones at equal
+ specificity (layers of live-tuned overrides). Do not reorder blocks.
+
+ PAGE CHROME (ui/) .................................... App shell outside viewer
+   Theme/reset ......... :root, *, body, .app-shell
+   Top bar ............. .topbar, .brand, .brand-wordmark, .brand-title
+   Page layout ......... .body-grid, .sidebar, .nav-item, .content, .page-head,
+                         .eyebrow, .viewer-grid, .empty-app/.empty-state, .load-btn
+   Error banner ........ .error-banner, .error-log-copy
+   Load/parse overlay .. .parsing-state, .parse-track (+ @keyframes parse-creep),
+                         .vm-preload, .drop-overlay
+   Form controls ....... select, button/input focus, .fps-menu, .fps-menu-panel
+
+ TOOLBAR ABOVE CANVAS (ui/ReplayTools) ................ outside the 3D frame
+   Strip ............... .replay-tools, .camera-hint, .trajectory-legend
+   Sound/volume ........ .sound-toggle, .master-volume
+   Copy actions ........ .copy-actions, .toolbar-copy-actions, .stop-replay-btn,
+                         button[data-preview] (hover command preview)
+
+ TRANSPORT BELOW CANVAS (ui/TimelineBar) .............. outside the 3D frame
+   Row ................. .transport, .play-control, .seek, .timecode
+   Round picker ........ .round-transport-controls, .round-picker-toggle, .round-picker
+   Fullscreen .......... .fullscreen-btn, .viewer-column:fullscreen * (chrome rules)
+
+ UTILITY PANEL (ui/UtilityPanel) ...................... right sidebar
+   .utility-panel, .panel-head, .filter-row, .throw-list, .throw-card,
+   .throw-main, .throw-icon, .throw-time, .list-empty, .selected-summary
+
+ HUD LAYER (hud/) ..................................... rendered OVER the 3D scene
+   Layer/positioning ... .cs-hud (top accents ~line 264), .hud-space,
+                         .viewer-column fullscreen layering (~117-127)
+   Scoreboard .......... .broadcast-team, .round-clock, .clock-strong-row,
+                         .clock-sub, .clock-bomb-icon, .bomb-timer,
+                         .bomb-status, .bomb-progress (planted fuse bar ~591)
+   Defuse indicator .... .defuse-status, .defuse-head, .defuse-name,
+                         .defuse-label, .defuse-time, .defuse-progress (~605)
+   Win banner .......... .round-win-banner (.ct-win/.defused/.t-win) (~617)
+   POV defuse bar ...... .pov-defuse-bar (+ .pov-defuse-progress) (~628)
+   Roster cards ........ .broadcast-rosters, .roster-side, .ct-roster, .t-roster,
+                         .roster-title, .roster-player (.left/.right/.dead/
+                         .disconnected/.flash-blinded/.selected),
+                         .roster-name-row, .roster-weapon-slot, .roster-kd,
+                         .roster-kd-icon, .roster-money, .roster-health,
+                         .roster-gear, .utility-chips, .roster-armor-icon-slot,
+                         .roster-kit-slot, .roster-bomb-slot, .roster-utility-slot,
+                         .roster-status (many override layers 44-580, 681-768)
+   Killfeed ............ .killfeed, .killfeed-weapon, .killfeed-assist,
+                         .killfeed-icon (~187, 637-669)
+   Mini radar .......... .mini-radar, .mini-radar-head, .mini-radar-map-title,
+                         .mini-radar-map-icon, .radar-player, .radar-trails
+   Crosshair ........... .recorded-crosshair, .crosshair, .crosshair-note
+   Spectator card ...... .spectator-player-card, .focus-player, .spectator-weapon
+   POV overlays ........ .pov-scope-overlay, .pov-scope-lines, .scope-dot,
+                         .pov-flash-overlay (~745-763)
+
+ SHARED/3D ............................................ canvas & 3D-side
+   Viewer frame ........ .viewer-frame, .scene-host, .player-labels-canvas
+   Flat-artwork pass ... shared flattening rules ~640 (.viewer-frame .bomb-progress)
+
+ TEAM COLORS: CT blue ~#2c5170/#5ca8f6, T gold — search the hex values.
+==============================================================================*/
 :root{font-family:Segoe UI Variable,Segoe UI,Arial,sans-serif;color:#e7edf3;background:#0a0d12;font-synthesis:none;text-rendering:optimizeLegibility}*{box-sizing:border-box}body{margin:0;min-width:900px;min-height:100vh}.app-shell{min-height:100vh;user-select:none;-webkit-user-select:none}.error-banner,input[type="text"],textarea{user-select:text;-webkit-user-select:text}.topbar{height:66px;border-bottom:1px solid #222b36;display:flex;align-items:center;justify-content:space-between;padding:0 28px;background:#0d1117}.brand{display:flex;align-items:center;gap:11px;font-weight:800;letter-spacing:.04em;font-size:14px}.brand small,.top-meta,.eyebrow,.side-title,.memory-head{font:10px 'Segoe UI',sans-serif;letter-spacing:.045em;color:#82909f}.brand small{border-left:1px solid #303946;margin-left:6px;padding-left:16px}.load-btn,.outline-btn{background:#48d9ba;color:#071411;border:0;padding:11px 16px;font:700 10px 'Segoe UI',sans-serif;letter-spacing:.04em;cursor:pointer}.load-btn:disabled{opacity:.55}.top-meta .load-btn{margin-left:16px}.body-grid{display:grid;grid-template-columns:218px 1fr;min-height:calc(100vh - 66px)}.sidebar{border-right:1px solid #222b36;padding:30px 15px;display:flex;flex-direction:column}.nav-item{height:43px;text-align:left;border:0;background:transparent;color:#91a0ae;padding:0 12px;font-weight:600;cursor:pointer}.nav-item span{font-size:16px;margin-right:10px}.nav-item.active{background:#152620;color:#52ddbc}.nav-item b{float:right;font:10px 'Segoe UI';color:#4de1c1}.content{padding:31px 34px;max-width:1700px;width:100%;margin:auto}.page-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px}.page-head h1{font-size:23px;letter-spacing:-.04em;margin:7px 0}.page-head h1 .head-score{font-size:14px;font-weight:600;color:#8794a1;margin-left:12px;padding-left:12px;border-left:1px solid #303946;font-variant-numeric:tabular-nums;vertical-align:2px}.page-head p{color:#8794a1;font-size:12px;margin:0}.viewer-grid{display:grid;grid-template-columns:minmax(460px,1fr) 330px;gap:17px}.viewer-column{min-width:0}.viewer-frame{height:min(62vh,610px);min-height:400px;background:#111923;border:1px solid #25313e;position:relative;overflow:hidden;border-radius:4px}.scene-host{position:relative;width:100%;height:100%}.scene-host canvas{display:block;width:100%;height:100%}.player-labels-canvas{position:absolute;inset:0;pointer-events:none;z-index:2;background:rgba(0,0,0,0)}.empty-state{position:absolute;inset:0;background:#0d131bbd;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;backdrop-filter:blur(1px)}.empty-state h2{font-size:20px;margin:10px 0 4px}.empty-state p{font-size:12px;color:#8391a0;margin:0 0 18px}.transport{height:52px;border:1px solid #25313e;border-top:0;display:flex;align-items:center;gap:12px;padding:0 12px;background:#0d1219}.transport button,.copy-actions button{border:1px solid #35414d;background:#161f29;color:#c6d0d9;padding:8px 10px;font:9px 'Segoe UI';cursor:pointer}.transport .play-control{background:#49d9b9;color:#071411;border:0;font-size:12px;width:33px}.seek{flex:1}.seek input{width:100%;accent-color:#49d9b9}.timecode{font:10px 'Segoe UI';color:#8493a1;min-width:42px}.copy-actions{display:flex;gap:7px}.copy-actions button{color:#50ddbb;border-color:#315348}.copy-actions button:disabled{opacity:.35;cursor:not-allowed}.utility-panel{height:min(74vh,690px);min-height:460px;border:1px solid #25313e;background:#0d1219;display:flex;flex-direction:column}.panel-head{padding:17px 16px 13px;border-bottom:1px solid #25313e;display:flex;justify-content:space-between;align-items:center}.panel-head h2{margin:5px 0 0;font-size:16px}.filter-row{display:flex;gap:7px;padding:12px 12px;border-bottom:1px solid #25313e}.filter-row select{min-width:0;flex:1;background:#131b24;color:#bec9d3;border:1px solid #303c48;padding:8px;font:10px 'Segoe UI'}.throw-list{overflow:auto;flex:1}.throw-card{width:100%;border:0;border-bottom:1px solid #202a34;background:transparent;display:flex;align-items:center;text-align:left;padding:12px 13px;gap:11px;color:#e2eaf0;cursor:pointer}.throw-card:hover,.throw-card.chosen{background:#15231f}.throw-card.chosen{box-shadow:inset 2px 0 #4de1c1}.throw-icon{font-size:11px}.throw-main{display:grid;gap:4px;flex:1}.throw-main strong{font-size:11px}.throw-main small,.throw-time{font:9px 'Segoe UI';color:#83909e}.list-empty{padding:27px 15px;text-align:center;color:#71808e;font-size:11px;line-height:1.6}.selected-summary{border-top:1px solid #25313e;padding:14px;display:grid;gap:8px}.selected-summary strong{font-size:11px}.selected-summary>span{color:#8593a0;font-size:10px}.selected-summary button{border:1px solid #315348;background:#15231f;color:#52ddbc;padding:10px;font:9px 'Segoe UI';text-align:left;cursor:pointer}.error-banner,.progress-banner{margin:-8px 0 14px;padding:10px 13px;border:1px solid #6e3c39;background:#291818;color:#ffad9c;font-size:11px}
 .crosshair{position:absolute;left:50%;top:50%;width:3px;height:3px;transform:translate(-50%,-50%);pointer-events:none}.crosshair:before,.crosshair:after{content:"";position:absolute;background:#e8f5e9;box-shadow:0 0 2px #0a0d12}.crosshair:before{left:-7px;top:1px;width:17px;height:1px}.crosshair:after{left:1px;top:-7px;width:1px;height:17px}
 .replay-tools{height:40px;display:flex;align-items:center;gap:7px;padding:0 0 8px;font:9px 'Segoe UI',sans-serif;color:#8e9ca9}.replay-tools select,.transport select{background:#131b24;color:#d3dce4;border:1px solid #303c48;padding:7px 8px;font:9px 'Segoe UI',sans-serif}.replay-tools button{border:1px solid #35414d;background:#111923;color:#b9c6d0;padding:7px 8px;font:9px 'Segoe UI',sans-serif;cursor:pointer}.replay-tools span{white-space:nowrap;color:#58dabe}.replay-tools .fullscreen-btn{margin-left:auto;color:#55ddbc;border-color:#315348}.viewer-column:fullscreen{width:100vw;height:100vh;padding:10px;background:#080d13;display:grid;grid-template-rows:36px minmax(0,1fr) 52px 64px;gap:7px;box-sizing:border-box}.viewer-column:fullscreen .replay-tools{height:36px;padding:0}.viewer-column:fullscreen .viewer-frame{height:auto;min-height:0}.viewer-column:fullscreen .transport{height:52px}.viewer-column:fullscreen .pov-tools{margin:0}.transport{gap:7px}.transport button{white-space:nowrap}.transport select{width:57px}.viewer-frame{height:min(62vh,610px)}@media(max-width:1100px){.replay-tools{gap:4px}.replay-tools button{padding:6px}.transport{gap:4px}.transport button{padding:7px 6px}}
