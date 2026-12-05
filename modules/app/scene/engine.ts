@@ -269,7 +269,16 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
     const eyeZ=64-18*(followed.duck??0)+povLand.off,exact=row?.path.throwerSteamId===id&&row.path.throw&&row.path.points[0]&&Math.abs(t-row.path.points[0].t)<.12?row.path.throw:undefined,pitch=THREE.MathUtils.clamp(THREE.MathUtils.degToRad((exact?.pitch??followed.pitch??0)+(vp?vp[0]:0)),-1.48,1.48),yaw=THREE.MathUtils.degToRad((exact?.yaw??followed.yaw)+(vp?vp[1]:0)),roll=THREE.MathUtils.degToRad(vp?vp[2]:0);camOrigin.set(followed.x,followed.z+eyeZ,-followed.y);camDir.set(Math.cos(pitch)*Math.cos(yaw),-Math.sin(pitch),-Math.cos(pitch)*Math.sin(yaw));api.camera.position.copy(camOrigin);api.camera.lookAt(camTarget.copy(camOrigin).add(camDir));if(roll)api.camera.rotateZ(-roll);api.controls.target.copy(camTarget.copy(camOrigin).addScaledVector(camDir,128))}
   if(mode==='follow'&&followed){const yaw=THREE.MathUtils.degToRad(followed.yaw),target=camTarget.set(followed.x,followed.z+34,-followed.y);api.camera.position.set(followed.x-Math.cos(yaw)*170,followed.z+125,-followed.y+Math.sin(yaw)*170);api.camera.lookAt(target);api.controls.target.copy(target)}
   if(mode==='tactical'){const target=followed?camTarget.set(followed.x,0,-followed.y):camTarget.set(0,0,0);api.camera.position.set(target.x+500,850,target.z+500);api.camera.lookAt(target);api.controls.target.copy(target)}
-  if(mode==='free'&&api.lastMode!=='free'){api.camera.getWorldDirection(api.controls.target);api.controls.target.multiplyScalar(350).add(api.camera.position)}
+  if(mode==='free'&&api.lastMode!=='free'){
+    // Anchor the free camera at the followed player's eye looking the way
+    // they look, so entering free never inherits a stale camera pose (a
+    // tactical top-down or an unloaded default at the map origin put it
+    // arbitrarily far away). Without a followed player keep the pose.
+    const yawF=THREE.MathUtils.degToRad(followed?.yaw??0),pitchF=THREE.MathUtils.clamp(THREE.MathUtils.degToRad(followed?.pitch??0),-1.48,1.48)
+    camDir.set(Math.cos(pitchF)*Math.cos(yawF),-Math.sin(pitchF),-Math.cos(pitchF)*Math.sin(yawF))
+    if(followed){camOrigin.set(followed.x,followed.z+64,-followed.y);api.camera.position.copy(camOrigin);api.camera.lookAt(camTarget.copy(camOrigin).add(camDir))}
+    api.camera.getWorldDirection(api.controls.target);api.controls.target.multiplyScalar(350).add(api.camera.position)
+  }
   if(mode==='free'){api.camera.getWorldDirection(camForward).normalize();camRight.copy(camForward).cross(camUp).normalize();camMove.set(0,0,0);const keys=runtime.movementKeys.current;if(keys.has('w'))camMove.add(camForward);if(keys.has('s'))camMove.sub(camForward);if(keys.has('d'))camMove.add(camRight);if(keys.has('a'))camMove.sub(camRight);if(camMove.lengthSq()){camMove.normalize().multiplyScalar((keys.has('shift')?900:360)*dt);api.camera.position.add(camMove);api.controls.target.add(camMove)}}
   // First-person weapon viewmodels. The manager decides which registered
   // weapon (if any) the followed player is holding and drives its clips.

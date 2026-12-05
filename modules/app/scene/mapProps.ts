@@ -81,9 +81,11 @@ export async function loadMapProps(
   group.name = 'map-props'
   const loader = makeGltfLoader()
   let loaded = 0
+  let warned = false
   await Promise.all(list.map(async (inst, i) => {
     try {
-      const gltf = await loader.loadAsync(`/maps/props/${map}/${inst.model}.glb`)
+      // inst.model already ends in .glb (generated table carries it).
+      const gltf = await loader.loadAsync(`/maps/props/${map}/${inst.model}`)
       const root = gltf.scene
       root.name = `prop:${i}`
       root.userData.mapProp = inst
@@ -93,9 +95,11 @@ export async function loadMapProps(
       root.scale.setScalar(GAME_UNITS_PER_METRE)
       group.add(root)
       loaded++
-    } catch {
-      // missing model file — skip the instance silently (table and asset
-      // directories are generated together, so this is rare)
+    } catch (e) {
+      // Table and asset directories are generated together, so a failure is
+      // rare — but a silent skip hides exactly the kind of path bug that
+      // once left every prop unloaded. Warn once per map.
+      if (!warned) { warned = true; console.warn(`[map-props] ${map}: some prop models failed to load`, e) }
     }
   }))
   if (!loaded) return null
