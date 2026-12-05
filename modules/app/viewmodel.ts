@@ -545,7 +545,9 @@ export class WeaponViewmodel {
     // a subtle procedural breathing/sway on top of it. Tiny additive offset
     // (~millimetres at viewmodel scale), demo-time driven so it freezes
     // with the demo.
-    const amp = viewmodelRuntime.scale * 0.0035
+    // Idle breathing: kept subtle — a full-run-sized sway reads as jitter
+    // when the player stands still with a knife/grenade/pistol out.
+    const amp = viewmodelRuntime.scale * 0.0012
     swayVec.set(0, 0, 0)
     // Procedural movement layer: bob phase accumulates with GROUND speed only
     // (airborne strides don't count), springs chase the aim-turn rates, and
@@ -576,7 +578,7 @@ export class WeaponViewmodel {
     // walk/run bob: figure-8 stride loop, scaled by the SMOOTHED ground speed,
     // damped in air
     const bobW = motion ? Math.min(1, this.speedS / 250) * (motion.air ? 0.25 : 1) : 0
-    const bw = viewmodelRuntime.scale * 0.0045 * bobW * (motion && motion.zoomStage > 0 ? 0.25 : 1)
+    const bw = viewmodelRuntime.scale * 0.0028 * bobW * (motion && motion.zoomStage > 0 ? 0.25 : 1)
     swayVec.x += Math.sin(this.bobPhase) * bw
     swayVec.y += -Math.abs(Math.cos(this.bobPhase)) * bw * 0.6
     swayVec.z += Math.sin(this.bobPhase * 2.0 + 0.5) * bw * 0.3
