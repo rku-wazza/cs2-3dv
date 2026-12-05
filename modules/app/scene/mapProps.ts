@@ -16,18 +16,24 @@ export type MapPropInstance = {
   game: [number, number, number]
   /** Entity yaw in degrees (rotation about the game +Z / up axis). */
   yawDeg: number
+  /** Model-frame correction in degrees added to yawDeg. VRF exports each
+   * model with its own forward-axis convention, so this differs per model:
+   * the CT->B sheetmetal cover and the shutter models need -90, while the
+   * B-side cover is authored already aligned with the entity yaw (0).
+   * Calibrated visually against the in-game panels. */
+  corrDeg?: number
 }
 
 const MAP_PROPS: Record<string, MapPropInstance[]> = {
   de_mirage: [
     // CT->B wall hole steel vent ("the vent" — sheetmetal cover).
-    { model: 'wall_hole_cover_sheetmetal', game: [-1336, -974, -132], yawDeg: 270 },
+    { model: 'wall_hole_cover_sheetmetal', game: [-1336, -974, -132], yawDeg: 270, corrDeg: -90 },
     // B-side wall hole steel vent.
-    { model: 'wall_hole_b_cover_sheetmetal', game: [-1172, -432, -24], yawDeg: 180 },
+    { model: 'wall_hole_b_cover_sheetmetal', game: [-1172, -432, -24], yawDeg: 180, corrDeg: 0 },
     // Market window: breakable middle shutter panel + the two fixed remainders.
-    { model: 'shutter_window_l_breakable', game: [-1919, -270, -72], yawDeg: 348.5 },
-    { model: 'shutter_window_l_remainder', game: [-1888, -276, -72], yawDeg: 258.5 },
-    { model: 'shutter_window_r_remainder', game: [-1952, -276, -72], yawDeg: 271.5 },
+    { model: 'shutter_window_l_breakable', game: [-1919, -270, -72], yawDeg: 348.5, corrDeg: -90 },
+    { model: 'shutter_window_l_remainder', game: [-1888, -276, -72], yawDeg: 258.5, corrDeg: -90 },
+    { model: 'shutter_window_r_remainder', game: [-1952, -276, -72], yawDeg: 271.5, corrDeg: -90 },
   ],
 }
 
@@ -51,7 +57,7 @@ export async function loadMapProps(
       const root = gltf.scene
       root.name = `prop:${inst.model}`
       root.position.set(inst.game[0], inst.game[2], -inst.game[1])
-      root.rotation.y = (inst.yawDeg * Math.PI) / 180
+      root.rotation.y = ((inst.yawDeg + (inst.corrDeg ?? 0)) * Math.PI) / 180
       root.scale.setScalar(GAME_UNITS_PER_METRE)
       group.add(root)
     } catch (e) {
