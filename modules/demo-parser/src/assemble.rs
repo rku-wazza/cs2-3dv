@@ -171,6 +171,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             ground_weapons: Vec::new(),
             purchases: Vec::new(),
             prop_breaks: Vec::new(),
+            knife_attacks: Vec::new(),
         }
     };
 
@@ -329,6 +330,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                 ground_weapons: Vec::new(),
                 purchases: Vec::new(),
                 prop_breaks: Vec::new(),
+                knife_attacks: Vec::new(),
             },
         );
     }
@@ -1124,6 +1126,17 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                 let start = rounds[idx].freeze_start_tick;
                 let t = round1((tick as f64 - start as f64) / DEMO_TICK_RATE).max(0.0);
                 rounds[idx].prop_breaks.push(PropBreak { t, x: round1(x), y: round1(y), z: round1(z) });
+            }
+        }
+    }
+
+    // Knife attacks: slice into rounds by the press tick.
+    if !c.knife_fires.is_empty() {
+        for (tick, steam) in &c.knife_fires {
+            if let Some(idx) = round_of(*tick, &rounds) {
+                let start = rounds[idx].freeze_start_tick;
+                let t = round1((*tick as f64 - start as f64) / DEMO_TICK_RATE).max(0.0);
+                rounds[idx].knife_attacks.push(KnifeAttack { t, steam_id: steam.clone() });
             }
         }
     }

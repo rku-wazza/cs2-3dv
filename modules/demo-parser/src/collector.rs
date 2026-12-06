@@ -159,6 +159,10 @@ pub(crate) struct Collector {
     /// break_prop game events, positioned via the destroyed entity's
     /// CBodyComponent cell origin. Deduped at assembly.
     pub(crate) prop_breaks: Vec<(u32, f64, f64, f64)>,
+    /// Knife attack presses (weapon_fire of weapon_knife*): (tick, steamId).
+    /// The demo has no swing-animation event; the viewer plays a knife clip
+    /// on each press.
+    pub(crate) knife_fires: Vec<(u32, String)>,
     /// Last pushed planted-C4 position, to dedupe per-tick samples.
     pub(crate) planted_c4_last: Option<(f64, f64, f64)>,
     /// Dropped item samples: (entity index, tick, label, x, y, z). Grouped into
@@ -1075,6 +1079,18 @@ impl Collector {
                 let skip = ["knife", "grenade", "flash", "smoke", "molotov", "incgrenade",
                     "inc_", "decoy", "c4", "bomb", "taser", "zeus", "healthshot"];
                 if skip.iter().any(|s| w.contains(s)) {
+                    if w.contains("knife") {
+                        // Knife swing press: resolve the attacker and record
+                        // it for the viewmodel's attack animation.
+                        let pawn_handle = ev_i32(ge, "userid_pawn");
+                        let steam_id = pawn_handle
+                            .and_then(|ph| steam_from_pawn_handle(self, ctx, ph))
+                            .or_else(|| ev_i32(ge, "userid")
+                                .and_then(|uid| self.userid_to_steam.get(&uid).cloned()));
+                        if let Some(steam_id) = steam_id {
+                            self.knife_fires.push((tick, steam_id));
+                        }
+                    }
                     self.record_throw(ctx, ge, tick, &w);
                     return Ok(());
                 }

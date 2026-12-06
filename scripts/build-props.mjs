@@ -23,9 +23,9 @@ const ALL_MAPS = ['de_ancient', 'de_anubis', 'de_cache', 'de_dust2', 'de_inferno
 // Calibrated per-model yaw corrections (see mapProps.ts): VRF model exports
 // have their own forward-axis convention vs the entity yaw.
 const CORR = {
-  'models/props/de_mirage/shutter_window_l_breakable.vmdl': -90,
-  'models/props/de_mirage/shutter_window_l_remainder.vmdl': -90,
-  'models/props/de_mirage/shutter_window_r_remainder.vmdl': -90,
+  'models/props/de_mirage/shutter_window_l_breakable.vmdl': 270,
+  'models/props/de_mirage/shutter_window_l_remainder.vmdl': 90,
+  'models/props/de_mirage/shutter_window_r_remainder.vmdl': 90,
   'models/props/de_mirage/wall_hole_cover_sheetmetal.vmdl': -90,
   'models/props/de_mirage/wall_hole_b_cover_sheetmetal.vmdl': 0,
 }

@@ -174,6 +174,17 @@ pub(crate) struct Round {
     /// (older replays).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) prop_breaks: Vec<PropBreak>,
+    /// Knife attack presses this round (for the viewmodel's swing animation).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) knife_attacks: Vec<KnifeAttack>,
+}
+
+/// A knife attack press; `t` is seconds since the round freeze start.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct KnifeAttack {
+    pub(crate) t: f64,
+    pub(crate) steam_id: String,
 }
 
 /// A breakable prop entity destroyed during the round; `t` is seconds since

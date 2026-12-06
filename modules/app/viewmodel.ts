@@ -235,7 +235,7 @@ const THROW_LEAD = 0.4
 /** Throw event lead: fire press → pullpin (~1 s) → release. */
 const THROW_PULL_LEAD = 1.3
 
-type VmEvent = { t: number; kind: 'shot' | 'reload' | 'inspect' | 'plant' | 'planted' | 'throw'; silenced?: boolean; raw?: string
+type VmEvent = { t: number; kind: 'shot' | 'reload' | 'inspect' | 'plant' | 'planted' | 'throw' | 'knife'; silenced?: boolean; raw?: string
   /** For 'throw': the actual release time (path.points[0].t). The event fires
    *  THROW_LEAD earlier so the swing lands its hand-open on the release. */
   releaseT?: number
@@ -603,7 +603,15 @@ export class WeaponViewmodel {
     }
     while (this.queueIdx < this.queue.length && this.queue[this.queueIdx].t <= t) {
       const ev = this.queue[this.queueIdx++]
-      if (ev.kind === 'shot') {
+      if (ev.kind === 'knife') {
+        // Cycle the per-knife swing clips (light_hit1/2, light_miss1 —
+        // suffixed per knife in the CS2 export). One-shot, crossfading back
+        // into idle like every other event clip.
+        const variants = ['light_hit1', 'light_hit2', 'light_miss1']
+        const want = variants[Number(ev.raw ?? 0) % variants.length]
+        const name = Object.keys(this.actions).find(k => k.startsWith(want)) ?? Object.keys(this.actions).find(k => k.startsWith('light_hit1'))
+        if (name) { vmLog('event', `${this.config.label}: knife swing @t=${ev.t.toFixed(2)} -> ${name}`); this.playState(name) }
+      } else if (ev.kind === 'shot') {
         const anims = this.config.anims ?? {}
         let name = ev.silenced ? (anims.shootSilenced ?? 'shoot') : (anims.shootUnsilenced ?? 'shoot_unsilenced')
         // Dual-wield: the graph alternates barrels round by round — the base
@@ -1052,6 +1060,16 @@ export class ViewmodelManager {
   private static events(round: Round | undefined, followId: string, config: WeaponViewmodelConfig): VmEvent[] {
     if (!round || !followId) return []
     const out: VmEvent[] = []
+    if (config.file.startsWith('knife_')) {
+      // Knife attack presses (weapon_fire of weapon_knife*). The demo
+      // records the press but not which swing variant the game chose, so
+      // the handler cycles the light swing clips.
+      let n = 0
+      for (const k of round.knifeAttacks ?? []) {
+        if (k.steamId !== followId) continue
+        out.push({ t: k.t, kind: 'knife', raw: String((n++) % 3) })
+      }
+    }
     const pathKind = GRENADE_PATH_KIND[config.label]
     if (pathKind) {
       for (const path of round.grenadePaths) {

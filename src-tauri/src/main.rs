@@ -120,7 +120,9 @@ async fn demo_cache_key(path: String) -> Result<String, String> {
         // v3: motion frames now carry viewPunch (m_pCameraServices.
         // m_vecCsViewPunchAngle) + air (m_fFlags bit 0) for the 1:1 POV camera.
         // v4: rounds now carry propBreaks (breakable prop destruction events).
-        Ok(format!("demo-sha256-v4|{}", hex))
+        // v5: rounds also carry knifeAttacks (knife swing presses for the
+        // viewmodel); v4 caches lack them.
+        Ok(format!("demo-sha256-v5|{}", hex))
     })
     .await
     .map_err(|e| e.to_string())?

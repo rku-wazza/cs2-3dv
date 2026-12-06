@@ -8886,7 +8886,7 @@ export const MAP_PROP_TABLE: Record<string, {
     348.500092,
     0
    ],
-   "corr": -90,
+   "corr": 270,
    "classname": "prop_dynamic"
   },
   {
@@ -8991,7 +8991,7 @@ export const MAP_PROP_TABLE: Record<string, {
     258.500122,
     0
    ],
-   "corr": -90,
+   "corr": 90,
    "classname": "prop_dynamic"
   },
   {
@@ -9006,7 +9006,7 @@ export const MAP_PROP_TABLE: Record<string, {
     271.5,
     0
    ],
-   "corr": -90,
+   "corr": 90,
    "classname": "prop_dynamic"
   },
   {

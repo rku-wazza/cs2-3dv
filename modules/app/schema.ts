@@ -172,6 +172,17 @@ export interface Round {
   /** Breakable prop destructions in the round (windows, vents, bottles...).
    *  Absent on replays parsed before this existed, so guard with `?? []`. */
   propBreaks?: PropBreak[]
+  /** Knife attack presses this round (drives the viewmodel's swing
+   *  animation). Absent on older replays, so guard with `?? []`. */
+  knifeAttacks?: KnifeAttack[]
+}
+
+/** A knife attack press by a player; `t` is seconds since the round freeze
+ *  start. The demo records the press (weapon_fire) but not which swing
+ *  variant the game picked, so the viewer plays a representative clip. */
+export interface KnifeAttack {
+  t: number
+  steamId: string
 }
 
 /** A breakable prop entity destroyed during the round. `t` is seconds since

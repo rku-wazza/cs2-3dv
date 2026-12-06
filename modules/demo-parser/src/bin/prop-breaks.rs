@@ -41,7 +41,7 @@ impl Br {
             }
             let cls = if idx > 0 { ctx.entities().get_by_index(idx as usize).ok().map(|e| e.class().name().to_string()).unwrap_or_default() } else { String::new() };
             if cls.contains("Prop") || cls.contains("Breakable") || cls.contains("Window") || cls.contains("Door") {
-                BREAKS.with(|b| b.borrow_mut().push((ctx.tick(), format!("{cls}|{pos}"), idx)));
+                BREAKS.with(|b| b.borrow_mut().push((ctx.tick(), format!("tick={} {cls}|{pos}", ctx.tick()), idx)));
             }
         }
         Ok(())
