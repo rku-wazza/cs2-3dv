@@ -122,7 +122,10 @@ async fn demo_cache_key(path: String) -> Result<String, String> {
         // v4: rounds now carry propBreaks (breakable prop destruction events).
         // v5: rounds also carry knifeAttacks (knife swing presses for the
         // viewmodel); v4 caches lack them.
-        Ok(format!("demo-sha256-v5|{}", hex))
+        // v6: propBreaks now also come from mid-round deletions of breakable
+        // entities in the entity stream (GOTV demos whose build fires
+        // neither break_* events nor entity_killed); v5 caches lack them.
+        Ok(format!("demo-sha256-v6|{}", hex))
     })
     .await
     .map_err(|e| e.to_string())?

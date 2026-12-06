@@ -159,6 +159,10 @@ pub(crate) struct Collector {
     /// break_prop game events, positioned via the destroyed entity's
     /// CBodyComponent cell origin. Deduped at assembly.
     pub(crate) prop_breaks: Vec<(u32, f64, f64, f64)>,
+    /// This tick's breakable-entity deletions (see on_entity), flushed in
+    /// on_tick_end: ticks that delete a whole map's worth at once are the
+    /// server's round-boundary cleanup, not a break.
+    del_buf: Vec<(u32, f64, f64, f64)>,
     /// Knife attack presses (weapon_fire of weapon_knife*): (tick, steamId).
     /// The demo has no swing-animation event; the viewer plays a knife clip
     /// on each press.
@@ -431,8 +435,41 @@ impl Collector {
         Ok(())
     }
 
+    // Breakables that break mid-round delete themselves from the entity
+    // stream (vent, window panels, doors — CDynamicProp/CBreakable/CPhysicsProp
+    // classes). GOTV demos of some builds also fire entity_killed for the
+    // same break (deduped at assembly by the tick+pos key); others, like the
+    // Valve-server matches, fire neither — this observer is what catches them.
+    #[on_entity]
+    fn on_entity(&mut self, ctx: &Context, event: EntityEvents, entity: &Entity) -> ObserverResult {
+        if event != EntityEvents::Deleted {
+            return Ok(());
+        }
+        let name = entity.class().name();
+        let is_breakable = ["BreakableProp", "FuncBreakable", "PhysicsProp", "PropDoor",
+            "Breakable", "Window", "Door", "DynamicProp"]
+            .iter()
+            .any(|k| name.contains(k));
+        if !is_breakable {
+            return Ok(());
+        }
+        let x = round1(world_coord(entity, "CBodyComponent.m_cellX", "CBodyComponent.m_vecX"));
+        let y = round1(world_coord(entity, "CBodyComponent.m_cellY", "CBodyComponent.m_vecY"));
+        let z = round1(world_coord(entity, "CBodyComponent.m_cellZ", "CBodyComponent.m_vecZ"));
+        self.del_buf.push((ctx.tick(), x, y, z));
+        Ok(())
+    }
+
     #[on_tick_end]
     fn on_tick_end(&mut self, ctx: &Context) -> ObserverResult {
+        // Flush this tick's breakable deletions: a handful at once is a
+        // break (or a few in one explosion); dozens at one tick is the
+        // server deleting the map's props at a round boundary — skip that.
+        if self.del_buf.len() > 6 {
+            self.del_buf.clear();
+        } else {
+            self.prop_breaks.append(&mut self.del_buf);
+        }
         // Jump/land transitions from the pawn's on-ground flag (the demo has no
         // jump game event) and periodic animation-state samples.
         let tick = ctx.tick();
