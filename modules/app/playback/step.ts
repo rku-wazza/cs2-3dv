@@ -71,6 +71,7 @@ export function createPlaybackStep(deps: PlaybackStepDeps): (now: number) => voi
     if(api) propsGroup=api.scene.getObjectByName('map-props')??null
     if(propsGroup) resetPropBreaks(propsGroup)
   }
+  console.log(`[prop-breaks] round ${activeRound.number ?? '?'}: ${activeRound.propBreaks?.length ?? 0} break events`)
   const watchedDeaths=cameraMode==='pov'&&followId?activeRound.events.filter((event):event is KillEvent=>event.type==='kill'&&event.victimSteamId===followId&&!!event.attackerSteamId).sort((a,b)=>a.t-b.t):[]
   let deathIndex=watchedDeaths.findIndex(event=>event.t>timeRef.current)
   if(deathIndex<0)deathIndex=watchedDeaths.length

@@ -69,8 +69,11 @@ function qangleRotation(pitchDeg: number, yawDeg: number, rollDeg: number): THRE
 }
 
 /** Load a map's entity prop models and place them at their entity
- * transforms. Returns a Group to add INTO the map object (before material
- * conversion / collision merging), or null when the map has no prop table. */
+ * transforms. Returns a Group for the SCENE (NOT the map object — the
+ * chunk PVS rewrites mesh.visible on the meshes it tracks, which would
+ * resurrect break-hidden panels; see applyPropBreaks). The caller runs
+ * convertMapMaterial on its meshes so the baked lighting still matches
+ * the map. Null when the map has no prop table. */
 export async function loadMapProps(
   map: string,
   makeGltfLoader: () => { loadAsync: (url: string) => Promise<{ scene: THREE.Object3D }> },
@@ -89,6 +92,11 @@ export async function loadMapProps(
       const root = gltf.scene
       root.name = `prop:${i}`
       root.userData.mapProp = inst
+      // *_remainder models are the broken-state pieces (jagged top-edge
+      // planks): hidden until a break event reveals them.
+      const remainder = inst.model.includes('_remainder')
+      root.userData.remainder = remainder
+      root.visible = !remainder
       root.position.set(inst.game[0], inst.game[2], -inst.game[1])
       root.quaternion.setFromRotationMatrix(
         qangleRotation(inst.angles[0], inst.angles[1] + inst.corr, inst.angles[2]))
@@ -109,34 +117,45 @@ export async function loadMapProps(
 // The break event position is the destroyed entity's origin, which matches
 // the placement origins to a fraction of a unit — but physics props can be
 // pushed around before dying, so keep a little slack. Tight enough that one
-// panel's break never hides its neighbours (the market panels sit ~31 game
-// units apart).
+// panel's break never hides its neighbours. Remainders sit ±32 game units
+// from their breakable panel's origin (the jagged top corners of the pane),
+// so they get their own, larger reveal radius.
 const GAME_BREAK_RADIUS = 16
+const REMAINDER_REVEAL_RADIUS = 40
 
-/** Hide the prop instances broken at or before playback time `t` (seconds
- * since round freeze start). Call on every playback tick; it only hides,
- * never un-hides (a prop stays broken for the rest of the round). */
+/** Apply the breaks at or before playback time `t` (seconds since round
+ * freeze start): breakable panels HIDE, their broken-state *_remainder
+ * pieces REVEAL. Call on every playback tick; each direction is one-way
+ * within a round. Logs each match once (round-load counts are logged in
+ * playback/step.ts). */
 export function applyPropBreaks(group: THREE.Object3D | null, breaks: PropBreak[] | undefined, t: number) {
   if (!group || !breaks?.length) return
   for (const root of group.children) {
-    if (root.visible === false) continue
     const inst = (root.userData as { mapProp?: MapPropInstance }).mapProp
     if (!inst) continue
+    const remainder = (root.userData as { remainder?: boolean }).remainder === true
+    // Already in the post-break state for this root — one-way per round.
+    if (root.visible === remainder) continue
     for (const b of breaks) {
       if (b.t > t) continue
       const dx = b.x - inst.game[0]
       const dy = b.y - inst.game[1]
       const dz = b.z - inst.game[2]
-      if (dx * dx + dy * dy + dz * dz < GAME_BREAK_RADIUS * GAME_BREAK_RADIUS) {
-        root.visible = false
+      const r = remainder ? REMAINDER_REVEAL_RADIUS : GAME_BREAK_RADIUS
+      if (dx * dx + dy * dy + dz * dz < r * r) {
+        root.visible = remainder
+        console.log(`[prop-breaks] ${inst.model} ${remainder ? 'revealed' : 'hidden'} @t=${b.t} (${b.x},${b.y},${b.z})`)
         break
       }
     }
   }
 }
 
-/** Restore every prop instance (new round / seek backwards). */
+/** Restore every prop instance to its pre-break state (new round / seek
+ * backwards): panels visible, remainder pieces hidden. */
 export function resetPropBreaks(group: THREE.Object3D | null) {
   if (!group) return
-  for (const root of group.children) root.visible = true
+  for (const root of group.children) {
+    root.visible = (root.userData as { remainder?: boolean }).remainder !== true
+  }
 }

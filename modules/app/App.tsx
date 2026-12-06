@@ -868,11 +868,21 @@ function App() {
     }
     if (api.collisionMesh) { api.scene.remove(api.collisionMesh); api.collisionMesh.geometry.dispose(); (api.collisionMesh.material as THREE.Material).dispose(); api.collisionMesh = null }
     if (api.mesh) { const old=api.mesh;api.scene.remove(old);disposeMap(old);api.mesh = null }
+    const oldProps = api.scene.getObjectByName('map-props')
+    if (oldProps) { api.scene.remove(oldProps); disposeMap(oldProps) }
     let cancelled = false
+    // Break-linked prop panels (vent covers, window shutters, remainders)
+    // live OUTSIDE the map object: chunkMapMeshes hands their meshes to the
+    // chunk PVS / detail cull, which rewrite mesh.visible — resurrecting
+    // panels applyPropBreaks hid. They keep their baked look (converted
+    // below, like the map meshes) but stay out of the collision merge and
+    // the chunk/PVS/detail pipelines.
+    let propsGroup: THREE.Group | null = null
     const finishMap = (object: THREE.Object3D) => {
       if (cancelled) { disposeMap(object); api.collisionMesh?.geometry.dispose(); return }
       api.scene.add(object)
       api.mesh = object
+      if (propsGroup) api.scene.add(propsGroup)
       // The query-only collision mesh (never rendered) rides along.
       if (api.collisionMesh) api.scene.add(api.collisionMesh)
       // Tighten the camera far plane to the loaded map's bounds: the default
@@ -905,12 +915,8 @@ function App() {
       const gltf = await new Promise<GLTF>((resolve, reject) =>
         makeGltfLoader().parse(buffer, '', resolve, reject))
       const object = gltf.scene
-      // Breakable prop panels (wall-hole vents, market window shutters) are
-      // prop model entities the world GLB export omits — add their instances
-      // before material conversion so they bake + collide like the map.
       try {
-        const props = await loadMapProps(replaySummary.map, makeGltfLoader)
-        if (props) object.add(props)
+        propsGroup = await loadMapProps(replaySummary.map, makeGltfLoader)
       } catch (e) { console.warn('[map-props] load failed', e) }
       // The packed GLB carries real tiled albedo textures (WebP) per material.
       // GLTFLoader gives MeshStandardMaterial; lighting is baked per-vertex
@@ -924,6 +930,15 @@ function App() {
       // forcing DoubleSide made the GPU shade every backface of 1M+ tris.
       object.updateMatrixWorld(true)
       const bakeLights = findMapLights(api.scene)
+      // The break-linked props bake the same vertex lighting as the map so
+      // their look matches (they just skip the chunk/PVS/collision merges).
+      if (propsGroup) {
+        propsGroup.updateMatrixWorld(true)
+        propsGroup.traverse(child => {
+          const mesh = child as THREE.Mesh
+          if (mesh.isMesh) convertMapMaterial(mesh, bakeLights)
+        })
+      }
       // Solid collision: merge every opaque mesh into ONE invisible mesh with
       // a single MeshBVH, so label + audio occlusion rays traverse one BVH
       // instead of looping over 240+ child meshes per query. Transparent,
