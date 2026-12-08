@@ -31,7 +31,29 @@ const tableOnly = process.argv.includes('--table-only')
 const maps = process.argv.slice(2).filter(a => !a.startsWith('--')).length
   ? process.argv.slice(2).filter(a => !a.startsWith('--'))
   : ALL_MAPS
+
+// Per-map merge: read the GENERATED table file and keep every map key this
+// run does not touch. Without this, running the script for one map (e.g.
+// `node build-props.mjs de_inferno`) wiped the other six maps' entries —
+// the table only ever carried the CLI subset (three whole prop kits lost).
+const DATA_PATH = 'modules/app/scene/mapPropsData.ts'
+function readExistingTable() {
+  try {
+    const text = fs.readFileSync(DATA_PATH, 'utf8')
+    const at = text.indexOf('= ', text.indexOf('MAP_PROP_TABLE'))
+    const json = text.slice(at + 2).trim().replace(/;?\s*$/, '')
+    return JSON.parse(json)
+  } catch (e) {
+    console.log('[table] no existing MAP_PROP_TABLE readable — starting empty (' + e.message + ')')
+    return {}
+  }
+}
+const existing = readExistingTable()
 const table = {}
+// any map this run does not regenerate keeps its previous placements
+for (const k of Object.keys(existing)) {
+  if (!maps.includes(k)) table[k] = existing[k]
+}
 
 // Entities that exist in the hammer file but are NOT placed in competitive
 // mode — the decompile can't tell game modes apart, so these retake-mode

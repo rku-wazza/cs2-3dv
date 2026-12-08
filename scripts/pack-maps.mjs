@@ -30,8 +30,8 @@
  */
 import { NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS, KHRMeshQuantization, EXTMeshoptCompression, EXTTextureWebP } from '@gltf-transform/extensions'
-import { dedup, prune, flatten, join, weld, transformMesh, clearNodeTransform, meshopt, getBounds } from '@gltf-transform/functions'
-import { MeshoptEncoder } from 'meshoptimizer'
+import { dedup, prune, flatten, join, weld, transformMesh, clearNodeTransform, meshopt, getBounds, simplifyPrimitive } from '@gltf-transform/functions'
+import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer'
 import sharp from 'sharp'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -46,6 +46,16 @@ const OUT_DIR = new URL('../assets/maps/', import.meta.url).pathname
 const SCALE = 39.3701 // Source inches per glTF metre (VRF exports 1 inch = 0.0254)
 const TEX_MAX = 128        // longest texture side for opaque albedos
 const TEX_MAX_MASK = 256   // alpha-tested cutouts (foliage/gates): 128px disintegrates thin leaves
+
+// Two-layer blend materials (csgo_environment_blend etc.) are composited at
+// PACK time into one albedo: Layer 2 (the moss/tile overlay) is masked over
+// Layer 1 by Layer 2's own heightmap around g_flHeightMapZeroPoint2. Source
+// evaluates the same blend per texel, so a texture-space composite is exact
+// for the shared UV set, costs nothing at runtime, and keeps ONE texture and
+// ONE opaque material per blend vmat.
+const SIMPLIFY_MIN_TRIS = +(process.env.SIMPLIFY_MIN_TRIS || 1200)
+const SIMPLIFY_RATIO = +(process.env.SIMPLIFY_RATIO || 0.34)
+const SIMPLIFY_ERROR = +(process.env.SIMPLIFY_ERROR || 0.04)
 
 // vmat color keys, collected verbatim from decompiled CS2 vmats:
 //   csgo_complex (model tint):    g_vColorTint + F_TINT_MASK/TextureTintMask
@@ -91,7 +101,7 @@ const MATERIAL_FALLBACKS = {
 }
 
 const vmatCache = new Map()   // vmat path -> {solid:[r,g,b]} | {texPath,tint,layerTint,decal,alphaTest}
-let bakeStats = { solid: 0, textured: 0, missing: 0, novmats: 0 }
+let bakeStats = { solid: 0, textured: 0, missing: 0, novmats: 0, blend: 0 }
 
 function parseVec(s) {
   const m = s.match(/\[\s*([^\]]+)\]/)
@@ -152,13 +162,23 @@ function loadVmat(rel) {
     const tint1 = vmatVec(text, 'g_vTextureColorTint1')
     const tint2 = vmatVec(text, 'g_vTextureColorTint2')
     const translucent = /"F_TRANSLUCENT"\s+"1"/.test(text)
+    // csgo_environment_blend / csgo_grass_blend composite TWO albedo layers.
+    // TextureColor1/2 are complete, already-coloured stone/moss/tile textures
+    // and g_vTextureColorTint1/2 are per-layer multipliers the shader applies
+    // THROUGH the layer mask — multiplying a whole surface by them (as a
+    // single-layer material) painted Inferno's tile floors crimson and left
+    // Ancient's moss walls flat. Blend vmats therefore keep their textures
+    // untinted and are composited into one albedo below.
+    const isBlend = /_blend\b/i.test(shader)
     // alpha-tested surfaces (foliage cards, grates): MASK mode renders the
-    // texture's own alpha instead of translucent blending. Read the actual
-    // vmat flags (F_ALPHA_TEST / g_flAlphaTestReference) — filename regexes
-    // alone miss alpha-tested materials like gates and roll-up doors.
+    // texture's own alpha instead of translucent blending. Only the vmat's own
+    // flags decide it: blend shaders use their alpha channel as a blend/ground
+    // weight, so a filename match ("_grass_blend") must never turn them into
+    // cutouts — that punched see-through holes through every blended wall.
     const alphaRef = vmatFloat(text, 'g_flAlphaTestReference')
-    const alphaTest = alphaRef != null || /"F_ALPHA_TEST"\s+"1"/.test(text)
-      || /vegetation|foliage/i.test(shader) || /foliage|grass|grate/i.test(rel)
+    const alphaTest = /"F_ALPHA_TEST"\s+"1"/.test(text)
+      || (!isBlend && alphaRef != null)
+      || /vegetation|foliage/i.test(shader)
     // layer decals (bombsite letters, road striping): TextureColor is the
     // alpha MASK, the actual color is the TextureLayer1Color vector. Same
     // shape when TextureColor itself is a vector (e.g. puddles).
@@ -179,10 +199,32 @@ function loadVmat(rel) {
     const gT1 = text.match(/"g_tColor1"\s+"([^"\n]+)"/)?.[1]
     const refs = []
     if (tCol && /\.(png|tga|psd|vtex)$/i.test(tCol)) refs.push({ ref: tCol, tint: tint.slice(0, 3) })
-    if (tCol1 && /\.(png|tga|psd|vtex)$/i.test(tCol1)) refs.push({ ref: tCol1, tint: (tint1 ?? tint).slice(0, 3) })
-    if (tCol2 && /\.(png|tga|psd|vtex)$/i.test(tCol2)) refs.push({ ref: tCol2, tint: (tint2 ?? tint).slice(0, 3) })
+    // blend layer tints are per-layer multipliers applied through the layer
+    // mask; on their own they only discolour the layer (see isBlend above)
+    const WHITE = [1, 1, 1]
+    if (tCol1 && /\.(png|tga|psd|vtex)$/i.test(tCol1)) refs.push({ ref: tCol1, tint: isBlend ? WHITE : (tint1 ?? tint).slice(0, 3) })
+    if (tCol2 && /\.(png|tga|psd|vtex)$/i.test(tCol2)) refs.push({ ref: tCol2, tint: isBlend ? WHITE : (tint2 ?? tint).slice(0, 3) })
     if (gT && /\.(png|tga|psd|vtex)$/i.test(gT)) refs.push({ ref: gT, tint: tint.slice(0, 3) })
     if (gT1 && /\.(png|tga|psd|vtex)$/i.test(gT1)) refs.push({ ref: gT1, tint: (tint1 ?? tint).slice(0, 3) })
+    // Blend vmat with both layers resolvable: composite Layer 2 over Layer 1
+    // with Layer 2's height map as the mask (see blendLayers below).
+    if (isBlend && tCol1 && tCol2) {
+      const l1 = resolveTexturePath(tCol1, path.dirname(p))
+      const l2 = tCol1 === tCol2 ? null : resolveTexturePath(tCol2, path.dirname(p))
+      if (l1 && l2) {
+        const hRef = text.match(/"TextureHeight2"\s+"([^"\n]+)"/)?.[1]
+        const h2 = hRef ? resolveTexturePath(hRef, path.dirname(p)) : null
+        out = {
+          texPath: l1, layers: [l1, l2], height2: h2,
+          heightZero: vmatFloat(text, 'g_flHeightMapZeroPoint2') ?? 0.5,
+          heightSoft: Math.max(0.02, vmatFloat(text, 'g_flBorderSoftness2') ?? 0.12),
+          decal: false, alphaTest: false, alphaCutoff: 0.5,
+        }
+        bakeStats.textured++
+        vmatCache.set(rel, out)
+        return out
+      }
+    }
     let texPath = null
     let chosen = null
     for (const r of refs) {
@@ -290,8 +332,11 @@ async function webpFromPng(pngPath, flatRgb, mask) {
             }
           }
           const o = (oy * ow + ox) * 4
-          const aAvg = acc[3] / n          // mean alpha, 0..1
-          out[o + 3] = Math.round(aAvg * 255)
+          // acc[3] sums the 0..255 alpha bytes, so the mean is ALREADY 0..255
+          // (the old *255 here overflowed every cutout to opaque and turned
+          // alpha-tested walls/foliage into solid cards).
+          const aAvg = acc[3] / n
+          out[o + 3] = Math.round(aAvg)
           if (acc[3] > 0) {
             // un-premultiply: mean premul color (acc/n, rgb·a scale 0..255)
             // divided by mean alpha (acc[3]/n/255) -> rgb * 255 / acc[3]
@@ -305,6 +350,34 @@ async function webpFromPng(pngPath, flatRgb, mask) {
     }
   }
   return resize(sharp(pngPath)).webp({ quality: 70 }).toBuffer()
+}
+
+// Composite a two-layer blend vmat into ONE albedo texture.
+// Source's csgo_environment_blend draws Layer 1 everywhere and masks Layer 2
+// in with Layer 2's height map somewhere around g_flHeightMapZeroPoint2, so a
+// per-texel mix at pack time reproduces the painted result exactly (both
+// layers sample the same UVs). Layer 2's own RGB stays untouched.
+async function blendLayers(l1, l2, h2, zero, soft) {
+  const w = TEX_MAX, h = TEX_MAX
+  const layer1 = await sharp(l1).resize({ width: w, height: h, fit: 'fill' }).removeAlpha().raw().toBuffer()
+  const layer2 = await sharp(l2).resize({ width: w, height: h, fit: 'fill' }).removeAlpha().raw().toBuffer()
+  let mask = null
+  if (h2) {
+    const hm = await sharp(h2).resize({ width: w, height: h, fit: 'fill' }).greyscale().raw().toBuffer()
+    mask = new Float32Array(w * h)
+    const lo = Math.max(0, zero - soft), hi = Math.min(1, zero + soft)
+    for (let i = 0; i < w * h; i++) {
+      const t = (hm[i] / 255 - lo) / Math.max(1e-4, hi - lo)
+      const s = Math.max(0, Math.min(1, t))
+      mask[i] = s * s * (3 - 2 * s)
+    }
+  }
+  const out = Buffer.alloc(w * h * 3)
+  for (let i = 0; i < w * h; i++) {
+    const a = mask ? mask[i] : 0.5
+    for (let k = 0; k < 3; k++) out[i * 3 + k] = Math.round(layer1[i * 3 + k] * (1 - a) + layer2[i * 3 + k] * a)
+  }
+  return sharp(out, { raw: { width: w, height: h, channels: 3 } }).webp({ quality: 74 }).toBuffer()
 }
 
 async function getDocMaterial(doc, matCache, texCache, rel, mat) {
@@ -321,6 +394,23 @@ async function getDocMaterial(doc, matCache, texCache, rel, mat) {
     // textured: one shared WebP texture per resolved PNG (+ tint variant)
     // All vmat color vectors are 0..1 sRGB floats (parseVec): convert to
     // 0..255 bytes for texture pixels and srgbToLinear(bytes) for factors.
+    if (mat.layers) {
+      // pre-composited two-layer blend albedo (no tint: the layers are
+      // already full-colour and Source tints them per-layer, not globally)
+      const key = 'blend|' + mat.layers.join('|') + '|' + (mat.height2 ?? '')
+      let tex = texCache.get(key)
+      if (!tex) {
+        const buf = await blendLayers(mat.layers[0], mat.layers[1], mat.height2, mat.heightZero, mat.heightSoft)
+        tex = doc.createTexture(name).setImage(new Uint8Array(buf)).setMimeType('image/webp')
+        texCache.set(key, tex)
+      }
+      bakeStats.blend++
+      m.setBaseColorTexture(tex)
+      const info = m.getBaseColorTextureInfo()
+      info.setWrapS(10497).setWrapT(10497) // REPEAT — Source UVs assume wrapping
+      matCache.set(rel, m)
+      return m
+    }
     const tint = mat.layerTint ?? mat.tint
     const key = mat.texPath + '|' + (mat.layerTint ? tint.join(',') : '') + '|' + (mat.alphaTest ? 'mask' : 'op')
     let tex = texCache.get(key)
@@ -428,6 +518,38 @@ function trimCanopyTriangles(doc, map) {
   console.log(`[foliage] de_ancient: kept ${kept} / dropped ${dropped} canopy triangles outside the playable rect`)
 }
 
+// Determinant of a glTF column-major 4x4 (upper-left 3x3): < 0 means the
+// placement mirrors, which flips triangle winding once baked into vertices.
+function matrixDeterminant(m) {
+  return m[0] * (m[5] * m[10] - m[6] * m[9])
+    - m[4] * (m[1] * m[10] - m[2] * m[9])
+    + m[8] * (m[1] * m[6] - m[2] * m[5])
+}
+
+// Reverse the index winding of every primitive (i1 <-> i2) so mirrored
+// geometry stays front-facing. Primitives without indices get an explicit
+// reversed index buffer; every vertex attribute is left untouched.
+function flipWinding(doc, mesh) {
+  const buffer = doc.getRoot().listBuffers()[0] ?? doc.createBuffer()
+  for (const prim of mesh.listPrimitives()) {
+    const pos = prim.getAttribute('POSITION')
+    if (!pos) continue
+    const idx = prim.getIndices()
+    const src = idx ? idx.getArray() : (() => {
+      const a = new Uint32Array(pos.getCount())
+      for (let i = 0; i < a.length; i++) a[i] = i
+      return a
+    })()
+    const out = new Uint32Array(src.length)
+    for (let i = 0; i + 2 < src.length; i += 3) {
+      out[i] = src[i]
+      out[i + 1] = src[i + 2]
+      out[i + 2] = src[i + 1]
+    }
+    prim.setIndices(doc.createAccessor().setArray(out).setType('SCALAR').setBuffer(buffer))
+  }
+}
+
 const args = process.argv.slice(2)
 const mapDirs = args.length
   ? args.map(a => path.join(EXPORT_ROOT, path.basename(a)))
@@ -518,6 +640,13 @@ for (const mapDir of mapDirs) {
       continue
     }
     baked.add(mesh)
+    // Mirrored node placements (negative determinant — flipped prop copies,
+    // mirrored hammer_mesh chunks) invert the triangle winding once baked
+    // into the vertices, so the geometry renders inside-out under
+    // THREE.FrontSide and props look see-through from outside but solid from
+    // within. Reverse every triangle's index order BEFORE applying the
+    // matrix; transformMesh's normal matrix already flips the normals.
+    if (matrixDeterminant(matrix) < 0) flipWinding(doc, mesh)
     // Bake the node placement into the vertices BEFORE clearing it: the old
     // order clearNodeTransform(node) -> transformMesh(mesh, M) DROPPED the
     // placement matrix entirely, collapsing every entity/hammer_mesh chunk
@@ -529,91 +658,70 @@ for (const mapDir of mapDirs) {
   trimCanopyTriangles(doc, map)
 
   // Keep position + uv + normal + COLOR_0; drop everything else.
-  // COLOR_0 is the export's per-vertex paint (tint/dirt darkening, and the
-  // blend-weight channel for csgo_environment_blend materials) — it is NOT
-  // unused: the runtime bake multiplies it into the vertex light, so the
-  // game's vertex-painted dirt patches survive. Normalize to linear-float
-  // VEC3 (the export stores normalized-u8/VEC4 in sRGB) so the runtime sees
-  // a consistent attribute and gltf join()/weld() never choke on mixed types.
-  //
-  // BUT Source2's foliage/decals shaders use COLOR_0 channels as SHADER DATA,
-  // not paint: de_ancient's tree/underbrush cards store (R, 0, R, A=R) —
-  // alpha/wind data in R, ZERO in G. Multiplying that into albedo renders
-  // every card magenta/black. Real paint is near-neutral; shader data is not.
-  // Probe every vertex first: keep the attribute only if it is paint-like
-  // (alpha ~1 everywhere, channels within a neutral band of each other).
+  // COLOR_0 is the export's per-vertex paint (dirt/tint darkening) and the
+  // runtime bake multiplies it into the vertex light, so the game's painted
+  // weathering survives. Source2's foliage/underbrush shaders, however, store
+  // SHADER DATA in the same attribute — de_ancient's tree cards are (R, 0, R,
+  // A=R): wind/alpha data with a ZERO green channel — and multiplying that
+  // into albedo renders every card magenta/black.
+  // The decision is therefore made PER PRIMITIVE. The previous whole-map
+  // probe stripped COLOR_0 from every wall and floor as soon as it met one
+  // foliage card, which is what left Ancient's walls flat pale and Inferno's
+  // surfaces unweathered.
   {
-    let paintLike = true
-    let probed = 0
-    const hi = new Float64Array(3).fill(-1)
-    const lo = new Float64Array(3).fill(1e9)
-    for (const mesh of root.listMeshes()) {
-      for (const prim of mesh.listPrimitives()) {
-        const c = prim.getAttribute('COLOR_0')
-        if (!c) continue
-        const n = c.getCount()
-        const el = new Float32Array(4)
-        for (let i = 0; i < n; i++) {
-          c.getElement(i, el)
-          probed++
-          if (el[3] < 0.9) { paintLike = false; break }
-          for (let k = 0; k < 3; k++) {
-            const v = el[k]
-            if (v > 0.04) { if (v > hi[k]) hi[k] = v; if (v < lo[k]) lo[k] = v }
-          }
-        }
-        if (!paintLike) break
-      }
-      if (!paintLike) break
-    }
-    if (probed > 0) {
-      // cross-channel neutrality: channels that carry data must stay in band
-      for (let a = 0; a < 3 && paintLike; a++) {
-        if (hi[a] <= 0.04) continue
-        for (let b = 0; b < 3; b++) {
-          if (b === a || hi[b] <= 0.04) continue
-          const ratio = (lo[a] <= lo[b] ? lo[a] / hi[b] : lo[b] / hi[a])
-          if (ratio < 0.72) { paintLike = false; break }
-        }
-      }
-    }
-    console.log(`[color0] paintLike=${paintLike} (probed ${probed} verts; hi=[${[...hi].map(v=>v.toFixed(2))}], lo=[${[...lo].map(v=>v.toFixed(2))}])`)
     const buffer = root.listBuffers()[0] ?? doc.createBuffer()
+    let kept = 0, stripped = 0, white = 0
+    const el = new Float32Array(4)
     for (const mesh of root.listMeshes()) {
       for (const prim of mesh.listPrimitives()) {
         const pos = prim.getAttribute('POSITION')
         const n = pos ? pos.getCount() : 0
-        let c = prim.getAttribute('COLOR_0')
-        if (paintLike) {
-          if (c) {
+        const c = prim.getAttribute('COLOR_0')
+        if (c && n) {
+          // Sample up to 4096 spread-out vertices: real paint has alpha ~1
+          // everywhere and non-zero, correlated channels; shader data is
+          // either transparent-ish (alpha < 1) or has a dead channel.
+          const step = Math.max(1, Math.floor(n / 4096))
+          let alphaMin = 1, zeroGreen = 0, rMax = 0, bMax = 0, count = 0
+          for (let i = 0; i < n; i += step) {
+            c.getElement(i, el)
+            count++
+            if (el[3] < alphaMin) alphaMin = el[3]
+            if (el[1] < 0.02) zeroGreen++
+            if (el[0] > rMax) rMax = el[0]
+            if (el[2] > bMax) bMax = el[2]
+          }
+          const shaderData = alphaMin < 0.9
+            || (count > 0 && zeroGreen / count > 0.5 && (rMax > 0.05 || bMax > 0.05))
+          if (shaderData) {
+            // cutout/decal shader data: drop it rather than tint the albedo
+            prim.setAttribute('COLOR_0', null)
+            stripped++
+          } else {
             // getElement(i, target) decodes one element (normalized-u8 included)
             // into target — 0..1 sRGB floats either way; convert to linear.
             const arr = new Float32Array(n * 3)
-            const el = new Float32Array(4)
             for (let i = 0; i < n; i++) {
               c.getElement(i, el)
-              const r = Math.max(0, Math.min(255, Math.round(el[0] * 255)))
-              const g = Math.max(0, Math.min(255, Math.round(el[1] * 255)))
-              const b = Math.max(0, Math.min(255, Math.round(el[2] * 255)))
-              arr[i * 3] = srgbToLinear(r); arr[i * 3 + 1] = srgbToLinear(g); arr[i * 3 + 2] = srgbToLinear(b)
+              arr[i * 3] = srgbToLinear(Math.max(0, Math.min(255, Math.round(el[0] * 255))))
+              arr[i * 3 + 1] = srgbToLinear(Math.max(0, Math.min(255, Math.round(el[1] * 255))))
+              arr[i * 3 + 2] = srgbToLinear(Math.max(0, Math.min(255, Math.round(el[2] * 255))))
             }
             prim.setAttribute('COLOR_0', doc.createAccessor().setArray(arr).setType('VEC3').setBuffer(buffer))
-          } else if (n) {
-            // no vertex paint: white so join() sees a uniform attribute set
-            // (Float32Array is zero-initialized — an un-filled attribute would
-            // multiply the whole mesh black at runtime!)
-            const arr = new Float32Array(n * 3).fill(1)
-            prim.setAttribute('COLOR_0', doc.createAccessor().setArray(arr).setType('VEC3').setBuffer(buffer))
+            kept++
           }
-        } else if (c) {
-          // shader data, not paint: strip everywhere so join() stays uniform
-          prim.setAttribute('COLOR_0', null)
+        } else if (n) {
+          // no vertex paint: white (a zero-filled attribute would multiply the
+          // whole mesh black at runtime)
+          prim.setAttribute('COLOR_0', doc.createAccessor().setArray(new Float32Array(n * 3).fill(1)).setType('VEC3').setBuffer(buffer))
+          white++
         }
         for (const name of ['TEXCOORD_1', 'TEXCOORD_2', '_TEXCOORD_4', 'TANGENT', 'JOINTS_0', 'WEIGHTS_0']) {
           prim.setAttribute(name, null)
         }
       }
     }
+    console.log(`[color0] ${map}: painted=${kept} shader-data-stripped=${stripped} white=${white}`)
   }
 
   doc.createExtension(EXTTextureWebP)
@@ -635,6 +743,35 @@ for (const mapDir of mapDirs) {
   const blenderMode = process.env.BLENDER_CHECK === '1'
   await doc.transform(weld({ tolerance: 0.0001 }))
   roofAudit('post-weld')
+
+  // Meshopt simplification of the dense decorative meshes. The VRF world
+  // export ships every faceset as its own high-poly mesh (de_inferno 8.3M
+  // tris, de_ancient 9.0M vs de_mirage 1.2M), which no GPU rasterises at
+  // 60 fps with baked vertex light. Cut the large non-cutout meshes to ~1/3
+  // of their triangles with a tight error bound so silhouettes and walkable
+  // geometry survive; alpha-tested foliage cards and small props are left
+  // untouched (they are cheap and simplification eats their leaf outlines).
+  if (!blenderMode && !process.env.NO_SIMPLIFY) {
+    await MeshoptSimplifier.ready
+    let triBefore = 0, triAfter = 0, simplified = 0
+    for (const mesh of root.listMeshes()) {
+      for (const prim of [...mesh.listPrimitives()]) {
+        const idx = prim.getIndices()
+        if (!idx) continue
+        const tris = idx.getCount() / 3
+        triBefore += tris
+        if (tris < SIMPLIFY_MIN_TRIS || prim.getMaterial()?.getAlphaMode() === 'MASK') {
+          triAfter += tris
+          continue
+        }
+        simplifyPrimitive(prim, { simplifier: MeshoptSimplifier, ratio: SIMPLIFY_RATIO, error: SIMPLIFY_ERROR })
+        const after = prim.getIndices()
+        triAfter += after ? after.getCount() / 3 : 0
+        simplified++
+      }
+    }
+    console.log(`[simplify] ${map}: ${simplified} prims, ${(triBefore / 1e6).toFixed(2)}M -> ${(triAfter / 1e6).toFixed(2)}M tris`)
+  }
   await doc.transform(join({ keepNamed: false })) // prims sharing a material merge -> one draw call per material
   roofAudit('post-join')
   await doc.transform(
@@ -656,9 +793,9 @@ for (const mapDir of mapDirs) {
 
   const texCount = root.listTextures().length
   const matCount = root.listMaterials().length
-  if (FACESET_MATS) console.log(`[bake] ${map}: solid=${bakeStats.solid} textured=${bakeStats.textured} missing=${bakeStats.missing} no-vmat-prims=${bakeStats.novmats} textures=${texCount} materials=${matCount}`)
+  if (FACESET_MATS) console.log(`[bake] ${map}: solid=${bakeStats.solid} textured=${bakeStats.textured} missing=${bakeStats.missing} no-vmat-prims=${bakeStats.novmats} textures=${texCount} materials=${matCount} blend-two-layer=${bakeStats.blend}`)
   if (bakeStats.missingList?.length) console.log('[bake-missing]', [...new Set(bakeStats.missingList)].length, 'unique;', bakeStats.missingList.slice(0, 8))
-  bakeStats = { solid: 0, textured: 0, missing: 0, novmats: 0 }
+  bakeStats = { solid: 0, textured: 0, missing: 0, novmats: 0, blend: 0 }
 
   // Report the packed bounds in viewer space for the scale-check log.
   const scene = root.listScenes()[0]

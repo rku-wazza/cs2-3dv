@@ -13,6 +13,7 @@
 // viewer_R = C · game_R · C^T. For yaw-only this reduces to a plain
 // rotation.y = yaw, matching the earlier hand-calibrated panels.
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { MAP_PROP_TABLE } from './mapPropsData'
 
 export type MapPropInstance = {
@@ -25,6 +26,19 @@ export type MapPropInstance = {
   /** Entity scales (sx, sy, sz) — omitted when [1, 1, 1]. */
   scale?: [number, number, number]
   classname: string
+}
+
+/** One placed copy inside a per-model InstancedMesh (see loadMapProps). */
+type InstancedProp = {
+  inst: MapPropInstance
+  /** *_remainder piece (revealed by a break instead of hidden). */
+  remainder: boolean
+  mesh: THREE.InstancedMesh
+  index: number
+  /** Current visibility state (mirrors root.visible of the old design). */
+  visible: boolean
+  /** Unmodified instance matrix, restored by resetPropBreaks. */
+  base: THREE.Matrix4
 }
 
 export type PropBreak = {
@@ -75,6 +89,41 @@ function qangleRotation(pitchDeg: number, yawDeg: number, rollDeg: number): THRE
   return out.multiply(GAME_TO_VIEWER_T)
 }
 
+// Props a demo can DESTROY must stay independent objects: applyPropBreaks
+// hides the destroyed panel and reveals its *_remainder pieces, and that
+// visibility is per entity. Everything else is static scenery, and those get
+// merged into world-space meshes grouped by material — de_inferno places 433
+// entity props (89 unique models) that previously cost one draw call per
+// mesh. Merging is safe because the bake bakes into the merged geometry
+// (world-space normals already applied).
+const DYNAMIC_MODEL_RE = /break|_remainder|window|glass|vent|shutter|pane|door|screen|awning|flag|banner|graffiti|chalice|vase|jar|jug|bottle|cup|plate|bowl|pizza|food|watermelon|pumpkin|melon|chicken|bird|fish|bread|cheese|apple|orange/i
+// prop_physics_multiplayer / prop_dynamic cover most of the scenery on
+// Inferno (507 + 113 of the 666 placed entities): they CAN be moved by the
+// physics engine but never are in a demo replay, so they are batched. Only
+// the destroyable/toggleable classes stay independent objects.
+const DYNAMIC_CLASS_RE = /^(func_breakable|prop_door_rotating|prop_dynamic_override)$/i
+/** Spatial cell for merged batches: one mesh per (material, cell) so the
+ * chunk PVS / detail cull still get sensible per-region bounding spheres. */
+const STATIC_CELL_SIZE = 2048
+
+function isDynamicProp(inst: MapPropInstance): boolean {
+  if (inst.model.includes('_remainder')) return true
+  if (DYNAMIC_CLASS_RE.test(inst.classname)) return true
+  return DYNAMIC_MODEL_RE.test(inst.model)
+}
+
+/** Entity placement in viewer space (game -> viewer, metres -> game units). */
+function placementMatrix(inst: MapPropInstance): THREE.Matrix4 {
+  const q = new THREE.Quaternion().setFromRotationMatrix(
+    qangleRotation(inst.angles[0], inst.angles[1], inst.angles[2]).multiply(GLB_TO_ENTITY_BASIS))
+  const s = inst.scale
+  const sc = s
+    ? new THREE.Vector3(s[1] * GAME_UNITS_PER_METRE, s[2] * GAME_UNITS_PER_METRE, s[0] * GAME_UNITS_PER_METRE)
+    : new THREE.Vector3(GAME_UNITS_PER_METRE, GAME_UNITS_PER_METRE, GAME_UNITS_PER_METRE)
+  return new THREE.Matrix4().compose(
+    new THREE.Vector3(inst.game[0], inst.game[2], -inst.game[1]), q, sc)
+}
+
 /** Load a map's entity prop models and place them at their entity
  * transforms. Returns a Group for the SCENE (NOT the map object — the
  * chunk PVS rewrites mesh.visible on the meshes it tracks, which would
@@ -121,37 +170,51 @@ export async function loadMapProps(
       }
     }
   }))
-  await Promise.all(list.map(async (inst, i) => {
+  // Static scenery accumulator: material + spatial cell -> geometries.
+  const batches = new Map<string, { material: THREE.Material; geoms: THREE.BufferGeometry[] }>()
+  const addStatic = (inst: MapPropInstance, template: THREE.Object3D) => {
+    template.updateMatrixWorld(true)
+    const world = placementMatrix(inst)
+    const mw = new THREE.Matrix4()
+    template.traverse(obj => {
+      const mesh = obj as THREE.Mesh
+      if (!mesh.isMesh || !mesh.geometry) return
+      if (Array.isArray(mesh.material)) return // multi-material: keep it simple
+      const src = mesh.geometry as THREE.BufferGeometry
+      const pos = src.getAttribute('position')
+      if (!pos) return
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', pos.clone())
+      const nrm = src.getAttribute('normal')
+      if (nrm) g.setAttribute('normal', nrm.clone())
+      const uv = src.getAttribute('uv')
+      if (uv) g.setAttribute('uv', uv.clone())
+      if (src.index) g.setIndex(src.index.clone())
+      else {
+        const idx = new Uint32Array(pos.count)
+        for (let i = 0; i < idx.length; i++) idx[i] = i
+        g.setIndex(new THREE.BufferAttribute(idx, 1))
+      }
+      mw.multiplyMatrices(world, mesh.matrixWorld)
+      g.applyMatrix4(mw)
+      if (!g.getAttribute('normal')) g.computeVertexNormals()
+      if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2))
+      g.computeBoundingSphere()
+      const c = g.boundingSphere?.center ?? new THREE.Vector3().setFromMatrixPosition(world)
+      const cell = `${Math.floor(c.x / STATIC_CELL_SIZE)}_${Math.floor(c.z / STATIC_CELL_SIZE)}`
+      const key = `${mesh.material.uuid}|${cell}`
+      let b = batches.get(key)
+      if (!b) { b = { material: mesh.material as THREE.Material, geoms: [] }; batches.set(key, b) }
+      b.geoms.push(g)
+    })
+  }
+  const dynamic: { inst: MapPropInstance; template: THREE.Object3D; remainder: boolean }[] = []
+  await Promise.all(list.map(async (inst) => {
     try {
       // inst.model already ends in .glb (generated table carries it).
       const template = await loadTemplate(inst.model)
-      const root = template.clone(true)
-      root.name = `prop:${i}`
-      root.userData.mapProp = inst
-      // *_remainder models are the broken-state pieces (jagged top-edge
-      // planks): hidden until a break event reveals them.
-      const remainder = inst.model.includes('_remainder')
-      root.userData.remainder = remainder
-      root.visible = !remainder
-      root.position.set(inst.game[0], inst.game[2], -inst.game[1])
-      root.quaternion.setFromRotationMatrix(
-        qangleRotation(inst.angles[0], inst.angles[1], inst.angles[2])
-          .multiply(GLB_TO_ENTITY_BASIS))
-      // bakeVertexLighting (App.tsx convertMapMaterial) writes a per-instance
-      // vertex-color attribute INTO geometry — and reads a pre-existing color
-      // attribute as an extra multiplier. Clones must not share geometry,
-      // or the first bake would leak into every instance and re-bakes would
-      // compound-darken. Clone per instance; materials/textures stay shared
-      // (convertMapMaterial builds a fresh material per mesh anyway).
-      // Entity scale in GLB local axes: glb_x carries src_y, glb_y carries
-      // src_z, glb_z carries src_x, so Source (sx, sy, sz) maps to
-      // local (sy, sz, sx) — all times the metre->game-units factor.
-      const s = inst.scale
-      if (s) root.scale.set(s[1] * GAME_UNITS_PER_METRE, s[2] * GAME_UNITS_PER_METRE, s[0] * GAME_UNITS_PER_METRE)
-      else root.scale.setScalar(GAME_UNITS_PER_METRE)
-      root.traverse(child => { const m = child as THREE.Mesh; if (m.isMesh) m.geometry = m.geometry.clone() })
-      group.add(root)
-      loaded++
+      if (!isDynamicProp(inst)) { addStatic(inst, template); return }
+      dynamic.push({ inst, template, remainder: inst.model.includes('_remainder') })
     } catch (e) {
       // Table and asset directories are generated together, so a failure is
       // rare — but a silent skip hides exactly the kind of path bug that
@@ -159,7 +222,65 @@ export async function loadMapProps(
       if (!warned) { warned = true; console.warn(`[map-props] ${map}: some prop models failed to load`, e) }
     }
   }))
+
+  // Destroyable/toggleable props: one InstancedMesh per (model, child mesh).
+  // A break flips ONE instance by zeroing its matrix, so the per-entity
+  // visibility behaviour survive at 1/50th of the draw calls (de_inferno
+  // places 433 entities; unmerged that was 600+ calls). Baking happens once
+  // per InstancedMesh — instances share the geometry, which is why the light
+  // bake on rotated copies is approximate (they are small clutter props).
+  const byModel = new Map<string, typeof dynamic>()
+  for (const d of dynamic) {
+    const a = byModel.get(d.inst.model)
+    if (a) a.push(d)
+    else byModel.set(d.inst.model, [d])
+  }
+  const instancedProps: InstancedProp[] = []
+  const mw = new THREE.Matrix4()
+  const ZERO = new THREE.Vector3(0, 0, 0)
+  for (const entries of byModel.values()) {
+    const template = entries[0].template
+    template.updateMatrixWorld(true)
+    const meshList: THREE.Mesh[] = []
+    template.traverse(o => {
+      const m = o as THREE.Mesh
+      if (m.isMesh && !Array.isArray(m.material)) meshList.push(m)
+    })
+    for (const child of meshList) {
+      const geo = child.geometry.clone()
+      const mat = child.material as THREE.Material
+      const im = new THREE.InstancedMesh(geo, mat, entries.length)
+      im.name = 'prop-inst:' + (mat.name || 'material')
+      im.castShadow = im.receiveShadow = false
+      const base: THREE.Matrix4[] = []
+      for (let k = 0; k < entries.length; k++) {
+        const d = entries[k]
+        mw.multiplyMatrices(placementMatrix(d.inst), child.matrixWorld)
+        base.push(mw.clone())
+        im.setMatrixAt(k, d.remainder ? mw.clone().scale(ZERO) : mw)
+        instancedProps.push({ inst: d.inst, remainder: d.remainder, mesh: im, index: k, visible: !d.remainder, base: base[k] })
+      }
+      im.instanceMatrix.needsUpdate = true
+      im.computeBoundingSphere()
+      group.add(im)
+      loaded++
+    }
+  }
+  group.userData.instancedProps = instancedProps
+  for (const b of batches.values()) {
+    if (!b.geoms.length) continue
+    const merged = mergeGeometries(b.geoms, false)
+    for (const g of b.geoms) g.dispose()
+    if (!merged) continue
+    merged.computeBoundingSphere()
+    const mesh = new THREE.Mesh(merged, b.material)
+    mesh.name = 'prop-batch:' + (b.material.name || 'mat')
+    mesh.matrixAutoUpdate = false
+    group.add(mesh)
+    loaded++
+  }
   if (!loaded) return null
+  console.log(`[map-props] ${map}: ${loaded} draw objects (${batches.size} batches, ${list.length} entities)`)
   return group
 }
 
@@ -179,6 +300,7 @@ const REMAINDER_REVEAL_RADIUS = 40
  * playback/step.ts). */
 export function applyPropBreaks(group: THREE.Object3D | null, breaks: PropBreak[] | undefined, t: number) {
   if (!group || !breaks?.length) return
+  applyInstancedBreaks(group, breaks, t)
   for (const root of group.children) {
     const inst = (root.userData as { mapProp?: MapPropInstance }).mapProp
     if (!inst) continue
@@ -204,7 +326,49 @@ export function applyPropBreaks(group: THREE.Object3D | null, breaks: PropBreak[
  * backwards): panels visible, remainder pieces hidden. */
 export function resetPropBreaks(group: THREE.Object3D | null) {
   if (!group) return
+  resetInstancedBreaks(group)
   for (const root of group.children) {
     root.visible = (root.userData as { remainder?: boolean }).remainder !== true
   }
+}
+
+const ZERO_VEC = new THREE.Vector3(0, 0, 0)
+
+/** Break handling for the instanced prop copies: hiding is a zero-scale
+ * instance matrix, so one InstancedMesh serves every placed copy. */
+function applyInstancedBreaks(group: THREE.Object3D, breaks: PropBreak[], t: number) {
+  const list = (group.userData as { instancedProps?: InstancedProp[] }).instancedProps
+  if (!list?.length) return
+  const dirty = new Set<THREE.InstancedMesh>()
+  for (const e of list) {
+    // Already in the post-break state for this instance — one-way per round.
+    if (e.visible === e.remainder) continue
+    for (const b of breaks) {
+      if (b.t > t) continue
+      const dx = b.x - e.inst.game[0]
+      const dy = b.y - e.inst.game[1]
+      const dz = b.z - e.inst.game[2]
+      const r = e.remainder ? REMAINDER_REVEAL_RADIUS : GAME_BREAK_RADIUS
+      if (dx * dx + dy * dy + dz * dz < r * r) {
+        e.visible = e.remainder
+        e.mesh.setMatrixAt(e.index, e.remainder ? e.base : e.base.clone().scale(ZERO_VEC))
+        dirty.add(e.mesh)
+        console.log(`[prop-breaks] ${e.inst.model} ${e.remainder ? 'revealed' : 'hidden'} @t=${b.t} (${b.x},${b.y},${b.z})`)
+        break
+      }
+    }
+  }
+  for (const m of dirty) m.instanceMatrix.needsUpdate = true
+}
+
+function resetInstancedBreaks(group: THREE.Object3D) {
+  const list = (group.userData as { instancedProps?: InstancedProp[] }).instancedProps
+  if (!list?.length) return
+  const dirty = new Set<THREE.InstancedMesh>()
+  for (const e of list) {
+    e.visible = !e.remainder
+    e.mesh.setMatrixAt(e.index, e.remainder ? e.base.clone().scale(ZERO_VEC) : e.base)
+    dirty.add(e.mesh)
+  }
+  for (const m of dirty) m.instanceMatrix.needsUpdate = true
 }

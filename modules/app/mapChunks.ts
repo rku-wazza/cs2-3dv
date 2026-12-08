@@ -169,6 +169,10 @@ export function chunkMapMeshes(root: THREE.Object3D): ChunkMapResult {
 // ---------------------------------------------------------------------------
 
 export const RECIPROCAL_PI = 1 / Math.PI
+// Minimum hemisphere (indirect) irradiance the bake writes, in the same
+// pre-RECIPROCAL_PI units as the light intensities: 0.14 linear after the
+// divide. Without it shadowed/back-facing surfaces bake to pure black.
+const AMBIENT_FLOOR = 0.14 * Math.PI
 const bakeNormalMatrix = new THREE.Matrix3()
 const bakeNormal = new THREE.Vector3()
 
@@ -236,9 +240,18 @@ export function bakeVertexLighting(geo: THREE.BufferGeometry, matColor: THREE.Co
     nv.fromBufferAttribute(nrm, i).applyMatrix3(normalMatrix).normalize()
     const w = 0.5 * (nv.x * hemiDir.x + nv.y * hemiDir.y + nv.z * hemiDir.z) + 0.5
     const dotNL = Math.max(0, nv.x * sunDir.x + nv.y * sunDir.y + nv.z * sunDir.z)
-    let r = (hemiGround.r + (hemiSky.r - hemiGround.r) * w) * hemiInt + sunIrr.r * dotNL
-    let g = (hemiGround.g + (hemiSky.g - hemiGround.g) * w) * hemiInt + sunIrr.g * dotNL
-    let b = (hemiGround.b + (hemiSky.b - hemiGround.b) * w) * hemiInt + sunIrr.b * dotNL
+    // Ambient floor: the bake is the ONLY lighting a MeshBasicMaterial gets,
+    // so faces turned away from the sun and downward-facing props fell to
+    // ~0 and crushed dark albedos (Ancient's shipping crates, wall backsides)
+    // into flat #000 with no readable texture. Keep the hemisphere term at or
+    // above 0.14 linear (0.14·π before the RECIPROCAL_PI divide) so shadow
+    // troughs still show grain and edges instead of a black hole.
+    const ambR = Math.max((hemiGround.r + (hemiSky.r - hemiGround.r) * w) * hemiInt, AMBIENT_FLOOR)
+    const ambG = Math.max((hemiGround.g + (hemiSky.g - hemiGround.g) * w) * hemiInt, AMBIENT_FLOOR)
+    const ambB = Math.max((hemiGround.b + (hemiSky.b - hemiGround.b) * w) * hemiInt, AMBIENT_FLOOR)
+    let r = ambR + sunIrr.r * dotNL
+    let g = ambG + sunIrr.g * dotNL
+    let b = ambB + sunIrr.b * dotNL
     // BRDF_Lambert(diffuse) = diffuse/π, with diffuse = map × material color.
     r *= RECIPROCAL_PI * matColor.r
     g *= RECIPROCAL_PI * matColor.g
