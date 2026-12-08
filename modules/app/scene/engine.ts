@@ -177,6 +177,10 @@ function updateTracers(api: SceneApi, runtime: SceneRuntime, t: number) {
     while (tracerCursor < events.length && events[tracerCursor]!.t <= t) {
       const ev = events[tracerCursor++]!
       if (ev.type !== 'shot') continue
+      // A big forward jump (seek, long stall) must not dump every shot it
+      // skipped into the scene at once: only streaks that are still "now"
+      // deserve to be drawn.
+      if (t - ev.t > 0.25) continue
       const shot = ev as ShotEvent
       if (tracerStates.length >= TRACER_POOL) tracerStates.shift()
       const yaw = THREE.MathUtils.degToRad(shot.yaw || 0)
