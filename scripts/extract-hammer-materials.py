@@ -27,7 +27,10 @@ CLI = '/home/r3try/source2viewer-cli/Source2Viewer-CLI'
 VPKS = '/home/r3try/Data/BACKUP/cs2_files'
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'map-materials')
 
-VMAT_RE = re.compile(rb'materials/[A-Za-z0-9_\-./]+\.vmat')
+# Mesh dmxs reference vmats under BOTH roots: brush/world chunks use
+# materials/..., entity hammer_mesh chunks (de_inferno's roof entity)
+# use models/...
+VMAT_RE = re.compile(rb'(?:materials|models)/[A-Za-z0-9_\-./]+\.vmat')
 
 
 def decompile(map_name, dest):

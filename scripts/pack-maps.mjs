@@ -44,7 +44,21 @@ const MATERIALS_ROOT = '/home/r3try/Data/BACKUP/cs2_files/cs2_files_export'
 const FACESET_MATS_PATH = new URL('./map-materials/faceset-materials.json', import.meta.url).pathname
 const OUT_DIR = new URL('../assets/maps/', import.meta.url).pathname
 const SCALE = 39.3701 // Source inches per glTF metre (VRF exports 1 inch = 0.0254)
-const TEX_MAX = 128   // longest texture side; ~16 MB VRAM/map and every .glb well under GitHub's 100 MB
+const TEX_MAX = 128        // longest texture side for opaque albedos
+const TEX_MAX_MASK = 256   // alpha-tested cutouts (foliage/gates): 128px disintegrates thin leaves
+
+// vmat color keys, collected verbatim from decompiled CS2 vmats:
+//   csgo_complex (model tint):    g_vColorTint + F_TINT_MASK/TextureTintMask
+//   csgo_environment_blend:       TextureColor1/2, g_vTextureColorTint1/2,
+//                                 TextureLayer1Color (decal masks)
+//   csgo_foliage / grass:         F_ALPHA_TEST + g_flAlphaTestReference cutout
+function vmatVec(text, key) {
+  return parseVec(text.match(new RegExp(`"${key}"\\s+"([^"\\n]+)"`))?.[1] ?? '')
+}
+function vmatFloat(text, key) {
+  const m = text.match(new RegExp(`"${key}"\\s+"?([0-9.]+)"?`))
+  return m ? parseFloat(m[1]) : null
+}
 
 // ---------------------------------------------------------------- materials
 // Primitive i of glTF mesh '<name>' maps to the i-th UNIQUE material of the
@@ -68,6 +82,9 @@ for (const m of ['de_mirage', 'de_anubis', 'de_cache', 'de_dust2', 'de_inferno',
 }
 
 // Untextured specials with no texture param at all: flat factors, never white.
+// Values are 0..255 sRGB BYTES (they are bytes, not 0..1 floats — the
+// unresolvable-texture branch must not scale them again; the 255x overflow
+// bug clamped black_simple and inferno_fountain to pure white).
 const MATERIAL_FALLBACKS = {
   'materials/dev/black_simple.vmat': [22, 24, 28],          // #16181c charcoal (unlit black)
   'materials/liquids/inferno_fountain.vmat': [62, 92, 110], // #3e5c6e muted fountain blue-slate
@@ -129,36 +146,60 @@ function loadVmat(rel) {
   if (fs.existsSync(p)) {
     const text = fs.readFileSync(p, 'utf8')
     const shader = text.match(/"shader"\s+"([^"\n]+)"/)?.[1] ?? ''
-    const tint = parseVec(text.match(/"g_vColorTint"\s+"([^"\n]+)"/)?.[1] ?? '[1 1 1 1]') ?? [1, 1, 1, 1]
+    // All color vectors are 0..1 floats in the vmat (parseVec). They are
+    // treated as sRGB and converted to linear at material build time.
+    const tint = vmatVec(text, 'g_vColorTint') ?? [1, 1, 1, 1]
+    const tint1 = vmatVec(text, 'g_vTextureColorTint1')
+    const tint2 = vmatVec(text, 'g_vTextureColorTint2')
     const translucent = /"F_TRANSLUCENT"\s+"1"/.test(text)
     // alpha-tested surfaces (foliage cards, grates): MASK mode renders the
-    // texture's own alpha instead of translucent blending.
-    const alphaTest = /"F_ALPHA_TEST"\s+"1"/.test(text) || /vegetation|foliage/i.test(shader) || /foliage|grass|grate/i.test(rel)
+    // texture's own alpha instead of translucent blending. Read the actual
+    // vmat flags (F_ALPHA_TEST / g_flAlphaTestReference) — filename regexes
+    // alone miss alpha-tested materials like gates and roll-up doors.
+    const alphaRef = vmatFloat(text, 'g_flAlphaTestReference')
+    const alphaTest = alphaRef != null || /"F_ALPHA_TEST"\s+"1"/.test(text)
+      || /vegetation|foliage/i.test(shader) || /foliage|grass|grate/i.test(rel)
     // layer decals (bombsite letters, road striping): TextureColor is the
     // alpha MASK, the actual color is the TextureLayer1Color vector. Same
     // shape when TextureColor itself is a vector (e.g. puddles).
-    const layerTintV = parseVec(text.match(/"TextureLayer1Color"\s+"([^"\n]+)"/)?.[1] ?? '')
-      ?? parseVec(text.match(/"TextureColor"\s+"(\[[^"\n]+\])"/)?.[1] ?? '')
-    // authoritative: compiled g_tColor; fallback: TextureColor param
-    const refs = []
-    const gT = text.match(/"g_tColor"\s+"([^"\n]+)"/)?.[1]
     const tCol = text.match(/"TextureColor"\s+"([^"\n]+)"/)?.[1]
-    // multi-layer blend materials (csgo_environment_blend) split color across
-    // TextureColor1/2/3; layer 1 is the dominant surface
+    const layerTintV = vmatVec(text, 'TextureLayer1Color')
+      ?? (/\[[^"\n]+\]/.test(tCol ?? '') ? parseVec(tCol) : null)
+    // Texture refs, per shader family:
+    //   csgo_complex:            TextureColor
+    //   csgo_environment(_blend): TextureColor1 + TextureColor2 (+ tints 1/2)
+    //   compiled fallback:       g_tColor[1]
+    // The packed viewer renders ONE albedo per material: pick the first layer
+    // that resolves and carry ITS layer tint (tint1 for layer 1, tint2 for
+    // layer 2) — two layers of the same blend vmat must not dedup-merge onto
+    // one untinted material.
+    const gT = text.match(/"g_tColor"\s+"([^"\n]+)"/)?.[1]
     const tCol1 = text.match(/"TextureColor1"\s+"([^"\n]+)"/)?.[1]
-    if (tCol && /\.(png|tga|psd|vtex)$/i.test(tCol)) refs.push(tCol)   // plain exported png name
-    if (tCol1 && /\.(png|tga|psd|vtex)$/i.test(tCol1)) refs.push(tCol1) // blend layer 1
-    if (gT && /\.(png|tga|psd|vtex)$/i.test(gT)) refs.push(gT)        // compiled vtex name
+    const tCol2 = text.match(/"TextureColor2"\s+"([^"\n]+)"/)?.[1]
+    const gT1 = text.match(/"g_tColor1"\s+"([^"\n]+)"/)?.[1]
+    const refs = []
+    if (tCol && /\.(png|tga|psd|vtex)$/i.test(tCol)) refs.push({ ref: tCol, tint: tint.slice(0, 3) })
+    if (tCol1 && /\.(png|tga|psd|vtex)$/i.test(tCol1)) refs.push({ ref: tCol1, tint: (tint1 ?? tint).slice(0, 3) })
+    if (tCol2 && /\.(png|tga|psd|vtex)$/i.test(tCol2)) refs.push({ ref: tCol2, tint: (tint2 ?? tint).slice(0, 3) })
+    if (gT && /\.(png|tga|psd|vtex)$/i.test(gT)) refs.push({ ref: gT, tint: tint.slice(0, 3) })
+    if (gT1 && /\.(png|tga|psd|vtex)$/i.test(gT1)) refs.push({ ref: gT1, tint: (tint1 ?? tint).slice(0, 3) })
     let texPath = null
+    let chosen = null
     for (const r of refs) {
-      texPath = resolveTexturePath(r, path.dirname(p))
-      if (texPath) break
+      texPath = resolveTexturePath(r.ref, path.dirname(p))
+      if (texPath) { chosen = r; break }
     }
     if (texPath) {
       // when the color comes from a vector (layer tint / flat TextureColor),
       // the resolved texture is only the alpha mask: its RGB gets flattened
       // to the tint color at texture-build time (see webpFromPng).
-      out = { texPath, tint: tint.slice(0, 3), decal: translucent, alphaTest: alphaTest && !translucent, layerTint: layerTintV?.slice(0, 3) }
+      const decal = translucent || !!layerTintV
+      out = {
+        texPath, tint: chosen.tint, decal,
+        alphaTest: alphaTest && !translucent,
+        alphaCutoff: alphaRef != null ? Math.min(0.95, Math.max(0.05, alphaRef)) : 0.5,
+        layerTint: layerTintV?.slice(0, 3),
+      }
       bakeStats.textured++
     } else if (refs.length === 0) {
       // no texture at all: the TextureColor/g_tColor value is a flat color
@@ -172,16 +213,23 @@ function loadVmat(rel) {
       // texture unresolvable: use the TextureColor vector when there is one;
       // shader-typed fallbacks for untextured specials (unlit black surfaces,
       // procedural water); else the tint. Never fall back to pure white.
-      const v = layerTintV ?? parseVec(tCol ?? '')
       const over = MATERIAL_FALLBACKS[rel]
-      let base
-      if (over) base = over
-      else if (v && refs.length === 0) base = v.slice(0, 3)              // intentional flat color
-      else if (v && refs.length > 0) base = v.slice(0, 3).map(c => c * 0.55) // vtex-only tint -> muted
-      else base = /black/.test(shader) ? [0.086, 0.094, 0.11]
-        : /water|liquid/.test(shader) ? [0.243, 0.361, 0.431]
-        : tint
-      out = { solid: base.slice(0, 3).map(c => Math.max(0, Math.min(255, Math.round(c * 255)))) }
+      if (over) {
+        // already 0..255 bytes — use directly
+        out = { solid: over.slice(0, 3) }
+      } else {
+        const v = layerTintV ?? parseVec(tCol ?? '')
+        let base
+        if (v && refs.length === 0) base = v.slice(0, 3).map(c => Math.round(c * 255))              // intentional flat color
+        else if (v && refs.length > 0) base = v.slice(0, 3).map(c => Math.round(c * 0.55 * 255))   // vtex-only tint -> muted
+        else {
+          const f = /black/.test(shader) ? [0.086, 0.094, 0.11]
+            : /water|liquid/.test(shader) ? [0.243, 0.361, 0.431]
+            : tint
+          base = f.slice(0, 3).map(c => Math.round(c * 255))
+        }
+        out = { solid: base }
+      }
       bakeStats.missing++
       ;(bakeStats.missingList ??= []).push(rel)
     }
@@ -201,14 +249,60 @@ const srgbToLinear = c => {
 
 // Resize + encode an albedo PNG to embedded WebP. For layer-decal masks the
 // RGB is flattened to the tint color and only the alpha channel survives.
-async function webpFromPng(pngPath, flatRgb) {
-  const resize = s => s.resize({ width: TEX_MAX, height: TEX_MAX, fit: 'inside', withoutEnlargement: true })
+async function webpFromPng(pngPath, flatRgb, mask) {
+  const texMax = mask ? TEX_MAX_MASK : TEX_MAX
+  const resize = s => s.resize({ width: texMax, height: texMax, fit: 'inside', withoutEnlargement: true })
   if (flatRgb) {
+    // flatRgb arrives as 0..1 vmat floats (parseVec); write 0..255 bytes.
+    const flat = flatRgb.map(c => Math.max(0, Math.min(255, Math.round(c * 255))))
     const { data, info } = await resize(sharp(pngPath).ensureAlpha()).raw().toBuffer({ resolveWithObject: true })
     for (let i = 0; i < data.length; i += 4) {
-      data[i] = flatRgb[0]; data[i + 1] = flatRgb[1]; data[i + 2] = flatRgb[2]
+      data[i] = flat[0]; data[i + 1] = flat[1]; data[i + 2] = flat[2]
     }
     return sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).webp({ quality: 70 }).toBuffer()
+  }
+  if (mask) {
+    // Alpha-tested cutouts (foliage cards, gates): Source stores leaf RGB only
+    // inside the opaque texels — the transparent texels are white/black. A
+    // naive sharp resize averages those RGBs across alpha, bleeding pale
+    // halos into every leaf edge and washing the whole card toward white.
+    // Premultiplied alpha fixes it: color' = color*a survives area-averaging
+    // without bleeding; un-premultiply afterwards.
+    const { data, info } = await sharp(pngPath).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+    const W = info.width, H = info.height, ch = info.channels
+    if (W > texMax || H > texMax) {
+      const kx = Math.ceil(W / texMax), ky = Math.ceil(H / texMax)
+      const k = Math.max(kx, ky)
+      const ow = Math.ceil(W / k), oh = Math.ceil(H / k)
+      const out = new Uint8Array(ow * oh * 4)
+      const acc = new Float64Array(4)
+      for (let oy = 0; oy < oh; oy++) {
+        const y0 = oy * k, y1 = Math.min(H, y0 + k)
+        for (let ox = 0; ox < ow; ox++) {
+          const x0 = ox * k, x1 = Math.min(W, x0 + k)
+          acc.fill(0)
+          let n = 0
+          for (let y = y0; y < y1; y++) {
+            let idx = (y * W + x0) * ch
+            for (let x = x0; x < x1; x++, idx += ch, n++) {
+              const a = data[idx + 3] / 255
+              acc[0] += data[idx] * a; acc[1] += data[idx + 1] * a; acc[2] += data[idx + 2] * a; acc[3] += data[idx + 3]
+            }
+          }
+          const o = (oy * ow + ox) * 4
+          const aAvg = acc[3] / n          // mean alpha, 0..1
+          out[o + 3] = Math.round(aAvg * 255)
+          if (acc[3] > 0) {
+            // un-premultiply: mean premul color (acc/n, rgb·a scale 0..255)
+            // divided by mean alpha (acc[3]/n/255) -> rgb * 255 / acc[3]
+            out[o] = Math.min(255, Math.round(acc[0] * 255 / acc[3]))
+            out[o + 1] = Math.min(255, Math.round(acc[1] * 255 / acc[3]))
+            out[o + 2] = Math.min(255, Math.round(acc[2] * 255 / acc[3]))
+          }
+        }
+      }
+      return sharp(out, { raw: { width: ow, height: oh, channels: 4 } }).webp({ quality: 70 }).toBuffer()
+    }
   }
   return resize(sharp(pngPath)).webp({ quality: 70 }).toBuffer()
 }
@@ -225,23 +319,26 @@ async function getDocMaterial(doc, matCache, texCache, rel, mat) {
     m.setBaseColorFactor([srgbToLinear(r), srgbToLinear(g), srgbToLinear(b), 1])
   } else {
     // textured: one shared WebP texture per resolved PNG (+ tint variant)
+    // All vmat color vectors are 0..1 sRGB floats (parseVec): convert to
+    // 0..255 bytes for texture pixels and srgbToLinear(bytes) for factors.
     const tint = mat.layerTint ?? mat.tint
-    const key = mat.texPath + '|' + (mat.layerTint ? tint.join(',') : '')
+    const key = mat.texPath + '|' + (mat.layerTint ? tint.join(',') : '') + '|' + (mat.alphaTest ? 'mask' : 'op')
     let tex = texCache.get(key)
     if (!tex) {
-      const buf = await webpFromPng(mat.texPath, mat.layerTint ? tint : null)
+      const buf = await webpFromPng(mat.texPath, mat.layerTint ? tint : null, !!mat.alphaTest)
       tex = doc.createTexture(name).setImage(new Uint8Array(buf)).setMimeType('image/webp')
       texCache.set(key, tex)
     }
     m.setBaseColorTexture(tex)
     const info = m.getBaseColorTextureInfo()
     info.setWrapS(10497).setWrapT(10497) // REPEAT — Source UVs assume wrapping
-    if (mat.layerTint) m.setBaseColorFactor([srgbToLinear(tint[0]), srgbToLinear(tint[1]), srgbToLinear(tint[2]), 1])
-    else if (tint && (tint[0] !== 1 || tint[1] !== 1 || tint[2] !== 1)) {
-      m.setBaseColorFactor([srgbToLinear(Math.round(tint[0] * 255)), srgbToLinear(Math.round(tint[1] * 255)), srgbToLinear(Math.round(tint[2] * 255)), 1])
+    const isWhiteTint = !tint || (tint[0] === 1 && tint[1] === 1 && tint[2] === 1)
+    if (!isWhiteTint) {
+      const bytes = tint.map(c => Math.max(0, Math.min(255, Math.round(c * 255))))
+      m.setBaseColorFactor([srgbToLinear(bytes[0]), srgbToLinear(bytes[1]), srgbToLinear(bytes[2]), 1])
     }
     if (mat.decal) m.setAlphaMode('BLEND')
-    else if (mat.alphaTest) m.setAlphaMode('MASK').setAlphaCutoff(0.5)
+    else if (mat.alphaTest) m.setAlphaMode('MASK').setAlphaCutoff(mat.alphaCutoff ?? 0.5)
   }
   matCache.set(rel, m)
   return m
@@ -421,30 +518,131 @@ for (const mapDir of mapDirs) {
       continue
     }
     baked.add(mesh)
+    // Bake the node placement into the vertices BEFORE clearing it: the old
+    // order clearNodeTransform(node) -> transformMesh(mesh, M) DROPPED the
+    // placement matrix entirely, collapsing every entity/hammer_mesh chunk
+    // (de_inferno's roof entity, mirage crate stacks) into the origin.
+    transformMesh(mesh, matrix)
     clearNodeTransform(node)
   }
   for (const mesh of root.listMeshes()) transformMesh(mesh, M)
   trimCanopyTriangles(doc, map)
 
-  // Keep position + uv + normal (Lambert lighting + tiled textures); drop
-  // everything else, including the export's unused vertex colors.
-  for (const mesh of root.listMeshes()) {
-    for (const prim of mesh.listPrimitives()) {
-      prim.setAttribute('COLOR_0', null)
-      for (const name of ['TEXCOORD_1', 'TEXCOORD_2', '_TEXCOORD_4', 'TANGENT', 'JOINTS_0', 'WEIGHTS_0']) {
-        prim.setAttribute(name, null)
+  // Keep position + uv + normal + COLOR_0; drop everything else.
+  // COLOR_0 is the export's per-vertex paint (tint/dirt darkening, and the
+  // blend-weight channel for csgo_environment_blend materials) — it is NOT
+  // unused: the runtime bake multiplies it into the vertex light, so the
+  // game's vertex-painted dirt patches survive. Normalize to linear-float
+  // VEC3 (the export stores normalized-u8/VEC4 in sRGB) so the runtime sees
+  // a consistent attribute and gltf join()/weld() never choke on mixed types.
+  //
+  // BUT Source2's foliage/decals shaders use COLOR_0 channels as SHADER DATA,
+  // not paint: de_ancient's tree/underbrush cards store (R, 0, R, A=R) —
+  // alpha/wind data in R, ZERO in G. Multiplying that into albedo renders
+  // every card magenta/black. Real paint is near-neutral; shader data is not.
+  // Probe every vertex first: keep the attribute only if it is paint-like
+  // (alpha ~1 everywhere, channels within a neutral band of each other).
+  {
+    let paintLike = true
+    let probed = 0
+    const hi = new Float64Array(3).fill(-1)
+    const lo = new Float64Array(3).fill(1e9)
+    for (const mesh of root.listMeshes()) {
+      for (const prim of mesh.listPrimitives()) {
+        const c = prim.getAttribute('COLOR_0')
+        if (!c) continue
+        const n = c.getCount()
+        const el = new Float32Array(4)
+        for (let i = 0; i < n; i++) {
+          c.getElement(i, el)
+          probed++
+          if (el[3] < 0.9) { paintLike = false; break }
+          for (let k = 0; k < 3; k++) {
+            const v = el[k]
+            if (v > 0.04) { if (v > hi[k]) hi[k] = v; if (v < lo[k]) lo[k] = v }
+          }
+        }
+        if (!paintLike) break
+      }
+      if (!paintLike) break
+    }
+    if (probed > 0) {
+      // cross-channel neutrality: channels that carry data must stay in band
+      for (let a = 0; a < 3 && paintLike; a++) {
+        if (hi[a] <= 0.04) continue
+        for (let b = 0; b < 3; b++) {
+          if (b === a || hi[b] <= 0.04) continue
+          const ratio = (lo[a] <= lo[b] ? lo[a] / hi[b] : lo[b] / hi[a])
+          if (ratio < 0.72) { paintLike = false; break }
+        }
+      }
+    }
+    console.log(`[color0] paintLike=${paintLike} (probed ${probed} verts; hi=[${[...hi].map(v=>v.toFixed(2))}], lo=[${[...lo].map(v=>v.toFixed(2))}])`)
+    const buffer = root.listBuffers()[0] ?? doc.createBuffer()
+    for (const mesh of root.listMeshes()) {
+      for (const prim of mesh.listPrimitives()) {
+        const pos = prim.getAttribute('POSITION')
+        const n = pos ? pos.getCount() : 0
+        let c = prim.getAttribute('COLOR_0')
+        if (paintLike) {
+          if (c) {
+            // getElement(i, target) decodes one element (normalized-u8 included)
+            // into target — 0..1 sRGB floats either way; convert to linear.
+            const arr = new Float32Array(n * 3)
+            const el = new Float32Array(4)
+            for (let i = 0; i < n; i++) {
+              c.getElement(i, el)
+              const r = Math.max(0, Math.min(255, Math.round(el[0] * 255)))
+              const g = Math.max(0, Math.min(255, Math.round(el[1] * 255)))
+              const b = Math.max(0, Math.min(255, Math.round(el[2] * 255)))
+              arr[i * 3] = srgbToLinear(r); arr[i * 3 + 1] = srgbToLinear(g); arr[i * 3 + 2] = srgbToLinear(b)
+            }
+            prim.setAttribute('COLOR_0', doc.createAccessor().setArray(arr).setType('VEC3').setBuffer(buffer))
+          } else if (n) {
+            // no vertex paint: white so join() sees a uniform attribute set
+            // (Float32Array is zero-initialized — an un-filled attribute would
+            // multiply the whole mesh black at runtime!)
+            const arr = new Float32Array(n * 3).fill(1)
+            prim.setAttribute('COLOR_0', doc.createAccessor().setArray(arr).setType('VEC3').setBuffer(buffer))
+          }
+        } else if (c) {
+          // shader data, not paint: strip everywhere so join() stays uniform
+          prim.setAttribute('COLOR_0', null)
+        }
+        for (const name of ['TEXCOORD_1', 'TEXCOORD_2', '_TEXCOORD_4', 'TANGENT', 'JOINTS_0', 'WEIGHTS_0']) {
+          prim.setAttribute(name, null)
+        }
       }
     }
   }
 
   doc.createExtension(EXTTextureWebP)
 
+  const debugRoof = process.env.DEBUG_ROOF === '1'
+  const roofAudit = (tag) => {
+    if (!debugRoof) return
+    const counts = {}
+    for (const mesh of root.listMeshes()) {
+      for (const prim of mesh.listPrimitives()) {
+        const n = prim.getMaterial()?.getName() ?? '(none)'
+        if (n.startsWith('roofkit01')) counts[n] = (counts[n] ?? 0) + 1
+      }
+    }
+    console.log(`[roof-audit ${tag}]`, JSON.stringify(counts))
+  }
+  roofAudit('pre-meshopt')
+
   const blenderMode = process.env.BLENDER_CHECK === '1'
+  await doc.transform(weld({ tolerance: 0.0001 }))
+  roofAudit('post-weld')
+  await doc.transform(join({ keepNamed: false })) // prims sharing a material merge -> one draw call per material
+  roofAudit('post-join')
   await doc.transform(
-    weld({ tolerance: 0.0001 }),
-    join({ keepNamed: false }), // prims sharing a material merge -> one draw call per material
     dedup(),
     prune({ keepAttributes: false, keepLeaves: false }),
+  )
+  roofAudit('post-dedup-prune')
+  await doc.transform(
     // BLENDER_CHECK=1: skip meshopt so Blender's glTF importer (which cannot
     // decode EXT_meshopt_compression) can open the file. Same geometry,
     // textures and baked coordinates as the shipped GLB, just bigger.

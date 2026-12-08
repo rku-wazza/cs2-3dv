@@ -1,0 +1,124 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>mapbench-anc</title>
+<style>body{margin:0;background:#111;color:#9f9;font:12px monospace}
+#gl{width:960px;height:540px;display:block}
+pre{white-space:pre-wrap}</style></head>
+<body>
+<canvas id="gl" width="960" height="540"></canvas>
+<pre id="out">loading…</pre>
+<script type="module">
+import * as THREE from 'three'
+import { initKTX2, makeGltfLoader } from '/modules/app/viewmodelArms'
+import { chunkMapMeshes, findMapLights, convertMapMaterial } from '/modules/app/mapChunks.ts'
+
+const out = document.getElementById('out')
+const log = s => { out.textContent += s + '\n' }
+const MAP = new URLSearchParams(location.search).get('map') || 'de_ancient'
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true })
+renderer.outputColorSpace = THREE.SRGBColorSpace
+renderer.setPixelRatio(1)
+initKTX2(renderer)
+
+const scene = new THREE.Scene()
+scene.background = new THREE.Color(0x2a2318)
+const hemi = new THREE.HemisphereLight(0xcce4ff, 0x35302a, 2.1)
+scene.add(hemi)
+const sun = new THREE.DirectionalLight(0xffe5c4, 2.3); sun.position.set(-700, 1500, 800); scene.add(sun)
+const camera = new THREE.PerspectiveCamera(90, 960 / 540, 1, 8000)
+
+const render = () => { renderer.render(scene, camera) }
+const snap = name => {
+  const url = renderer.domElement.toDataURL('image/png')
+  return fetch('/__save-shot?name=' + name, { method: 'POST', body: url }).then(() => log('shot ' + name))
+}
+
+const buffer = await (await fetch('/maps/' + MAP + '.glb?r=' + Date.now())).arrayBuffer()
+const gltf = await new Promise((res, rej) => makeGltfLoader().parse(buffer, '', res, rej))
+const map = gltf.scene
+map.updateMatrixWorld(true)
+scene.add(map)
+window.__map = map
+
+// Raw GLTF material report: foliage-ish + any material whose texture failed to embed
+const names = []
+map.traverse(o => {
+  if (!o.isMesh) return
+  const mn = Array.isArray(o.material) ? o.material.map(m => m.name) : [o.material?.name]
+  for (const n of mn) if (/fern|foliage|tropical|palm|bush|plant|vine|ivy|leaf/i.test(n)) names.push(n)
+})
+log('foliage meshes: ' + names.slice(0, 8).join(', ') + (names.length > 8 ? ` (+${names.length - 8})` : ''))
+
+window.__raw = []
+map.traverse(o => {
+  if (!o.isMesh) return
+  const ms = Array.isArray(o.material) ? o.material : [o.material]
+  for (const m of ms) {
+    if (!m) continue
+    window.__raw.push({ mesh: o.name.slice(0, 70), mat: m.name || '?', hasMap: !!m.map, mapW: m.map?.image?.width || 0, mapH: m.map?.image?.height || 0 })
+  }
+})
+
+const lights = findMapLights(scene)
+map.traverse(child => {
+  if (!child.isMesh) return
+  convertMapMaterial(child, lights)
+  child.userData.audioOccluder = false
+})
+log('converted; chunking…')
+const { detail } = chunkMapMeshes(map)
+log('chunks: structural=' + (detail ? 'n/a' : 'n/a'))
+map.traverse(o => { o.matrixAutoUpdate = false })
+
+// color attribute scan: NaN / zero / out-of-range / black-dominant
+let nanVerts = 0, nanMeshes = 0, hugeVerts = 0, noColor = 0, meshes = 0
+const report = []
+map.traverse(o => {
+  if (!o.isMesh) return
+  meshes++
+  const c = o.geometry.getAttribute('color')
+  if (!c) { noColor++; return }
+  let bad = 0, huge = 0, black = 0
+  for (let i = 0; i < c.count; i++) {
+    const x = c.getX(i), y = c.getY(i), z = c.getZ(i)
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) bad++
+    else if (Math.abs(x) > 3 || Math.abs(y) > 3 || Math.abs(z) > 3) huge++
+    else if (x < 0.01 && y < 0.01 && z < 0.01) black++
+  }
+  if (bad) { nanMeshes++; nanVerts += bad }
+  if (huge) { hugeVerts += huge; report.push(o.name + ' huge=' + huge) }
+  if (bad) report.push(o.name + ' NaN=' + bad)
+})
+log(`meshes=${meshes} noColor=${noColor} nanMeshes=${nanMeshes} nanVerts=${nanVerts} hugeVerts=${hugeVerts}`)
+for (const r of report.slice(0, 10)) log('  ' + r)
+
+// The specific foliage materials: dump their baked vertex color average
+map.traverse(o => {
+  if (!o.isMesh) return
+  const mn = Array.isArray(o.material) ? o.material : [o.material]
+  if (!mn.some(m => /fern|foliage|tropical/i.test(m?.name || ''))) return
+  const c = o.geometry.getAttribute('color')
+  if (!c) { log(o.name + ': no color attr'); return }
+  let r = 0, g = 0, b = 0, n = 0
+  for (let i = 0; i < c.count; i++) { r += c.getX(i); g += c.getY(i); b += c.getZ(i); n++ }
+  log(`${o.name}: avgColor=(${(r / n).toFixed(3)},${(g / n).toFixed(3)},${(b / n).toFixed(3)}) count=${c.count} itemSize=${c.itemSize} normalized=${c.normalized}`)
+})
+
+// poses: approximate game coords converted (x, z, -y); ancient mid ~ (200, z?, 0)
+const POSES = new URLSearchParams(location.search).get('poses') === 'asite'
+  ? [
+    { name: 'asite1', pos: [1300, 250, 2100], look: [1300, 100, 1300] },
+    { name: 'asite2', pos: [700, 200, 1500], look: [1500, 100, 1600] },
+    { name: 'asite3', pos: [1500, 150, 1300], look: [900, 100, 1700] },
+  ]
+  : [
+    { name: 'mid_a', pos: [0, 400, 0], look: [600, 64, 0] },
+    { name: 'mid_b', pos: [600, 300, 0], look: [-600, 64, 0] },
+    { name: 'wide', pos: [1500, 900, 1500], look: [0, 100, 0] },
+  ]
+for (const p of POSES) {
+  camera.position.set(...p.pos); camera.lookAt(...p.look)
+  render(); await snap('anc_' + p.name)
+}
+document.title = 'done'
+</script></body></html>

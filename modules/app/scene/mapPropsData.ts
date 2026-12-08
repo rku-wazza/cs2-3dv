@@ -2,1151 +2,18 @@
 // Entity prop placements (prop_dynamic*/prop_physics*/prop_door_rotating/
 // func_breakable) missing from the packed world GLBs, extracted from the
 // map VPKs' decompiled entity dumps. Placements are in game units; angles
-// are Source QAngle (pitch, yaw, roll) in degrees; corr is the per-model
-// yaw correction calibrated against the in-game panels.
+// are Source QAngle (pitch, yaw, roll) in degrees; scale (when present,
+// omitted when [1,1,1]) is the entity's scales field.
 //
 // model paths are relative to /maps/props/<map>/ at runtime.
 export const MAP_PROP_TABLE: Record<string, {
   model: string
   game: [number, number, number]
   angles: [number, number, number]
-  corr: number
+  scale?: [number, number, number]
   classname: string
 }[]> = {
- "de_ancient": [
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_pottery/aztec_pottery_bowl_02.glb",
-   "game": [
-    -1672,
-    145.75,
-    108
-   ],
-   "angles": [
-    0,
-    262,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_pottery/aztec_pottery_cup_01.glb",
-   "game": [
-    -1666.94397,
-    78.125,
-    108.168503
-   ],
-   "angles": [
-    0,
-    262,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_pottery/aztec_pottery_vase_02.glb",
-   "game": [
-    -1947.125854,
-    22,
-    120.371002
-   ],
-   "angles": [
-    0,
-    262,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_pottery/aztec_pottery_vase_01.glb",
-   "game": [
-    -2295,
-    139,
-    109
-   ],
-   "angles": [
-    0,
-    262,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_pottery/aztec_pottery_vase_03.glb",
-   "game": [
-    -2307,
-    113,
-    120
-   ],
-   "angles": [
-    0,
-    262,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_pottery/aztec_pottery_vase_04.glb",
-   "game": [
-    -2296.164062,
-    88.160995,
-    108.993698
-   ],
-   "angles": [
-    0,
-    262,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_pottery/aztec_pottery_bowl_02.glb",
-   "game": [
-    -1473.912964,
-    213.375,
-    124.708801
-   ],
-   "angles": [
-    0,
-    262,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_pottery/aztec_pottery_vase_03.glb",
-   "game": [
-    -1477.364014,
-    275.772003,
-    124.549896
-   ],
-   "angles": [
-    0,
-    262,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_pottery/aztec_pottery_vase_01.glb",
-   "game": [
-    -1247.203979,
-    208.130005,
-    124.523605
-   ],
-   "angles": [
-    0,
-    262,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    -1134.64502,
-    1281.126953,
-    133.725296
-   ],
-   "angles": [
-    0,
-    180.000015,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    -1123.652954,
-    1281.139038,
-    133.725296
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    -1129.185059,
-    1286.592041,
-    133.783203
-   ],
-   "angles": [
-    0,
-    90,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    -1121.649048,
-    1500.910889,
-    132.769196
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    -1132.640991,
-    1500.898804,
-    132.769196
-   ],
-   "angles": [
-    0,
-    180.000015,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    -1127.109009,
-    1495.445801,
-    132.827209
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    -441.17688,
-    672.458496,
-    231.099503
-   ],
-   "angles": [
-    0,
-    90,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    -441.166809,
-    661.466492,
-    231.099503
-   ],
-   "angles": [
-    0,
-    270.000122,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    -446.629883,
-    666.925476,
-    231.157501
-   ],
-   "angles": [
-    0,
-    180.000031,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_pottery/aztec_pottery_vase_02.glb",
-   "game": [
-    -725.544983,
-    818,
-    150.209702
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    16.043686,
-    -437.493103,
-    189.70578
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    21.496689,
-    -431.960083,
-    189.763779
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    16.033615,
-    -426.501099,
-    189.70578
-   ],
-   "angles": [
-    0,
-    90.000053,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    527.043945,
-    -512.549133,
-    191.789047
-   ],
-   "angles": [
-    0,
-    90,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    527.054016,
-    -523.541138,
-    191.789047
-   ],
-   "angles": [
-    0,
-    270.000122,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    521.590942,
-    -518.082153,
-    191.847046
-   ],
-   "angles": [
-    0,
-    180.000015,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    600.504456,
-    -41.506897,
-    187.979462
-   ],
-   "angles": [
-    0,
-    90,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    600.514526,
-    -52.498901,
-    187.979462
-   ],
-   "angles": [
-    0,
-    270.000122,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    595.051453,
-    -47.039917,
-    188.03746
-   ],
-   "angles": [
-    0,
-    180.000015,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    -603.726379,
-    661.47229,
-    231.099503
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    -603.73645,
-    672.464294,
-    231.099503
-   ],
-   "angles": [
-    0,
-    90.000092,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    -598.273376,
-    667.00531,
-    231.157501
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    423.777802,
-    297.192932,
-    236.372208
-   ],
-   "angles": [
-    0,
-    179.999924,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    434.769806,
-    297.203003,
-    236.372208
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_aztec/hr_aztec/aztec_lighting/aztec_lighting_lantern_01_glass_unlit.glb",
-   "game": [
-    429.310822,
-    291.739929,
-    236.430206
-   ],
-   "angles": [
-    0,
-    269.999939,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  }
- ],
- "de_anubis": [
-  {
-   "model": "models/props/de_inferno/hr_i/clothes_a/clothes_b.glb",
-   "game": [
-    -292,
-    -1254,
-    252
-   ],
-   "angles": [
-    0,
-    300,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_inferno/hr_i/clothes_a/clothes_b.glb",
-   "game": [
-    267.951996,
-    -834.325989,
-    280.78299
-   ],
-   "angles": [
-    0,
-    254.5,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_anubis/windows/anubis_window_38x26.glb",
-   "game": [
-    -834,
-    1177,
-    159
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_anubis/windows/anubis_window_38x26.glb",
-   "game": [
-    -834,
-    1136,
-    159
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_anubis/windows/anubis_window_38x26.glb",
-   "game": [
-    -834,
-    1095,
-    159
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_anubis/windows/anubis_window_42x80.glb",
-   "game": [
-    -804.951721,
-    1195.438843,
-    91.289215
-   ],
-   "angles": [
-    0,
-    91.284546,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_anubis/windows/anubis_window_42x80.glb",
-   "game": [
-    93.594009,
-    1640.235229,
-    27.289215
-   ],
-   "angles": [
-    0,
-    102.386368,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_anubis/windows/anubis_window_42x80.glb",
-   "game": [
-    442.49765,
-    1375.926636,
-    29.039215
-   ],
-   "angles": [
-    0,
-    133.886383,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_anubis/windows/anubis_window_42x80.glb",
-   "game": [
-    -804.914978,
-    1076.439575,
-    90.991585
-   ],
-   "angles": [
-    0,
-    268.255554,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_anubis/windows/anubis_window_42x80.glb",
-   "game": [
-    93.724434,
-    1495.335449,
-    26.991585
-   ],
-   "angles": [
-    0,
-    258.5,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_anubis/windows/anubis_window_42x80.glb",
-   "game": [
-    450.057678,
-    1229.355225,
-    28.741585
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_anubis/windows/anubis_window_42x80.glb",
-   "game": [
-    62,
-    1521,
-    121.5
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_anubis/windows/anubis_window_42x80.glb",
-   "game": [
-    62,
-    1568,
-    121.5
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_anubis/windows/anubis_window_42x80.glb",
-   "game": [
-    62,
-    1615,
-    121.5
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_anubis/windows/anubis_window_42x80.glb",
-   "game": [
-    418,
-    1248,
-    119.5
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_anubis/windows/anubis_window_42x80.glb",
-   "game": [
-    418,
-    1291,
-    119.5
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_anubis/windows/anubis_window_42x80.glb",
-   "game": [
-    418,
-    1335,
-    119.5
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  }
- ],
- "de_cache": [
-  {
-   "model": "models/cs_italy/props/radio/vintage_radio_1.glb",
-   "game": [
-    -1692.00061,
-    942.001099,
-    1678.376221
-   ],
-   "angles": [
-    0.001611,
-    334.999939,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_cache_s2/newvent/newvent.glb",
-   "game": [
-    374.25,
-    -276,
-    1789.25
-   ],
-   "angles": [
-    0,
-    90,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_cache_s2/newvent/newvent.glb",
-   "game": [
-    544.75,
-    -169.375,
-    1789.25
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_cache_s2/doors/ch2_door_001.glb",
-   "game": [
-    204,
-    2046,
-    1688
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_door_rotating"
-  },
-  {
-   "model": "models/generic/doll_baby_01/doll_baby_01.glb",
-   "game": [
-    -1071.592041,
-    -392.16095,
-    1638.37439
-   ],
-   "angles": [
-    1.095465,
-    109.726662,
-    5.474905
-   ],
-   "corr": -90,
-   "classname": "prop_physics"
-  },
-  {
-   "model": "models/generic/doll_baby_01/doll_baby_01.glb",
-   "game": [
-    -1041.379395,
-    -384.695343,
-    1614.834595
-   ],
-   "angles": [
-    -66.129219,
-    100.802948,
-    -80.554298
-   ],
-   "corr": -90,
-   "classname": "prop_physics"
-  }
- ],
- "de_dust2": [
-  {
-   "model": "models/props/de_dust/hr_dust/dust_soccerball/dust_soccer_ball001.glb",
-   "game": [
-    -1203.060059,
-    -368,
-    136.057999
-   ],
-   "angles": [
-    0,
-    45,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  }
- ],
  "de_inferno": [
-  {
-   "model": "models/cs_italy/italy_barricade/italy_barricade.glb",
-   "game": [
-    656,
-    -56.000004,
-    73.999985
-   ],
-   "angles": [
-    2.811975,
-    162.399216,
-    -1.217915
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/cs_italy/italy_barricade/italy_barricade.glb",
-   "game": [
-    656,
-    -193,
-    80
-   ],
-   "angles": [
-    2.05869,
-    187.092773,
-    6.400981
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/cs_italy/italy_barricade/italy_barricade.glb",
-   "game": [
-    434,
-    524,
-    88
-   ],
-   "angles": [
-    -3.059607,
-    6.460335,
-    -3.850483
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/cs_italy/italy_barricade/italy_barricade.glb",
-   "game": [
-    442,
-    606,
-    88
-   ],
-   "angles": [
-    0.342478,
-    354.098053,
-    3.309284
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_inferno/wood_pallet_01/inferno_pallet_wood_01.glb",
-   "game": [
-    391.75412,
-    570.289673,
-    82.578613
-   ],
-   "angles": [
-    1.00807,
-    191.624802,
-    2.261781
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/generic/concrete_bag_kit_01/concrete_bag_01_b.glb",
-   "game": [
-    400.037872,
-    565.754517,
-    128.121902
-   ],
-   "angles": [
-    1.930829,
-    293.675049,
-    -6.244729
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/generic/concrete_bag_kit_01/concrete_bag_01_stack_a.glb",
-   "game": [
-    392.387756,
-    571.672668,
-    88.317657
-   ],
-   "angles": [
-    -2.261429,
-    281.5849,
-    1.008858
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/generic/concrete_bag_kit_01/concrete_bag_01_a.glb",
-   "game": [
-    385.748474,
-    556.760681,
-    117.078644
-   ],
-   "angles": [
-    -0.262562,
-    281.652466,
-    1.933242
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/generic/concrete_bag_kit_01/concrete_bag_01_a.glb",
-   "game": [
-    406.921936,
-    562.736633,
-    117.164757
-   ],
-   "angles": [
-    2.713995,
-    103.498062,
-    0.00759
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/generic/concrete_bag_kit_01/concrete_bag_01_a.glb",
-   "game": [
-    385.957092,
-    573.812012,
-    123.549683
-   ],
-   "angles": [
-    -3.293548,
-    6.047285,
-    178.605087
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_overpass/construction/traffic_cone_1.glb",
-   "game": [
-    414,
-    512,
-    85.044136
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_overpass/construction/traffic_cone_1.glb",
-   "game": [
-    422.000031,
-    634,
-    81.477348
-   ],
-   "angles": [
-    -5.392308,
-    332.112579,
-    0.512734
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_overpass/construction/traffic_cone_1.glb",
-   "game": [
-    645,
-    -267,
-    88.851723
-   ],
-   "angles": [
-    0,
-    30,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_overpass/construction/traffic_cone_1.glb",
-   "game": [
-    635,
-    -195,
-    88.000221
-   ],
-   "angles": [
-    0,
-    285.000031,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_overpass/construction/traffic_cone_1.glb",
-   "game": [
-    616.828552,
-    -103.127075,
-    72
-   ],
-   "angles": [
-    -0.460622,
-    286.466949,
-    2.214544
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_overpass/construction/traffic_cone_1.glb",
-   "game": [
-    646.577393,
-    -14.772034,
-    73.84391
-   ],
-   "angles": [
-    -0.460622,
-    256.46701,
-    2.214544
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_overpass/junk/wheelbarrow01a/wheelbarrow01a.glb",
-   "game": [
-    371,
-    631.000061,
-    80
-   ],
-   "angles": [
-    1.766754,
-    213.133301,
-    3.427976
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
   {
    "model": "models/generic/garbage_bin_kit_01/garbagebin02_body.glb",
    "game": [
@@ -1159,7 +26,6 @@ export const MAP_PROP_TABLE: Record<string, {
     15,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1174,7 +40,6 @@ export const MAP_PROP_TABLE: Record<string, {
     315,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1189,7 +54,6 @@ export const MAP_PROP_TABLE: Record<string, {
     60,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1204,7 +68,6 @@ export const MAP_PROP_TABLE: Record<string, {
     15,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1219,7 +82,6 @@ export const MAP_PROP_TABLE: Record<string, {
     120.419907,
     -2.8627
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1234,7 +96,6 @@ export const MAP_PROP_TABLE: Record<string, {
     60.456951,
     -1.574634
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1249,7 +110,6 @@ export const MAP_PROP_TABLE: Record<string, {
     165.388306,
     -1.908874
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1264,7 +124,6 @@ export const MAP_PROP_TABLE: Record<string, {
     120.419907,
     -2.8627
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1279,7 +138,6 @@ export const MAP_PROP_TABLE: Record<string, {
     60.456951,
     -1.574634
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1294,67 +152,6 @@ export const MAP_PROP_TABLE: Record<string, {
     315.402649,
     2.722823
    ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/cs_italy/italy_barricade/italy_barricade.glb",
-   "game": [
-    1812,
-    1528.000122,
-    163
-   ],
-   "angles": [
-    -0.565436,
-    262.060425,
-    -4.047491
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_overpass/construction/traffic_cone_1.glb",
-   "game": [
-    1779,
-    1550,
-    160.000031
-   ],
-   "angles": [
-    0,
-    15,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/de_overpass/construction/traffic_cone_1.glb",
-   "game": [
-    1841,
-    1546,
-    160.000031
-   ],
-   "angles": [
-    0,
-    255,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/generic/doors/door_kit_01/door_simple_56_112_01.glb",
-   "game": [
-    2305,
-    1554,
-    160
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1369,7 +166,6 @@ export const MAP_PROP_TABLE: Record<string, {
     151.271896,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -1384,22 +180,6 @@ export const MAP_PROP_TABLE: Record<string, {
     76.352997,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_overpass/construction/traffic_cone_1.glb",
-   "game": [
-    306.333008,
-    2353.416504,
-    495.156189
-   ],
-   "angles": [
-    8.039667,
-    237.830719,
-    10.532831
-   ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -1414,8 +194,12 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.8,
+    0.8,
+    0.8
+   ]
   },
   {
    "model": "models/generic/pictures_01/picture_04.glb",
@@ -1429,8 +213,12 @@ export const MAP_PROP_TABLE: Record<string, {
     269.493042,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.31,
+    1.31,
+    1.31
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_cressplant_breakable_c.glb",
@@ -1444,8 +232,12 @@ export const MAP_PROP_TABLE: Record<string, {
     278.733032,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.6,
+    0.6,
+    0.6
+   ]
   },
   {
    "model": "models/generic/winebottle_kit_01/wine_bottle_01_a_breakable.glb",
@@ -1459,8 +251,12 @@ export const MAP_PROP_TABLE: Record<string, {
     205.000046,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.4,
+    1.4,
+    1.4
+   ]
   },
   {
    "model": "models/generic/winebottle_kit_01/wine_bottle_01_a_breakable.glb",
@@ -1474,8 +270,12 @@ export const MAP_PROP_TABLE: Record<string, {
     231.390701,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.4,
+    1.4,
+    1.4
+   ]
   },
   {
    "model": "models/generic/winebottle_kit_01/wine_bottle_02_a_breakable.glb",
@@ -1489,8 +289,12 @@ export const MAP_PROP_TABLE: Record<string, {
     171.390686,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.1,
+    1.1,
+    1.1
+   ]
   },
   {
    "model": "models/generic/winebottle_kit_01/wine_bottle_02_a_breakable.glb",
@@ -1504,8 +308,12 @@ export const MAP_PROP_TABLE: Record<string, {
     148.287979,
     -90
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.1,
+    1.1,
+    1.1
+   ]
   },
   {
    "model": "models/cs_italy/italy_ashtray/italy_ashtray_02.glb",
@@ -1519,7 +327,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -1534,8 +341,12 @@ export const MAP_PROP_TABLE: Record<string, {
     291.925781,
     -7.631146
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.18,
+    1.18,
+    1.18
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_cressplant_breakable_a.glb",
@@ -1549,8 +360,12 @@ export const MAP_PROP_TABLE: Record<string, {
     120.761673,
     5.845287
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.18,
+    1.18,
+    1.18
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_cressplant_breakable_c.glb",
@@ -1564,8 +379,12 @@ export const MAP_PROP_TABLE: Record<string, {
     346.096222,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.16,
+    1.16,
+    1.16
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_hanging.glb",
@@ -1579,8 +398,12 @@ export const MAP_PROP_TABLE: Record<string, {
     63.670734,
     13.185058
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.1,
+    1.1,
+    1.1
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_cressplant_breakable_a.glb",
@@ -1594,7 +417,6 @@ export const MAP_PROP_TABLE: Record<string, {
     63.6707,
     13.1851
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -1609,7 +431,6 @@ export const MAP_PROP_TABLE: Record<string, {
     89.999939,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1624,7 +445,6 @@ export const MAP_PROP_TABLE: Record<string, {
     89.999939,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1639,7 +459,6 @@ export const MAP_PROP_TABLE: Record<string, {
     89.999939,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1654,7 +473,6 @@ export const MAP_PROP_TABLE: Record<string, {
     89.999939,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1669,7 +487,6 @@ export const MAP_PROP_TABLE: Record<string, {
     89.999939,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1684,7 +501,6 @@ export const MAP_PROP_TABLE: Record<string, {
     89.999939,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1699,7 +515,6 @@ export const MAP_PROP_TABLE: Record<string, {
     89.999939,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1714,7 +529,6 @@ export const MAP_PROP_TABLE: Record<string, {
     89.999939,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -1729,7 +543,6 @@ export const MAP_PROP_TABLE: Record<string, {
     152.499969,
     10.343534
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -1744,7 +557,6 @@ export const MAP_PROP_TABLE: Record<string, {
     266.437439,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -1759,7 +571,6 @@ export const MAP_PROP_TABLE: Record<string, {
     190.622375,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -1774,7 +585,6 @@ export const MAP_PROP_TABLE: Record<string, {
     206.754562,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -1789,7 +599,6 @@ export const MAP_PROP_TABLE: Record<string, {
     336.295013,
     -4.525085
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -1804,8 +613,12 @@ export const MAP_PROP_TABLE: Record<string, {
     348.220001,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.8,
+    0.8,
+    0.8
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_hanging.glb",
@@ -1819,8 +632,12 @@ export const MAP_PROP_TABLE: Record<string, {
     177.577499,
     -0.504947
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.1,
+    1.1,
+    1.1
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_hanging.glb",
@@ -1834,8 +651,12 @@ export const MAP_PROP_TABLE: Record<string, {
     1.275352,
     -0.057632
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.1,
+    1.1,
+    1.1
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_hanging.glb",
@@ -1849,8 +670,12 @@ export const MAP_PROP_TABLE: Record<string, {
     349.811554,
     -12.526144
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.1,
+    1.1,
+    1.1
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_hanging.glb",
@@ -1864,8 +689,12 @@ export const MAP_PROP_TABLE: Record<string, {
     181.96727,
     13.185057
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.1,
+    1.1,
+    1.1
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09.glb",
@@ -1879,7 +708,6 @@ export const MAP_PROP_TABLE: Record<string, {
     283.604401,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -1894,7 +722,6 @@ export const MAP_PROP_TABLE: Record<string, {
     233.604401,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -1909,52 +736,6 @@ export const MAP_PROP_TABLE: Record<string, {
     276.102234,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_overpass/construction/traffic_cone_1.glb",
-   "game": [
-    1996.546021,
-    2464.320312,
-    163.550003
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_overpass/construction/traffic_cone_1.glb",
-   "game": [
-    1989.488525,
-    2495.305176,
-    163.550003
-   ],
-   "angles": [
-    0,
-    58.479073,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_overpass/construction/traffic_cone_1.glb",
-   "game": [
-    2005.920532,
-    2435.408691,
-    124.000595
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -1969,7 +750,6 @@ export const MAP_PROP_TABLE: Record<string, {
     355,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -1984,7 +764,6 @@ export const MAP_PROP_TABLE: Record<string, {
     95.08876,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -1999,7 +778,6 @@ export const MAP_PROP_TABLE: Record<string, {
     75.962074,
     -56.670631
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2014,7 +792,6 @@ export const MAP_PROP_TABLE: Record<string, {
     295.109863,
     52.35289
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2029,7 +806,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     -89.999962
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2044,7 +820,6 @@ export const MAP_PROP_TABLE: Record<string, {
     240.000015,
     -90
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2059,7 +834,6 @@ export const MAP_PROP_TABLE: Record<string, {
     240.000015,
     -90.000008
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2074,7 +848,6 @@ export const MAP_PROP_TABLE: Record<string, {
     287.4375,
     -137.280197
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2089,7 +862,6 @@ export const MAP_PROP_TABLE: Record<string, {
     44.513332,
     150.900467
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2104,7 +876,6 @@ export const MAP_PROP_TABLE: Record<string, {
     81.231255,
     -135.834778
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2119,7 +890,6 @@ export const MAP_PROP_TABLE: Record<string, {
     123.797348,
     -149.972733
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2134,7 +904,6 @@ export const MAP_PROP_TABLE: Record<string, {
     172.35968,
     -135.113541
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2149,7 +918,6 @@ export const MAP_PROP_TABLE: Record<string, {
     314.942291,
     -144.017273
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2164,7 +932,6 @@ export const MAP_PROP_TABLE: Record<string, {
     239.451599,
     22.138111
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2179,7 +946,6 @@ export const MAP_PROP_TABLE: Record<string, {
     174.14415,
     59.981674
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2194,7 +960,6 @@ export const MAP_PROP_TABLE: Record<string, {
     193.564545,
     55.299297
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2209,7 +974,6 @@ export const MAP_PROP_TABLE: Record<string, {
     331.078491,
     -52.196918
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2224,7 +988,6 @@ export const MAP_PROP_TABLE: Record<string, {
     42.797729,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2239,7 +1002,6 @@ export const MAP_PROP_TABLE: Record<string, {
     289.816376,
     55.162548
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2254,7 +1016,6 @@ export const MAP_PROP_TABLE: Record<string, {
     304.142334,
     52.352894
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2269,7 +1030,6 @@ export const MAP_PROP_TABLE: Record<string, {
     73.722893,
     -50.794334
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2284,7 +1044,6 @@ export const MAP_PROP_TABLE: Record<string, {
     85.045212,
     -56.691612
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2299,7 +1058,6 @@ export const MAP_PROP_TABLE: Record<string, {
     36.929401,
     -22.886189
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2314,7 +1072,6 @@ export const MAP_PROP_TABLE: Record<string, {
     285.525757,
     57.049953
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2329,7 +1086,6 @@ export const MAP_PROP_TABLE: Record<string, {
     128.180328,
     -43.783653
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2344,7 +1100,6 @@ export const MAP_PROP_TABLE: Record<string, {
     52.253986,
     -42.331272
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2359,7 +1114,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000008,
     -90.000008
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2374,7 +1128,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90,
     -89.999992
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2389,7 +1142,6 @@ export const MAP_PROP_TABLE: Record<string, {
     254.025665,
     90.000008
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2404,7 +1156,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000008,
     89.999985
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2419,7 +1170,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000008,
     89.999985
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2434,7 +1184,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000122,
     -89.99987
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2449,7 +1198,6 @@ export const MAP_PROP_TABLE: Record<string, {
     269.999969,
     -89.999947
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2464,7 +1212,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000137,
     89.999855
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2479,7 +1226,6 @@ export const MAP_PROP_TABLE: Record<string, {
     269.999939,
     -89.999924
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2494,7 +1240,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000031,
     -89.999977
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2509,7 +1254,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000061,
     89.999947
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2524,7 +1268,6 @@ export const MAP_PROP_TABLE: Record<string, {
     269.999969,
     -89.999947
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2539,7 +1282,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000031,
     -89.999992
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2554,7 +1296,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     -89.999962
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2569,7 +1310,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000008,
     89.999985
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2584,7 +1324,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000008,
     89.999985
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2599,7 +1338,6 @@ export const MAP_PROP_TABLE: Record<string, {
     269.999939,
     -89.999908
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2614,7 +1352,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000031,
     -89.999977
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2629,7 +1366,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000107,
     89.999916
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2644,7 +1380,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000015,
     89.999992
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2659,7 +1394,6 @@ export const MAP_PROP_TABLE: Record<string, {
     89.999977,
     89.999962
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2674,7 +1408,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000008,
     89.999985
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2689,7 +1422,6 @@ export const MAP_PROP_TABLE: Record<string, {
     57.322155,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2704,7 +1436,6 @@ export const MAP_PROP_TABLE: Record<string, {
     295.966217,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2719,7 +1450,6 @@ export const MAP_PROP_TABLE: Record<string, {
     226.097488,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2734,7 +1464,6 @@ export const MAP_PROP_TABLE: Record<string, {
     107.466255,
     135.335892
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2749,7 +1478,6 @@ export const MAP_PROP_TABLE: Record<string, {
     115.296127,
     136.688446
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2764,7 +1492,6 @@ export const MAP_PROP_TABLE: Record<string, {
     281.250061,
     135
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2779,7 +1506,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     1.677276
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2794,7 +1520,6 @@ export const MAP_PROP_TABLE: Record<string, {
     117.913063,
     -6.81515
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2809,8 +1534,12 @@ export const MAP_PROP_TABLE: Record<string, {
     101.814568,
     -12.472205
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.216075,
+    1.216075,
+    1.216075
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_holder_01_a.glb",
@@ -2824,7 +1553,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     -0.147453
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2839,7 +1567,6 @@ export const MAP_PROP_TABLE: Record<string, {
     343.590515,
     9.054169
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2854,8 +1581,12 @@ export const MAP_PROP_TABLE: Record<string, {
     123.957779,
     -2.18047
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.237423,
+    1.237423,
+    1.237423
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_cressplant_breakable_a.glb",
@@ -2869,7 +1600,6 @@ export const MAP_PROP_TABLE: Record<string, {
     133.211365,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2884,8 +1614,12 @@ export const MAP_PROP_TABLE: Record<string, {
     359.83197,
     1.044131
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.74,
+    0.74,
+    0.74
+   ]
   },
   {
    "model": "models/generic/streetsign_kit_01/sk01_pole_sign_07.glb",
@@ -2899,8 +1633,12 @@ export const MAP_PROP_TABLE: Record<string, {
     14.666839,
     0.625096
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.1,
+    1.1,
+    1.1
+   ]
   },
   {
    "model": "models/generic/winebottle_kit_01/wine_bottle_01_a_breakable.glb",
@@ -2914,7 +1652,6 @@ export const MAP_PROP_TABLE: Record<string, {
     229.839157,
     2.98915
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2929,7 +1666,6 @@ export const MAP_PROP_TABLE: Record<string, {
     116.996765,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2944,8 +1680,12 @@ export const MAP_PROP_TABLE: Record<string, {
     103.654976,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.831,
+    0.831,
+    0.831
+   ]
   },
   {
    "model": "models/generic/tableware_kit_01/tablewarekit01_cup_01.glb",
@@ -2959,7 +1699,6 @@ export const MAP_PROP_TABLE: Record<string, {
     199.950378,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2974,7 +1713,6 @@ export const MAP_PROP_TABLE: Record<string, {
     330.826263,
     -3.030965
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -2989,7 +1727,6 @@ export const MAP_PROP_TABLE: Record<string, {
     330.826263,
     -3.030965
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3004,7 +1741,6 @@ export const MAP_PROP_TABLE: Record<string, {
     286.880066,
     1.007064
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3019,7 +1755,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000038,
     -0.147453
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3034,7 +1769,6 @@ export const MAP_PROP_TABLE: Record<string, {
     163.590485,
     9.054169
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3049,8 +1783,12 @@ export const MAP_PROP_TABLE: Record<string, {
     303.957764,
     -2.18047
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.237423,
+    1.237423,
+    1.237423
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_holder_01_a.glb",
@@ -3064,7 +1802,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000038,
     -0.147453
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3079,7 +1816,6 @@ export const MAP_PROP_TABLE: Record<string, {
     163.590485,
     9.054169
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3094,8 +1830,12 @@ export const MAP_PROP_TABLE: Record<string, {
     303.957764,
     -2.18047
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.237423,
+    1.237423,
+    1.237423
+   ]
   },
   {
    "model": "models/cs_italy/italy_food_melon/italy_food_melon.glb",
@@ -3109,7 +1849,6 @@ export const MAP_PROP_TABLE: Record<string, {
     176.575851,
     3.550177
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3124,7 +1863,6 @@ export const MAP_PROP_TABLE: Record<string, {
     28.393059,
     -25.079315
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3139,7 +1877,6 @@ export const MAP_PROP_TABLE: Record<string, {
     335.111267,
     131.730087
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3154,7 +1891,6 @@ export const MAP_PROP_TABLE: Record<string, {
     277.182983,
     93.385902
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3169,7 +1905,6 @@ export const MAP_PROP_TABLE: Record<string, {
     162.127335,
     -138.520676
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3184,7 +1919,6 @@ export const MAP_PROP_TABLE: Record<string, {
     322.006989,
     125.757645
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3199,8 +1933,12 @@ export const MAP_PROP_TABLE: Record<string, {
     87.609421,
     -63.318863
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.9,
+    0.9,
+    0.9
+   ]
   },
   {
    "model": "models/cs_italy/italy_food_melon/italy_food_melon.glb",
@@ -3214,8 +1952,12 @@ export const MAP_PROP_TABLE: Record<string, {
     242.972351,
     48.068336
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.9,
+    0.9,
+    0.9
+   ]
   },
   {
    "model": "models/cs_italy/italy_food_orange/italy_food_orange.glb",
@@ -3229,7 +1971,6 @@ export const MAP_PROP_TABLE: Record<string, {
     140.201294,
     -130.682419
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3244,7 +1985,6 @@ export const MAP_PROP_TABLE: Record<string, {
     53.560459,
     -60.171455
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3259,7 +1999,6 @@ export const MAP_PROP_TABLE: Record<string, {
     141.373917,
     2.268556
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3274,7 +2013,6 @@ export const MAP_PROP_TABLE: Record<string, {
     181.427139,
     -174.262726
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3289,7 +2027,6 @@ export const MAP_PROP_TABLE: Record<string, {
     106.427078,
     -174.262726
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3304,7 +2041,6 @@ export const MAP_PROP_TABLE: Record<string, {
     240.601974,
     150.747177
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3319,7 +2055,6 @@ export const MAP_PROP_TABLE: Record<string, {
     114.204865,
     -43.649693
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3334,7 +2069,6 @@ export const MAP_PROP_TABLE: Record<string, {
     59.286263,
     113.288879
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3349,7 +2083,6 @@ export const MAP_PROP_TABLE: Record<string, {
     185.034912,
     -41.263992
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3364,7 +2097,6 @@ export const MAP_PROP_TABLE: Record<string, {
     285.034912,
     -41.263996
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3379,7 +2111,6 @@ export const MAP_PROP_TABLE: Record<string, {
     98.452614,
     17.08267
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3394,7 +2125,6 @@ export const MAP_PROP_TABLE: Record<string, {
     144.216476,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3409,7 +2139,6 @@ export const MAP_PROP_TABLE: Record<string, {
     116.565285,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3424,7 +2153,6 @@ export const MAP_PROP_TABLE: Record<string, {
     59.392899,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3439,7 +2167,6 @@ export const MAP_PROP_TABLE: Record<string, {
     55.589497,
     -90
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3454,7 +2181,6 @@ export const MAP_PROP_TABLE: Record<string, {
     145.698929,
     -15.85769
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3469,7 +2195,6 @@ export const MAP_PROP_TABLE: Record<string, {
     177.942154,
     94.137611
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3484,7 +2209,6 @@ export const MAP_PROP_TABLE: Record<string, {
     192.125,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3499,7 +2223,6 @@ export const MAP_PROP_TABLE: Record<string, {
     213.263977,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3514,7 +2237,6 @@ export const MAP_PROP_TABLE: Record<string, {
     197.263977,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3529,7 +2251,6 @@ export const MAP_PROP_TABLE: Record<string, {
     226.000015,
     -179.999969
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3544,7 +2265,6 @@ export const MAP_PROP_TABLE: Record<string, {
     226.263992,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3559,7 +2279,6 @@ export const MAP_PROP_TABLE: Record<string, {
     197.263977,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3574,7 +2293,6 @@ export const MAP_PROP_TABLE: Record<string, {
     197.263977,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3589,7 +2307,6 @@ export const MAP_PROP_TABLE: Record<string, {
     197.263977,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3604,7 +2321,6 @@ export const MAP_PROP_TABLE: Record<string, {
     197.263977,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3619,7 +2335,6 @@ export const MAP_PROP_TABLE: Record<string, {
     70.263977,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3634,7 +2349,6 @@ export const MAP_PROP_TABLE: Record<string, {
     108.263977,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3649,7 +2363,6 @@ export const MAP_PROP_TABLE: Record<string, {
     240.826248,
     -3.030966
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3664,7 +2377,6 @@ export const MAP_PROP_TABLE: Record<string, {
     21.221476,
     0.873421
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3679,7 +2391,6 @@ export const MAP_PROP_TABLE: Record<string, {
     340.191437,
     -2.82672
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3694,7 +2405,6 @@ export const MAP_PROP_TABLE: Record<string, {
     225.108429,
     -5.396761
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3709,7 +2419,6 @@ export const MAP_PROP_TABLE: Record<string, {
     37.261284,
     3.599172
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3724,7 +2433,6 @@ export const MAP_PROP_TABLE: Record<string, {
     289.485779,
     -5.959818
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3739,8 +2447,12 @@ export const MAP_PROP_TABLE: Record<string, {
     54.510574,
     -0.922734
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.84,
+    0.84,
+    0.84
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_empty.glb",
@@ -3754,8 +2466,12 @@ export const MAP_PROP_TABLE: Record<string, {
     6.160953,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.84,
+    0.84,
+    0.84
+   ]
   },
   {
    "model": "models/generic/garden_kit_01/metal_bucket_01_b.glb",
@@ -3769,7 +2485,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3784,8 +2499,12 @@ export const MAP_PROP_TABLE: Record<string, {
     61.336914,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.1,
+    1.1,
+    1.1
+   ]
   },
   {
    "model": "models/de_overpass/trash/trash_03.glb",
@@ -3799,7 +2518,6 @@ export const MAP_PROP_TABLE: Record<string, {
     111.637459,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3814,8 +2532,12 @@ export const MAP_PROP_TABLE: Record<string, {
     89.680908,
     -66.958229
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.9,
+    0.9,
+    0.9
+   ]
   },
   {
    "model": "models/cs_italy/italy_food_melon/italy_food_melon.glb",
@@ -3829,7 +2551,6 @@ export const MAP_PROP_TABLE: Record<string, {
     177.219391,
     -6.971664
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3844,7 +2565,6 @@ export const MAP_PROP_TABLE: Record<string, {
     14.752646,
     85.20224
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3859,7 +2579,6 @@ export const MAP_PROP_TABLE: Record<string, {
     335.437866,
     -128.706497
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3874,7 +2593,6 @@ export const MAP_PROP_TABLE: Record<string, {
     228.077515,
     -140.951935
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3889,7 +2607,6 @@ export const MAP_PROP_TABLE: Record<string, {
     15.679995,
     5.086165
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3904,7 +2621,6 @@ export const MAP_PROP_TABLE: Record<string, {
     28.435295,
     16.955557
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3919,7 +2635,6 @@ export const MAP_PROP_TABLE: Record<string, {
     197.800919,
     -126.49794
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -3934,8 +2649,12 @@ export const MAP_PROP_TABLE: Record<string, {
     66.092606,
     71.424988
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/cs_italy/italy_food_pepper/italy_food_pepper_01.glb",
@@ -3949,8 +2668,12 @@ export const MAP_PROP_TABLE: Record<string, {
     152.213333,
     74.367073
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/cs_italy/italy_food_pepper/italy_food_pepper_01.glb",
@@ -3964,8 +2687,12 @@ export const MAP_PROP_TABLE: Record<string, {
     55.462158,
     95.797295
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/cs_italy/italy_food_onion/italy_food_onion_01.glb",
@@ -3979,8 +2706,12 @@ export const MAP_PROP_TABLE: Record<string, {
     130.462143,
     95.797287
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/cs_italy/italy_food_onion/italy_food_onion_01.glb",
@@ -3994,8 +2725,12 @@ export const MAP_PROP_TABLE: Record<string, {
     55.462154,
     95.797287
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/cs_italy/italy_food_onion/italy_food_onion_01.glb",
@@ -4009,8 +2744,12 @@ export const MAP_PROP_TABLE: Record<string, {
     145.462143,
     95.797287
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/cs_italy/italy_food_pepper/italy_food_pepper_01.glb",
@@ -4024,8 +2763,12 @@ export const MAP_PROP_TABLE: Record<string, {
     55.462154,
     95.797287
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/cs_italy/italy_food_pepper/italy_food_pepper_01.glb",
@@ -4039,8 +2782,12 @@ export const MAP_PROP_TABLE: Record<string, {
     346.362427,
     95.797287
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/cs_italy/italy_food_pepper/italy_food_pepper_01.glb",
@@ -4054,8 +2801,12 @@ export const MAP_PROP_TABLE: Record<string, {
     77.43499,
     95.797287
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/generic/garden_kit_01/metal_bucket_01_a.glb",
@@ -4069,7 +2820,6 @@ export const MAP_PROP_TABLE: Record<string, {
     20.544205,
     11.693395
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4084,7 +2834,6 @@ export const MAP_PROP_TABLE: Record<string, {
     254.346069,
     -3.414688
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4099,7 +2848,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -4114,7 +2862,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -4129,7 +2876,6 @@ export const MAP_PROP_TABLE: Record<string, {
     314.498627,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4144,7 +2890,6 @@ export const MAP_PROP_TABLE: Record<string, {
     115.304665,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4159,7 +2904,6 @@ export const MAP_PROP_TABLE: Record<string, {
     107.781181,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4174,8 +2918,12 @@ export const MAP_PROP_TABLE: Record<string, {
     12.447264,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.8,
+    0.8,
+    0.8
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_empty.glb",
@@ -4189,8 +2937,12 @@ export const MAP_PROP_TABLE: Record<string, {
     12.447264,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_hanging.glb",
@@ -4204,8 +2956,12 @@ export const MAP_PROP_TABLE: Record<string, {
     183.795929,
     -1.096479
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_hanging.glb",
@@ -4219,8 +2975,12 @@ export const MAP_PROP_TABLE: Record<string, {
     273.772156,
     8.325454
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09.glb",
@@ -4234,7 +2994,6 @@ export const MAP_PROP_TABLE: Record<string, {
     150.756943,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4249,7 +3008,6 @@ export const MAP_PROP_TABLE: Record<string, {
     100.147491,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4264,7 +3022,6 @@ export const MAP_PROP_TABLE: Record<string, {
     67.09404,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4279,8 +3036,12 @@ export const MAP_PROP_TABLE: Record<string, {
     204.976196,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.73,
+    0.73,
+    0.73
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_cressplant_breakable_b.glb",
@@ -4294,7 +3055,6 @@ export const MAP_PROP_TABLE: Record<string, {
     265.387604,
     -1.121508
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4309,8 +3069,12 @@ export const MAP_PROP_TABLE: Record<string, {
     248.677917,
     3.464366
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.73,
+    0.73,
+    0.73
+   ]
   },
   {
    "model": "models/generic/streetsign_kit_01/sk01_pole_sign_02.glb",
@@ -4324,8 +3088,12 @@ export const MAP_PROP_TABLE: Record<string, {
     124.724205,
     -2.784477
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.1,
+    1.1,
+    1.1
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_empty.glb",
@@ -4339,8 +3107,12 @@ export const MAP_PROP_TABLE: Record<string, {
     12.447264,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_empty.glb",
@@ -4354,8 +3126,12 @@ export const MAP_PROP_TABLE: Record<string, {
     12.447264,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_empty.glb",
@@ -4369,8 +3145,12 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_empty.glb",
@@ -4384,8 +3164,12 @@ export const MAP_PROP_TABLE: Record<string, {
     54.999992,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/cs_italy/italy_ashtray/italy_ashtray_02.glb",
@@ -4399,7 +3183,6 @@ export const MAP_PROP_TABLE: Record<string, {
     314.498627,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4414,8 +3197,12 @@ export const MAP_PROP_TABLE: Record<string, {
     338.096466,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.3,
+    1.3,
+    1.3
+   ]
   },
   {
    "model": "models/de_overpass/construction/paint_can/paint_can.glb",
@@ -4429,7 +3216,6 @@ export const MAP_PROP_TABLE: Record<string, {
     3.745413,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4444,8 +3230,12 @@ export const MAP_PROP_TABLE: Record<string, {
     3.155205,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.5,
+    1.5,
+    1.5
+   ]
   },
   {
    "model": "models/generic/ceiling_fan_01/ceiling_fan_blades_01.glb",
@@ -4459,8 +3249,12 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
-   "classname": "prop_dynamic"
+   "classname": "prop_dynamic",
+   "scale": [
+    1.5372,
+    1.5372,
+    1.5372
+   ]
   },
   {
    "model": "models/de_overpass/construction/paint_can/paint_can.glb",
@@ -4474,7 +3268,6 @@ export const MAP_PROP_TABLE: Record<string, {
     352.502686,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4489,8 +3282,12 @@ export const MAP_PROP_TABLE: Record<string, {
     67.45755,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.737,
+    1.737,
+    1.737
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_pot_01.glb",
@@ -4504,8 +3301,12 @@ export const MAP_PROP_TABLE: Record<string, {
     76.151337,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.1,
+    1.1,
+    1.1
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_pot_01.glb",
@@ -4519,8 +3320,12 @@ export const MAP_PROP_TABLE: Record<string, {
     76.151337,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.1,
+    1.1,
+    1.1
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_small_vase_01.glb",
@@ -4534,8 +3339,12 @@ export const MAP_PROP_TABLE: Record<string, {
     76.151337,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.737,
+    1.737,
+    1.737
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_small_vase_01.glb",
@@ -4549,8 +3358,12 @@ export const MAP_PROP_TABLE: Record<string, {
     20.156668,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.6,
+    1.6,
+    1.6
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_bowl_01.glb",
@@ -4564,8 +3377,12 @@ export const MAP_PROP_TABLE: Record<string, {
     76.151337,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_bowl_01.glb",
@@ -4579,8 +3396,12 @@ export const MAP_PROP_TABLE: Record<string, {
     121.151337,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.1,
+    1.1,
+    1.1
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_small_base_01.glb",
@@ -4594,8 +3415,12 @@ export const MAP_PROP_TABLE: Record<string, {
     166.151352,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.9,
+    0.9,
+    0.9
+   ]
   },
   {
    "model": "models/generic/lamp_kit_03/lamp_kit_03_lamp_01_shade_a.glb",
@@ -4609,8 +3434,12 @@ export const MAP_PROP_TABLE: Record<string, {
     75.600182,
     158.496368
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.25,
+    1.25,
+    1.25
+   ]
   },
   {
    "model": "models/generic/tableware_kit_01/tablewarekit01_cupplate_01.glb",
@@ -4624,8 +3453,12 @@ export const MAP_PROP_TABLE: Record<string, {
     71.866478,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.25,
+    1.25,
+    1.25
+   ]
   },
   {
    "model": "models/generic/tableware_kit_01/tablewarekit01_cup_01.glb",
@@ -4639,8 +3472,12 @@ export const MAP_PROP_TABLE: Record<string, {
     71.866478,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.25,
+    1.25,
+    1.25
+   ]
   },
   {
    "model": "models/generic/toolkit_01/drill_01.glb",
@@ -4654,7 +3491,6 @@ export const MAP_PROP_TABLE: Record<string, {
     358.369324,
     -86.820465
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4669,7 +3505,6 @@ export const MAP_PROP_TABLE: Record<string, {
     217.784698,
     -0.090232
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4684,7 +3519,6 @@ export const MAP_PROP_TABLE: Record<string, {
     156.257553,
     -0.099211
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4699,7 +3533,6 @@ export const MAP_PROP_TABLE: Record<string, {
     238.323425,
     -3.24906
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4714,7 +3547,6 @@ export const MAP_PROP_TABLE: Record<string, {
     141.810516,
     -116.469551
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4729,7 +3561,6 @@ export const MAP_PROP_TABLE: Record<string, {
     15.05982,
     179.771423
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4744,7 +3575,6 @@ export const MAP_PROP_TABLE: Record<string, {
     225,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4759,7 +3589,6 @@ export const MAP_PROP_TABLE: Record<string, {
     143.807159,
     -0.099256
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4774,7 +3603,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4789,7 +3617,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000031,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4804,7 +3631,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000031,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4819,7 +3645,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4834,7 +3659,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4849,7 +3673,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4864,7 +3687,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000008,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4879,7 +3701,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4894,7 +3715,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4909,7 +3729,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     3.68094
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4924,7 +3743,6 @@ export const MAP_PROP_TABLE: Record<string, {
     80.573639,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4939,37 +3757,6 @@ export const MAP_PROP_TABLE: Record<string, {
     241.690918,
     -3.443562
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_overpass/construction/traffic_cone_1.glb",
-   "game": [
-    913.427429,
-    725.751953,
-    95.508133
-   ],
-   "angles": [
-    0,
-    282.695465,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_overpass/construction/traffic_cone_1.glb",
-   "game": [
-    728,
-    720,
-    95.508133
-   ],
-   "angles": [
-    0,
-    224.602142,
-    0
-   ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4984,7 +3771,6 @@ export const MAP_PROP_TABLE: Record<string, {
     161.731003,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -4999,7 +3785,6 @@ export const MAP_PROP_TABLE: Record<string, {
     303,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5014,7 +3799,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5029,7 +3813,6 @@ export const MAP_PROP_TABLE: Record<string, {
     242.288422,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5044,7 +3827,6 @@ export const MAP_PROP_TABLE: Record<string, {
     52.242065,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5059,7 +3841,6 @@ export const MAP_PROP_TABLE: Record<string, {
     53.798981,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5074,7 +3855,6 @@ export const MAP_PROP_TABLE: Record<string, {
     194.56044,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5089,7 +3869,6 @@ export const MAP_PROP_TABLE: Record<string, {
     119.896057,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5104,8 +3883,12 @@ export const MAP_PROP_TABLE: Record<string, {
     165.48761,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.51,
+    1.51,
+    1.51
+   ]
   },
   {
    "model": "models/generic/winebottle_kit_01/wine_bottle_02_a_breakable.glb",
@@ -5119,7 +3902,6 @@ export const MAP_PROP_TABLE: Record<string, {
     68.029358,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5134,7 +3916,6 @@ export const MAP_PROP_TABLE: Record<string, {
     283.169189,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5149,7 +3930,6 @@ export const MAP_PROP_TABLE: Record<string, {
     333.576599,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5164,7 +3944,6 @@ export const MAP_PROP_TABLE: Record<string, {
     276.409668,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5179,7 +3958,6 @@ export const MAP_PROP_TABLE: Record<string, {
     161.042999,
     89.999924
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5194,7 +3972,6 @@ export const MAP_PROP_TABLE: Record<string, {
     269.0802,
     0.515098
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5209,7 +3986,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5224,7 +4000,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5239,7 +4014,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90,
     21.999996
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5254,7 +4028,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5269,7 +4042,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5284,7 +4056,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5299,7 +4070,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5314,7 +4084,6 @@ export const MAP_PROP_TABLE: Record<string, {
     180.000031,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5329,7 +4098,6 @@ export const MAP_PROP_TABLE: Record<string, {
     180.000031,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5344,7 +4112,6 @@ export const MAP_PROP_TABLE: Record<string, {
     180.000031,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5359,7 +4126,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5374,7 +4140,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5389,7 +4154,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90,
     -24.999998
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5404,7 +4168,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5419,7 +4182,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5434,7 +4196,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5449,7 +4210,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5464,7 +4224,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5479,7 +4238,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5494,7 +4252,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5509,7 +4266,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000069,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5524,7 +4280,6 @@ export const MAP_PROP_TABLE: Record<string, {
     207.189285,
     3.430226
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5539,7 +4294,6 @@ export const MAP_PROP_TABLE: Record<string, {
     308.073242,
     6.244471
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5554,7 +4308,6 @@ export const MAP_PROP_TABLE: Record<string, {
     148.087173,
     -4.291275
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5569,7 +4322,6 @@ export const MAP_PROP_TABLE: Record<string, {
     352.071075,
     1.147893
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5584,7 +4336,6 @@ export const MAP_PROP_TABLE: Record<string, {
     213.623047,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5599,7 +4350,6 @@ export const MAP_PROP_TABLE: Record<string, {
     192.563858,
     3.166153
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5614,7 +4364,6 @@ export const MAP_PROP_TABLE: Record<string, {
     130.781006,
     -1.588533
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5629,7 +4378,6 @@ export const MAP_PROP_TABLE: Record<string, {
     280.617218,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5644,7 +4392,6 @@ export const MAP_PROP_TABLE: Record<string, {
     289.520752,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5659,8 +4406,12 @@ export const MAP_PROP_TABLE: Record<string, {
     57.909161,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.1,
+    1.1,
+    1.1
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_cressplant_breakable_a.glb",
@@ -5674,8 +4425,12 @@ export const MAP_PROP_TABLE: Record<string, {
     235.147797,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.25,
+    1.25,
+    1.25
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_cressplant_breakable_c.glb",
@@ -5689,7 +4444,6 @@ export const MAP_PROP_TABLE: Record<string, {
     1.349335,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5704,8 +4458,12 @@ export const MAP_PROP_TABLE: Record<string, {
     236.349365,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.938,
+    0.938,
+    0.938
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09.glb",
@@ -5719,8 +4477,12 @@ export const MAP_PROP_TABLE: Record<string, {
     151.34935,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.7,
+    0.7,
+    0.7
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_holder_01_a.glb",
@@ -5734,8 +4496,12 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     -0.911404
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.9,
+    0.9,
+    0.9
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_hanging.glb",
@@ -5749,8 +4515,12 @@ export const MAP_PROP_TABLE: Record<string, {
     174.49559,
     -5.951355
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.9,
+    0.9,
+    0.9
+   ]
   },
   {
    "model": "models/generic/plants/cress_plant_kit/cress_plant_02_a.glb",
@@ -5764,8 +4534,12 @@ export const MAP_PROP_TABLE: Record<string, {
     193.105072,
     -0.74107
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.154353,
+    1.154353,
+    1.154353
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09.glb",
@@ -5779,8 +4553,12 @@ export const MAP_PROP_TABLE: Record<string, {
     151.34935,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.7,
+    0.7,
+    0.7
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_empty.glb",
@@ -5794,8 +4572,12 @@ export const MAP_PROP_TABLE: Record<string, {
     236.349365,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.938,
+    0.938,
+    0.938
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09.glb",
@@ -5809,7 +4591,6 @@ export const MAP_PROP_TABLE: Record<string, {
     326.349365,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5824,8 +4605,12 @@ export const MAP_PROP_TABLE: Record<string, {
     326.349365,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.791,
+    0.791,
+    0.791
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_cressplant_breakable_b.glb",
@@ -5839,8 +4624,12 @@ export const MAP_PROP_TABLE: Record<string, {
     326.349365,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.223,
+    1.223,
+    1.223
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_empty.glb",
@@ -5854,7 +4643,6 @@ export const MAP_PROP_TABLE: Record<string, {
     76.34935,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5869,8 +4657,12 @@ export const MAP_PROP_TABLE: Record<string, {
     292.938202,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.223,
+    1.223,
+    1.223
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_hanging.glb",
@@ -5884,8 +4676,12 @@ export const MAP_PROP_TABLE: Record<string, {
     198.88179,
     1.155748
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.9,
+    0.9,
+    0.9
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_hanging.glb",
@@ -5899,8 +4695,12 @@ export const MAP_PROP_TABLE: Record<string, {
     84.495552,
     -5.951355
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.9,
+    0.9,
+    0.9
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_hanging.glb",
@@ -5914,8 +4714,12 @@ export const MAP_PROP_TABLE: Record<string, {
     145.384018,
     4.3282
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.9,
+    0.9,
+    0.9
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_hanging.glb",
@@ -5929,8 +4733,12 @@ export const MAP_PROP_TABLE: Record<string, {
     144.720215,
     4.971545
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.9,
+    0.9,
+    0.9
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_hanging.glb",
@@ -5944,8 +4752,12 @@ export const MAP_PROP_TABLE: Record<string, {
     315.108398,
     -5.39676
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.1,
+    1.1,
+    1.1
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_hanging.glb",
@@ -5959,8 +4771,12 @@ export const MAP_PROP_TABLE: Record<string, {
     174.49559,
     -5.951355
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.9,
+    0.9,
+    0.9
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_hanging.glb",
@@ -5974,7 +4790,6 @@ export const MAP_PROP_TABLE: Record<string, {
     160.366638,
     1.55591
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -5989,7 +4804,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6004,7 +4818,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6019,7 +4832,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6034,7 +4846,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6049,7 +4860,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6064,7 +4874,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6079,7 +4888,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6094,7 +4902,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6109,7 +4916,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6124,7 +4930,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6139,7 +4944,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6154,7 +4958,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6169,7 +4972,6 @@ export const MAP_PROP_TABLE: Record<string, {
     180.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6184,7 +4986,6 @@ export const MAP_PROP_TABLE: Record<string, {
     179.999924,
     -179.999969
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6199,7 +5000,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6214,7 +5014,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6229,7 +5028,6 @@ export const MAP_PROP_TABLE: Record<string, {
     180.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6244,7 +5042,6 @@ export const MAP_PROP_TABLE: Record<string, {
     179.999924,
     -179.999969
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6259,7 +5056,6 @@ export const MAP_PROP_TABLE: Record<string, {
     180.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6274,7 +5070,6 @@ export const MAP_PROP_TABLE: Record<string, {
     180.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6289,7 +5084,6 @@ export const MAP_PROP_TABLE: Record<string, {
     190.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6304,7 +5098,6 @@ export const MAP_PROP_TABLE: Record<string, {
     271.740356,
     -83.767776
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6319,7 +5112,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270.22226,
     7.776358
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6334,7 +5126,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000015,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6349,7 +5140,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000015,
     0
    ],
-   "corr": -90,
    "classname": "prop_dynamic"
   },
   {
@@ -6364,7 +5154,6 @@ export const MAP_PROP_TABLE: Record<string, {
     107.886337,
     0.719391
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6379,7 +5168,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0.00127
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6394,7 +5182,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0.001325
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6409,8 +5196,12 @@ export const MAP_PROP_TABLE: Record<string, {
     173.708282,
     10.75906
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    2.26044,
+    2.26044,
+    2.26044
+   ]
   },
   {
    "model": "models/de_inferno/inferno_kitchen_01/pan_1_2.glb",
@@ -6424,8 +5215,12 @@ export const MAP_PROP_TABLE: Record<string, {
     173.857178,
     10.289912
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.763142,
+    1.763142,
+    1.763143
+   ]
   },
   {
    "model": "models/de_inferno/inferno_kitchen_01/pan_1_2.glb",
@@ -6439,8 +5234,12 @@ export const MAP_PROP_TABLE: Record<string, {
     179.879623,
     -0.066321
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.463408,
+    1.463408,
+    1.463408
+   ]
   },
   {
    "model": "models/de_inferno/inferno_kitchen_01/pan_1_2.glb",
@@ -6454,8 +5253,12 @@ export const MAP_PROP_TABLE: Record<string, {
     179.977783,
     0.021446
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.936581,
+    0.936581,
+    0.936581
+   ]
   },
   {
    "model": "models/generic/garden_kit_01/metal_bucket_01_a.glb",
@@ -6469,7 +5272,6 @@ export const MAP_PROP_TABLE: Record<string, {
     290,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6484,7 +5286,6 @@ export const MAP_PROP_TABLE: Record<string, {
     333.772339,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6499,7 +5300,6 @@ export const MAP_PROP_TABLE: Record<string, {
     12.921322,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6514,8 +5314,12 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     119.999985
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.6723,
+    0.6723,
+    0.6723
+   ]
   },
   {
    "model": "models/food/fruits/banana01a.glb",
@@ -6529,7 +5333,6 @@ export const MAP_PROP_TABLE: Record<string, {
     28.772318,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6544,7 +5347,6 @@ export const MAP_PROP_TABLE: Record<string, {
     53.772316,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6559,7 +5361,6 @@ export const MAP_PROP_TABLE: Record<string, {
     243.772339,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6574,8 +5375,12 @@ export const MAP_PROP_TABLE: Record<string, {
     90,
     -90
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.9,
+    0.9,
+    0.9
+   ]
   },
   {
    "model": "models/de_inferno/inferno_kitchen_01/pan_1_2.glb",
@@ -6589,8 +5394,12 @@ export const MAP_PROP_TABLE: Record<string, {
     90,
     -90
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.747,
+    0.747,
+    0.747
+   ]
   },
   {
    "model": "models/de_inferno/inferno_kitchen_01/pan_1_2.glb",
@@ -6604,8 +5413,12 @@ export const MAP_PROP_TABLE: Record<string, {
     90,
     -90
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.774,
+    0.774,
+    0.774
+   ]
   },
   {
    "model": "models/de_inferno/inferno_kitchen_01/pan_1_2.glb",
@@ -6619,8 +5432,12 @@ export const MAP_PROP_TABLE: Record<string, {
     90,
     -90
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.062,
+    1.062,
+    1.062
+   ]
   },
   {
    "model": "models/de_inferno/inferno_kitchen_01/pan_1_2.glb",
@@ -6634,8 +5451,12 @@ export const MAP_PROP_TABLE: Record<string, {
     90,
     -90
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.9,
+    0.9,
+    0.9
+   ]
   },
   {
    "model": "models/generic/barstool_01/barstool_01.glb",
@@ -6649,7 +5470,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0.001335
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6664,7 +5484,6 @@ export const MAP_PROP_TABLE: Record<string, {
     205.500015,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6679,7 +5498,6 @@ export const MAP_PROP_TABLE: Record<string, {
     162.407181,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6694,8 +5512,12 @@ export const MAP_PROP_TABLE: Record<string, {
     99.196487,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.7,
+    0.7,
+    0.7
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_pot_01.glb",
@@ -6709,8 +5531,12 @@ export const MAP_PROP_TABLE: Record<string, {
     32.932102,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.7,
+    0.7,
+    0.7
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_pot_01.glb",
@@ -6724,8 +5550,12 @@ export const MAP_PROP_TABLE: Record<string, {
     63.400108,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.1,
+    1.1,
+    1.1
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_pot_01.glb",
@@ -6739,8 +5569,12 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.7,
+    0.7,
+    0.7
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_pot_01.glb",
@@ -6754,8 +5588,12 @@ export const MAP_PROP_TABLE: Record<string, {
     49.322117,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.7,
+    0.7,
+    0.7
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_pot_01.glb",
@@ -6769,8 +5607,12 @@ export const MAP_PROP_TABLE: Record<string, {
     162.975327,
     179.999954
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.7,
+    0.7,
+    0.7
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_pot_01.glb",
@@ -6784,8 +5626,12 @@ export const MAP_PROP_TABLE: Record<string, {
     355.731384,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.7,
+    0.7,
+    0.7
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_small_base_01.glb",
@@ -6799,8 +5645,12 @@ export const MAP_PROP_TABLE: Record<string, {
     137.030045,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.85,
+    0.85,
+    0.85
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_small_base_01.glb",
@@ -6814,8 +5664,12 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.64,
+    1.64,
+    1.64
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_small_topper_01.glb",
@@ -6829,8 +5683,12 @@ export const MAP_PROP_TABLE: Record<string, {
     11.469785,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.64,
+    1.64,
+    1.64
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_small_base_01.glb",
@@ -6844,8 +5702,12 @@ export const MAP_PROP_TABLE: Record<string, {
     135,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.394,
+    1.394,
+    1.394
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_small_topper_01.glb",
@@ -6859,8 +5721,12 @@ export const MAP_PROP_TABLE: Record<string, {
     135,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.394,
+    1.394,
+    1.394
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_small_base_01.glb",
@@ -6874,8 +5740,12 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.148,
+    1.148,
+    1.148
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_small_topper_01.glb",
@@ -6889,8 +5759,12 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     70.399635
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.148,
+    1.148,
+    1.148
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_small_topper_01.glb",
@@ -6904,8 +5778,12 @@ export const MAP_PROP_TABLE: Record<string, {
     137.030045,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.85,
+    0.85,
+    0.85
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_bowl_01.glb",
@@ -6919,8 +5797,12 @@ export const MAP_PROP_TABLE: Record<string, {
     137.030045,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.2,
+    1.2,
+    1.2
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_bowl_01.glb",
@@ -6934,7 +5816,6 @@ export const MAP_PROP_TABLE: Record<string, {
     312.045898,
     -1.28243
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6949,8 +5830,12 @@ export const MAP_PROP_TABLE: Record<string, {
     312.045898,
     -1.28243
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.81,
+    0.81,
+    0.81
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_bowl_01.glb",
@@ -6964,7 +5849,6 @@ export const MAP_PROP_TABLE: Record<string, {
     312.049622,
     1.451076
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -6979,8 +5863,12 @@ export const MAP_PROP_TABLE: Record<string, {
     312.049622,
     1.451076
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.81,
+    0.81,
+    0.81
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_bowl_01.glb",
@@ -6994,8 +5882,12 @@ export const MAP_PROP_TABLE: Record<string, {
     137.030045,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.262,
+    1.262,
+    1.262
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_small_base_01.glb",
@@ -7009,8 +5901,12 @@ export const MAP_PROP_TABLE: Record<string, {
     137.030045,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.85,
+    0.85,
+    0.85
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_small_topper_01.glb",
@@ -7024,8 +5920,12 @@ export const MAP_PROP_TABLE: Record<string, {
     137.030045,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    0.85,
+    0.85,
+    0.85
+   ]
   },
   {
    "model": "models/generic/winebottle_kit_01/wine_bottle_01_a_breakable.glb",
@@ -7039,7 +5939,6 @@ export const MAP_PROP_TABLE: Record<string, {
     346.084747,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7054,7 +5953,6 @@ export const MAP_PROP_TABLE: Record<string, {
     285.586121,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7069,7 +5967,6 @@ export const MAP_PROP_TABLE: Record<string, {
     245.682617,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7084,7 +5981,6 @@ export const MAP_PROP_TABLE: Record<string, {
     107.662376,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7099,7 +5995,6 @@ export const MAP_PROP_TABLE: Record<string, {
     68.911461,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7114,7 +6009,6 @@ export const MAP_PROP_TABLE: Record<string, {
     85.827248,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7129,7 +6023,6 @@ export const MAP_PROP_TABLE: Record<string, {
     163.919907,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7144,7 +6037,6 @@ export const MAP_PROP_TABLE: Record<string, {
     58.307621,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7159,7 +6051,6 @@ export const MAP_PROP_TABLE: Record<string, {
     110.543533,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7174,7 +6065,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000008,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7189,7 +6079,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000008,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7204,7 +6093,6 @@ export const MAP_PROP_TABLE: Record<string, {
     143.864807,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7219,8 +6107,12 @@ export const MAP_PROP_TABLE: Record<string, {
     180.000061,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.56,
+    1.56,
+    1.56
+   ]
   },
   {
    "model": "models/generic/pictures_01/picture_03.glb",
@@ -7234,7 +6126,6 @@ export const MAP_PROP_TABLE: Record<string, {
     180.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7249,7 +6140,6 @@ export const MAP_PROP_TABLE: Record<string, {
     180.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7264,7 +6154,6 @@ export const MAP_PROP_TABLE: Record<string, {
     180.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7279,7 +6168,6 @@ export const MAP_PROP_TABLE: Record<string, {
     275.000061,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7294,7 +6182,6 @@ export const MAP_PROP_TABLE: Record<string, {
     250.887054,
     4.221233
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7309,7 +6196,6 @@ export const MAP_PROP_TABLE: Record<string, {
     277.54953,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7324,7 +6210,6 @@ export const MAP_PROP_TABLE: Record<string, {
     270,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7339,7 +6224,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000008,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7354,7 +6238,6 @@ export const MAP_PROP_TABLE: Record<string, {
     85.134109,
     -0.517638
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7369,7 +6252,6 @@ export const MAP_PROP_TABLE: Record<string, {
     168.911423,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7384,8 +6266,12 @@ export const MAP_PROP_TABLE: Record<string, {
     135,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.394,
+    1.394,
+    1.394
+   ]
   },
   {
    "model": "models/generic/ceramic_kit_01/ceramic_small_topper_01.glb",
@@ -7399,8 +6285,12 @@ export const MAP_PROP_TABLE: Record<string, {
     135,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.394,
+    1.394,
+    1.394
+   ]
   },
   {
    "model": "models/generic/planter_kit_01/pk01_planter_09_cressplant_breakable_a.glb",
@@ -7414,8 +6304,12 @@ export const MAP_PROP_TABLE: Record<string, {
     235.147797,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.25,
+    1.25,
+    1.25
+   ]
   },
   {
    "model": "models/breakable_props/break_wooden_door_01/break_wooden_door_01.glb",
@@ -7429,7 +6323,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     0
    ],
-   "corr": -90,
    "classname": "prop_door_rotating"
   },
   {
@@ -7444,7 +6337,6 @@ export const MAP_PROP_TABLE: Record<string, {
     199.504349,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7459,7 +6351,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000008,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7474,7 +6365,6 @@ export const MAP_PROP_TABLE: Record<string, {
     90.000092,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7489,7 +6379,6 @@ export const MAP_PROP_TABLE: Record<string, {
     190.6362,
     -86.830009
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7504,7 +6393,6 @@ export const MAP_PROP_TABLE: Record<string, {
     130.839676,
     -0.369433
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7519,7 +6407,6 @@ export const MAP_PROP_TABLE: Record<string, {
     78.936546,
     67.739677
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7534,7 +6421,6 @@ export const MAP_PROP_TABLE: Record<string, {
     117.299751,
     -0.126998
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7549,7 +6435,6 @@ export const MAP_PROP_TABLE: Record<string, {
     145.93544,
     -0.809802
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7564,7 +6449,6 @@ export const MAP_PROP_TABLE: Record<string, {
     155.857727,
     -0.369433
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7579,7 +6463,6 @@ export const MAP_PROP_TABLE: Record<string, {
     153.144287,
     179.87796
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7594,8 +6477,12 @@ export const MAP_PROP_TABLE: Record<string, {
     90,
     -0.578003
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.5,
+    1.5,
+    1.5
+   ]
   },
   {
    "model": "models/generic/pictures_01/picture_01.glb",
@@ -7609,8 +6496,12 @@ export const MAP_PROP_TABLE: Record<string, {
     270,
     0.728469
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.4606,
+    1.4606,
+    1.4606
+   ]
   },
   {
    "model": "models/generic/pictures_01/picture_01.glb",
@@ -7624,8 +6515,12 @@ export const MAP_PROP_TABLE: Record<string, {
     270.000031,
     0
    ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
+   "classname": "prop_physics_multiplayer",
+   "scale": [
+    1.4606,
+    1.4606,
+    1.4606
+   ]
   },
   {
    "model": "models/generic/mailbox_kit_01/mailboxkit01_letter_02_a.glb",
@@ -7639,7 +6534,6 @@ export const MAP_PROP_TABLE: Record<string, {
     181.075714,
     -76.71994
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7654,7 +6548,6 @@ export const MAP_PROP_TABLE: Record<string, {
     357.853485,
     -14.736018
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7669,7 +6562,6 @@ export const MAP_PROP_TABLE: Record<string, {
     180.205002,
     82.474197
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7684,7 +6576,6 @@ export const MAP_PROP_TABLE: Record<string, {
     358.326752,
     14.442745
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7699,7 +6590,6 @@ export const MAP_PROP_TABLE: Record<string, {
     181.168533,
     7.429681
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7714,7 +6604,6 @@ export const MAP_PROP_TABLE: Record<string, {
     180.651398,
     89.366173
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7729,7 +6618,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0,
     -0.578003
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7744,7 +6632,6 @@ export const MAP_PROP_TABLE: Record<string, {
     38.656948,
     3.786195
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7759,7 +6646,6 @@ export const MAP_PROP_TABLE: Record<string, {
     10,
     0
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7774,7 +6660,6 @@ export const MAP_PROP_TABLE: Record<string, {
     313.732697,
     -1.350357
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
   },
   {
@@ -7789,2142 +6674,7 @@ export const MAP_PROP_TABLE: Record<string, {
     233.775024,
     0.027942
    ],
-   "corr": -90,
    "classname": "prop_physics_multiplayer"
-  }
- ],
- "de_mirage": [
-  {
-   "model": "models/props_junk/plasticcrate01a.glb",
-   "game": [
-    -1401.690063,
-    -1612.10083,
-    -238.896164
-   ],
-   "angles": [
-    -1.177719,
-    281.145508,
-    9.361614
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/hr_i/inferno_ceiling_fan/inferno_ceiling_fan.glb",
-   "game": [
-    -1255,
-    737,
-    80
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_inferno/hr_i/inferno_ceiling_fan/inferno_ceiling_fan.glb",
-   "game": [
-    -1900,
-    -528,
-    -8
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_inferno/hr_i/inferno_ceiling_fan/inferno_ceiling_fan.glb",
-   "game": [
-    -2252,
-    -528,
-    -8
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    564.008484,
-    -1214.026001,
-    -176.715897
-   ],
-   "angles": [
-    -2.393862,
-    261.039429,
-    -0.637257
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -580.012573,
-    -877.039368,
-    -168.714508
-   ],
-   "angles": [
-    -2.439923,
-    261.122192,
-    -0.695094
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -1974.01416,
-    849.97467,
-    -24.717146
-   ],
-   "angles": [
-    -2.485317,
-    261.053131,
-    -0.711199
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -1675.010376,
-    -1180.056396,
-    -188.711777
-   ],
-   "angles": [
-    -2.440773,
-    261.016571,
-    -0.671649
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    404.994507,
-    340.946716,
-    63.280575
-   ],
-   "angles": [
-    -2.530893,
-    261.018921,
-    -0.647323
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    498.01944,
-    593.981079,
-    -136.742249
-   ],
-   "angles": [
-    -2.360451,
-    260.914307,
-    1.209626
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -170.011185,
-    687.961609,
-    -72.713516
-   ],
-   "angles": [
-    -2.438997,
-    261.118958,
-    -0.68632
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -1218.011108,
-    1022.961548,
-    -80.713531
-   ],
-   "angles": [
-    -2.439017,
-    261.118958,
-    -0.686392
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    1061.990356,
-    295.964569,
-    -244.713486
-   ],
-   "angles": [
-    -2.449756,
-    261.055054,
-    -0.636608
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -462.010498,
-    857.9375,
-    -72.712463
-   ],
-   "angles": [
-    -2.425621,
-    261.01001,
-    -0.662195
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    184.987381,
-    120.960693,
-    -166.714508
-   ],
-   "angles": [
-    -2.439941,
-    261.122192,
-    -0.695082
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_spraypaintcan01a.glb",
-   "game": [
-    -2272,
-    827.72998,
-    -115
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_spraypaintcan01a.glb",
-   "game": [
-    -2264,
-    824,
-    -120
-   ],
-   "angles": [
-    68.321808,
-    144.494003,
-    52.4846
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/gg_vietnam/cloth03.glb",
-   "game": [
-    -1820,
-    645.249878,
-    24.90572
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props_junk/garbage_coffeemug001a_fullsheet.glb",
-   "game": [
-    -1191.959473,
-    559.983459,
-    -33.229908
-   ],
-   "angles": [
-    0.155979,
-    39.045113,
-    0.356152
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/cinderblock01a.glb",
-   "game": [
-    -1234.000122,
-    -528,
-    -162.891251
-   ],
-   "angles": [
-    89.999329,
-    277,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/cinderblock01a.glb",
-   "game": [
-    -1144.000122,
-    -508.000122,
-    -162.570755
-   ],
-   "angles": [
-    0,
-    48.00005,
-    89.999992
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/cinderblock01a.glb",
-   "game": [
-    -1174.000244,
-    -466.000275,
-    -162.891083
-   ],
-   "angles": [
-    89.997902,
-    348,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/cinderblock01a.glb",
-   "game": [
-    -1143.999878,
-    -604.000122,
-    -162.891251
-   ],
-   "angles": [
-    89.999321,
-    219,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_coffeemug001a_fullsheet.glb",
-   "game": [
-    -1749.972168,
-    -552.006165,
-    -125.233299
-   ],
-   "angles": [
-    0.089868,
-    51.027126,
-    0.241458
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -731.872131,
-    -190.029419,
-    -162.713623
-   ],
-   "angles": [
-    -2.415533,
-    0.014086,
-    -0.670551
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_vostok/hammer01.glb",
-   "game": [
-    -1063.980347,
-    -183.768921,
-    -121.566612
-   ],
-   "angles": [
-    0.284766,
-    145.421661,
-    179.670074
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metal_paintcan001a.glb",
-   "game": [
-    -1130.000732,
-    -290.000549,
-    -49.364494
-   ],
-   "angles": [
-    0,
-    292.000122,
-    -0.006475
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_c17/metalpot001a.glb",
-   "game": [
-    -1015.999939,
-    433.999878,
-    -33.140884
-   ],
-   "angles": [
-    0.013441,
-    84.999985,
-    0.129224
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/cs_office/paper_towels.glb",
-   "game": [
-    -1083.999634,
-    361.999969,
-    -30.91048
-   ],
-   "angles": [
-    89.999435,
-    286.999786,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_c17/metalpot002a.glb",
-   "game": [
-    -1018,
-    390,
-    -38.438923
-   ],
-   "angles": [
-    0,
-    342,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    834.046753,
-    -2057.013672,
-    -56.714546
-   ],
-   "angles": [
-    -2.473741,
-    0.071324,
-    -0.741547
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    834.058044,
-    -1997.995728,
-    -56.713425
-   ],
-   "angles": [
-    -2.461986,
-    0.130436,
-    -0.645882
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    288.987396,
-    -1662.039795,
-    -176.714508
-   ],
-   "angles": [
-    -2.439915,
-    261.122192,
-    -0.695077
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metal_paintcan001a.glb",
-   "game": [
-    93.000008,
-    -1978.000244,
-    194.916016
-   ],
-   "angles": [
-    0,
-    61.999973,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_c17/chair_stool01a.glb",
-   "game": [
-    -887.984009,
-    123.985336,
-    -362.070709
-   ],
-   "angles": [
-    -0.124058,
-    314.99826,
-    -0.044535
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metal_paintcan001a.glb",
-   "game": [
-    -1183.984131,
-    -75.999527,
-    -134.821991
-   ],
-   "angles": [
-    0.040208,
-    275.984375,
-    -0.172017
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metalbucket01a.glb",
-   "game": [
-    -2072,
-    856.000671,
-    -39.853737
-   ],
-   "angles": [
-    -0.002833,
-    230.000366,
-    0.002296
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -1395.941284,
-    665.997864,
-    -48.718143
-   ],
-   "angles": [
-    -2.507405,
-    0.018107,
-    -0.701323
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_furniture/cafe_barstool1.glb",
-   "game": [
-    -1174,
-    594.000671,
-    -79.999687
-   ],
-   "angles": [
-    0,
-    0,
-    -0.001625
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_furniture/cafe_barstool1.glb",
-   "game": [
-    -1179.999634,
-    548.000366,
-    -79.999756
-   ],
-   "angles": [
-    0,
-    321.499756,
-    -0.001309
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_plasticbottle002a_fullsheet.glb",
-   "game": [
-    -2066.003174,
-    -384.998657,
-    -73.620811
-   ],
-   "angles": [
-    0.006581,
-    132.999863,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_metalcan001a.glb",
-   "game": [
-    -1939.069946,
-    -695,
-    -120.038742
-   ],
-   "angles": [
-    0,
-    188.000061,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_metalcan001a.glb",
-   "game": [
-    -1952,
-    -694.000061,
-    -120.038734
-   ],
-   "angles": [
-    0,
-    69.000031,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_metalcan001a.glb",
-   "game": [
-    -1897.042725,
-    -678.668091,
-    -165.953613
-   ],
-   "angles": [
-    66.440376,
-    277.786499,
-    90.444489
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_metalcan001a.glb",
-   "game": [
-    -1934.347046,
-    -689.994873,
-    -133.196655
-   ],
-   "angles": [
-    0,
-    276.999023,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_plasticbottle002a_fullsheet.glb",
-   "game": [
-    -2052.999023,
-    -384.99939,
-    -73.620949
-   ],
-   "angles": [
-    0.004019,
-    27.999266,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_plasticbottle002a_fullsheet.glb",
-   "game": [
-    -2034.001587,
-    -388.000641,
-    -73.620987
-   ],
-   "angles": [
-    0.002998,
-    237.998337,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_plasticbottle001a_fullsheet.glb",
-   "game": [
-    -1933.002686,
-    -695.998474,
-    -74.128868
-   ],
-   "angles": [
-    -0.007026,
-    310.999725,
-    0.003486
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_plasticbottle001a_fullsheet.glb",
-   "game": [
-    -1914.008179,
-    -694.99231,
-    -74.128021
-   ],
-   "angles": [
-    0.021515,
-    145.996811,
-    0.016795
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_metalcan001a.glb",
-   "game": [
-    -2043,
-    -384.000031,
-    -147.216095
-   ],
-   "angles": [
-    0,
-    277,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/cs_office/paper_towels.glb",
-   "game": [
-    -1835.150635,
-    -696.792297,
-    -150.86702
-   ],
-   "angles": [
-    0,
-    182.500092,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_vostok/hammer01.glb",
-   "game": [
-    -1399.985229,
-    -885.011719,
-    -109.926826
-   ],
-   "angles": [
-    0.308741,
-    294.000946,
-    179.585663
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_glassbottle003a.glb",
-   "game": [
-    -1575.129883,
-    -581.997559,
-    -131.990753
-   ],
-   "angles": [
-    0.012826,
-    0.002391,
-    0.025932
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_glassbottle003a.glb",
-   "game": [
-    -1585.932495,
-    -583.792847,
-    -136.818161
-   ],
-   "angles": [
-    88.345749,
-    4.711789,
-    -160.730774
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_sodacup01a.glb",
-   "game": [
-    -1012.420288,
-    -2263.245361,
-    -165.581207
-   ],
-   "angles": [
-    23.203426,
-    73.039108,
-    84.442169
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_sodacup01a.glb",
-   "game": [
-    -1033.66272,
-    -2236.232422,
-    -165.613708
-   ],
-   "angles": [
-    67.770172,
-    302.489807,
-    76.390709
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/cinderblock01a.glb",
-   "game": [
-    -2288.000244,
-    842.997498,
-    -22.570442
-   ],
-   "angles": [
-    0,
-    254.99913,
-    -90.000008
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/cinderblock01a.glb",
-   "game": [
-    -2355,
-    835.999878,
-    -2.914068
-   ],
-   "angles": [
-    89.999977,
-    348.000244,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/cinderblock01a.glb",
-   "game": [
-    -2681.999512,
-    257.999756,
-    -18.570448
-   ],
-   "angles": [
-    0,
-    164.000046,
-    -89.999985
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metal_paintcan001a.glb",
-   "game": [
-    -1219,
-    -761.000183,
-    -161.36496
-   ],
-   "angles": [
-    0,
-    62.000301,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metal_paintcan001a.glb",
-   "game": [
-    -1250.00061,
-    -698.000488,
-    -161.342285
-   ],
-   "angles": [
-    0.001809,
-    270.00061,
-    0.001288
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_vostok/hammer01.glb",
-   "game": [
-    -1131.993408,
-    -1022.023376,
-    -130.668945
-   ],
-   "angles": [
-    0.424002,
-    263.00235,
-    179.551941
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_vostok/screwdriver01.glb",
-   "game": [
-    -1134.131958,
-    -1003.651184,
-    -131.322098
-   ],
-   "angles": [
-    -68.600525,
-    292.832214,
-    -4.685079
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metalbucket01a.glb",
-   "game": [
-    -1148,
-    -1062.000122,
-    -159.853333
-   ],
-   "angles": [
-    0,
-    230.000015,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metalbucket01a.glb",
-   "game": [
-    96,
-    -876.000122,
-    -159.876892
-   ],
-   "angles": [
-    0,
-    230.000015,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metalbucket01a.glb",
-   "game": [
-    144.310989,
-    -914.886902,
-    -160.656891
-   ],
-   "angles": [
-    22.911594,
-    102.858925,
-    84.800812
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_urban/plastic_water_jug001.glb",
-   "game": [
-    55.199688,
-    -889.899048,
-    -167.66362
-   ],
-   "angles": [
-    1.448204,
-    85.29657,
-    0.14578
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_urban/plastic_water_jug001.glb",
-   "game": [
-    115.999893,
-    -867.000183,
-    -158.906433
-   ],
-   "angles": [
-    -89.999893,
-    110.000076,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_sodacup01a.glb",
-   "game": [
-    -805.261658,
-    -1872,
-    -177.635101
-   ],
-   "angles": [
-    67.132271,
-    270.680145,
-    -76.601875
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_sodacup01a.glb",
-   "game": [
-    -789.391846,
-    -1891.618042,
-    -177.628067
-   ],
-   "angles": [
-    -22.442463,
-    194.111496,
-    -84.462997
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_sodacup01a.glb",
-   "game": [
-    -799.557617,
-    -1918.133545,
-    -177.583755
-   ],
-   "angles": [
-    23.045877,
-    72.817474,
-    84.454445
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_sodacup01a.glb",
-   "game": [
-    -822.963989,
-    -1915.772583,
-    -177.623077
-   ],
-   "angles": [
-    67.190735,
-    214.22197,
-    76.779938
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_mirage/shutter_window_l_breakable.glb",
-   "game": [
-    -1919,
-    -269.847473,
-    -72
-   ],
-   "angles": [
-    0,
-    348.500092,
-    0
-   ],
-   "corr": 90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props_junk/plasticcrate01a.glb",
-   "game": [
-    -1465.69104,
-    -2033.765991,
-    -248.388153
-   ],
-   "angles": [
-    -6.203747,
-    27.223751,
-    -7.86611
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/plasticcrate01a.glb",
-   "game": [
-    -1463.514038,
-    -2072.571533,
-    -245.443405
-   ],
-   "angles": [
-    -3.806912,
-    279.980194,
-    8.72918
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_mirage/wall_hole_b_cover_sheetmetal.glb",
-   "game": [
-    -1172,
-    -432,
-    -24
-   ],
-   "angles": [
-    0,
-    180.000076,
-    0
-   ],
-   "corr": 0,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props_junk/shoe001a.glb",
-   "game": [
-    168.095337,
-    875.904846,
-    -131.025955
-   ],
-   "angles": [
-    -0.199809,
-    136.866699,
-    -0.245305
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_mirage/wall_hole_cover_sheetmetal.glb",
-   "game": [
-    -1336,
-    -974,
-    -132
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props_junk/metal_paintcan001a.glb",
-   "game": [
-    -1200.999756,
-    -164.000854,
-    -49.364723
-   ],
-   "angles": [
-    0,
-    61.9986,
-    0.002851
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_mirage/shutter_window_l_remainder.glb",
-   "game": [
-    -1888,
-    -276,
-    -72
-   ],
-   "angles": [
-    0,
-    258.500122,
-    0
-   ],
-   "corr": 90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_mirage/shutter_window_r_remainder.glb",
-   "game": [
-    -1952,
-    -276,
-    -72
-   ],
-   "angles": [
-    0,
-    271.5,
-    0
-   ],
-   "corr": 90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props_c17/chair_stool01a.glb",
-   "game": [
-    -865.085754,
-    -2538.439697,
-    -162.070404
-   ],
-   "angles": [
-    -0.118236,
-    189.49881,
-    -0.039463
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_sodacup01a.glb",
-   "game": [
-    -853.73468,
-    -2515.244629,
-    -119.767052
-   ],
-   "angles": [
-    0,
-    246.500046,
-    0.004972
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "maps/de_mirage/entities/unnamed_2_60417_4395.glb",
-   "game": [
-    -863.026245,
-    -2508.184082,
-    -88.5
-   ],
-   "angles": [
-    0,
-    189.5,
-    0
-   ],
-   "corr": -90,
-   "classname": "func_breakable"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -1217.963135,
-    876.001221,
-    -80.712448
-   ],
-   "angles": [
-    -2.445951,
-    6.112393,
-    -0.663955
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
-   "game": [
-    -1866.178101,
-    -363.517731,
-    -137.672607
-   ],
-   "angles": [
-    0,
-    213.750076,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
-   "game": [
-    -1859.5,
-    -360.75,
-    -137.672607
-   ],
-   "angles": [
-    0,
-    247.500092,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
-   "game": [
-    -1859.106934,
-    -347.624878,
-    -168
-   ],
-   "angles": [
-    0,
-    337.500061,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
-   "game": [
-    -1876.875,
-    -359.375,
-    -165.809113
-   ],
-   "angles": [
-    67.499977,
-    292.500183,
-    -89.999763
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
-   "game": [
-    -2120.625,
-    -461.625,
-    -168
-   ],
-   "angles": [
-    0,
-    67.500031,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
-   "game": [
-    -2021.875,
-    -388.084229,
-    -123.970078
-   ],
-   "angles": [
-    0,
-    67.500015,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_interiors/tv.glb",
-   "game": [
-    -1744,
-    -696,
-    -51.999969
-   ],
-   "angles": [
-    0,
-    135,
-    10
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic_override"
-  },
-  {
-   "model": "models/props_interiors/tv.glb",
-   "game": [
-    464,
-    880,
-    -100
-   ],
-   "angles": [
-    0,
-    58.999985,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic_override"
-  }
- ],
- "de_nuke": [
-  {
-   "model": "models/props/de_nuke/hr_nuke/rollup_door_001/rollup_door_001_base_192.glb",
-   "game": [
-    1246,
-    -2367.5,
-    -416
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_industrial_props/nuke_industrial_silo_door_001.glb",
-   "game": [
-    296,
-    86,
-    -416
-   ],
-   "angles": [
-    0,
-    90,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_industrial_props/nuke_industrial_silo_door_001.glb",
-   "game": [
-    984,
-    80,
-    -416
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    130,
-    -1080,
-    -344
-   ],
-   "angles": [
-    2.5,
-    270,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    130,
-    -1040,
-    -344
-   ],
-   "angles": [
-    -13.000001,
-    270,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    130,
-    -1104,
-    -344
-   ],
-   "angles": [
-    16.500004,
-    270,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    304.25,
-    -437,
-    -336
-   ],
-   "angles": [
-    -13.000001,
-    90,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    304.25,
-    -419,
-    -336
-   ],
-   "angles": [
-    2.5,
-    90,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    304.25,
-    -389.497986,
-    -336.002014
-   ],
-   "angles": [
-    16.500004,
-    90,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    285,
-    -1464,
-    -733
-   ],
-   "angles": [
-    0,
-    149,
-    60.499989
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
-   "game": [
-    287,
-    -1430,
-    -744
-   ],
-   "angles": [
-    0,
-    36.999992,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    1024,
-    -625,
-    -314
-   ],
-   "angles": [
-    0,
-    90,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    1024,
-    -698,
-    -314.204681
-   ],
-   "angles": [
-    13.393737,
-    90,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    1024,
-    -739,
-    -314
-   ],
-   "angles": [
-    -13.000001,
-    90,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    1024,
-    -641,
-    -314
-   ],
-   "angles": [
-    0,
-    90,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    304,
-    -1441,
-    -672
-   ],
-   "angles": [
-    -13.000001,
-    270,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    304,
-    -1413,
-    -672
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    304,
-    -1401,
-    -672
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    304,
-    -1465,
-    -672
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    160,
-    -1272,
-    -672
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    200,
-    -1272,
-    -672
-   ],
-   "angles": [
-    -13,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    224,
-    -1272,
-    -672
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
-   "game": [
-    1080,
-    -552,
-    -611
-   ],
-   "angles": [
-    0,
-    236.5,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
-   "game": [
-    1621.170044,
-    -634.512024,
-    -600
-   ],
-   "angles": [
-    0,
-    217.000031,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
-   "game": [
-    -70,
-    43,
-    -376.093201
-   ],
-   "angles": [
-    0,
-    225,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
-   "game": [
-    152,
-    366.175995,
-    -376
-   ],
-   "angles": [
-    0,
-    333,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "maps/de_nuke/entities/unnamed_2_61814_21692.glb",
-   "game": [
-    1414.5,
-    -391,
-    -341
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "func_breakable"
-  },
-  {
-   "model": "maps/de_nuke/entities/unnamed_2_61814_20555.glb",
-   "game": [
-    1414.5,
-    -601,
-    -341
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "func_breakable"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/metal_door_001/metal_door_001_br.glb",
-   "game": [
-    1047,
-    -920,
-    -768
-   ],
-   "angles": [
-    0,
-    180.000046,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_door_rotating"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/metal_door_001/metal_door_001_br.glb",
-   "game": [
-    1047,
-    -1040,
-    -768
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_door_rotating"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/metal_door_001/metal_door_001_br.glb",
-   "game": [
-    305.192474,
-    -1350.382202,
-    -767.98999
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_door_rotating"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/metal_door_001/metal_door_001_br.glb",
-   "game": [
-    257,
-    -1310,
-    -416
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_door_rotating"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
-   "game": [
-    1630.689941,
-    -376.92099,
-    -600
-   ],
-   "angles": [
-    0,
-    318,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
-   "game": [
-    1554.079956,
-    -388.488007,
-    -600
-   ],
-   "angles": [
-    0,
-    36.999992,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_vent_bombsite/nuke_vent_bombsite_breakable_c.glb",
-   "game": [
-    1116,
-    -1354,
-    -637.25
-   ],
-   "angles": [
-    89.999992,
-    213.5,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_vent_bombsite/nuke_vent_bombsite_breakable_c.glb",
-   "game": [
-    654,
-    -1613,
-    -637.25
-   ],
-   "angles": [
-    89.999992,
-    115.000015,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_vent_slats/nuke_vent_slats.glb",
-   "game": [
-    448,
-    -1403,
-    -416
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_93x76.glb",
-   "game": [
-    1038.496582,
-    -464.5,
-    -560
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_93x76.glb",
-   "game": [
-    1038.496582,
-    -559.5,
-    -560
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_63x76.glb",
-   "game": [
-    1079.499878,
-    -796,
-    -344
-   ],
-   "angles": [
-    0,
-    89.999985,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_63x76.glb",
-   "game": [
-    1144.499878,
-    -796,
-    -344
-   ],
-   "angles": [
-    0,
-    89.999985,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
-   "game": [
-    406.279175,
-    -1114,
-    117.000008
-   ],
-   "angles": [
-    11.249993,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
-   "game": [
-    406.279175,
-    -1196,
-    117.000008
-   ],
-   "angles": [
-    11.249993,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
-   "game": [
-    406.279175,
-    -602,
-    117.000008
-   ],
-   "angles": [
-    11.249993,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
-   "game": [
-    406.279175,
-    -684,
-    117.000008
-   ],
-   "angles": [
-    11.249993,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
-   "game": [
-    710.279175,
-    -602,
-    117.000008
-   ],
-   "angles": [
-    11.249993,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
-   "game": [
-    710.279175,
-    -684,
-    117.000008
-   ],
-   "angles": [
-    11.249993,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
-   "game": [
-    710.279175,
-    -1114,
-    117.000008
-   ],
-   "angles": [
-    11.249993,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
-   "game": [
-    710.279175,
-    -1196,
-    117.000008
-   ],
-   "angles": [
-    11.249993,
-    0,
-    0
-   ],
-   "corr": -90,
-   "classname": "prop_dynamic"
   }
  ]
 }

@@ -26,10 +26,13 @@ const WANTED = new Set([
 
 const blocks = (txt) => txt.split('====')
 const field = (block, name) => {
+  // Whitespace-robust match so e.g. a lookup for 'angles' can't grab
+  // 'anglesX'/'anglescale' and vice versa.
+  const re = new RegExp('^' + name + '\\s')
   for (const line of block.split('\n')) {
     const t = line.trim()
-    if (!t.startsWith(name + ' ')) continue
-    let v = t.slice(name.length + 1).trim()
+    if (!re.test(t)) continue
+    let v = t.slice(name.length).trim()
     if (v.startsWith('[')) { const end = v.indexOf(']'); if (end < 0) return null; v = v.slice(1, end) }
     else if (v.startsWith('"')) { const end = v.indexOf('"', 1); if (end < 0) return null; v = v.slice(1, end) }
     return v.trim() || null
@@ -65,11 +68,17 @@ for (const map of MAPS) {
       if (!model) continue
       const origin = vec3(block, 'origin')
       const angles = vec3(block, 'angles') || [0, 0, 0]
-      const key = `${model}|${origin}|${angles}`
+      const scales = vec3(block, 'scales')
+      // Entity scale; only carried when non-uniform or off 1 — it's 1 for
+      // almost every placement, so the table stays lean.
+      const unit = !scales || (scales[0] === 1 && scales[1] === 1 && scales[2] === 1)
+      const key = `${model}|${origin}|${angles}|${unit ? '' : scales}`
       if (seen.has(key)) continue
       if (!origin) continue
       seen.add(key)
-      ents.push({ model, origin, angles, classname: cn })
+      const ent = { model, origin, angles, classname: cn }
+      if (!unit) ent.scale = scales
+      ents.push(ent)
       if (!models.has(model)) models.set(model, { pak01: model.startsWith('models/') })
     }
   }

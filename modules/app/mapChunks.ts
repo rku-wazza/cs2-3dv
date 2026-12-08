@@ -222,6 +222,16 @@ export function bakeVertexLighting(geo: THREE.BufferGeometry, matColor: THREE.Co
   const out = new Float32Array(nrm.count * 3)
   const nv = bakeNormal
   const { hemiDir, hemiSky, hemiGround, hemiInt, sunDir, sunIrr } = lights
+  // Soft filmic highlight shoulder (world-bake only — viewmodels keep their
+  // own unlit-bake path). Sun-facing surfaces with the default hemi 2.1 /
+  // sun 2.3 reach ~1.33 linear; with NoToneMapping that clipped pale tans
+  // and creams (plaster, parasol canvas, scaffolding) to washed-out white.
+  // Identity below 0.55 (shadows/midtones untouched), asymptote 0.88 so the
+  // brightest sun-lit albedos keep their warm saturation instead of
+  // flattening to paper white. KNEE lives in OUTPUT-linear scale (after the
+  // diffuse/π × albedo multiply — sun-facing pale walls reach ~1.33 there).
+  const KNEE = 0.55, SHOULDER = 0.88 - KNEE
+  const shoulder = (v: number) => v <= KNEE ? v : KNEE + SHOULDER * (1 - Math.exp(-(v - KNEE) / SHOULDER))
   for (let i = 0; i < nrm.count; i++) {
     nv.fromBufferAttribute(nrm, i).applyMatrix3(normalMatrix).normalize()
     const w = 0.5 * (nv.x * hemiDir.x + nv.y * hemiDir.y + nv.z * hemiDir.z) + 0.5
@@ -233,6 +243,11 @@ export function bakeVertexLighting(geo: THREE.BufferGeometry, matColor: THREE.Co
     r *= RECIPROCAL_PI * matColor.r
     g *= RECIPROCAL_PI * matColor.g
     b *= RECIPROCAL_PI * matColor.b
+    // Compress the final diffuse AFTER the albedo multiply (KNEE is in
+    // output-linear scale, where sun-facing walls reach ~1.33).
+    r = shoulder(r)
+    g = shoulder(g)
+    b = shoulder(b)
     if (srcColor) { r *= srcColor.getX(i); g *= srcColor.getY(i); b *= srcColor.getZ(i) }
     out[i * 3] = r; out[i * 3 + 1] = g; out[i * 3 + 2] = b
   }

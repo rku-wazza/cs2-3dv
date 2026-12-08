@@ -22,9 +22,8 @@ export type MapPropInstance = {
   game: [number, number, number]
   /** Entity angles as Source QAngle (pitch, yaw, roll) in degrees. */
   angles: [number, number, number]
-  /** Per-model yaw correction in degrees (VRF exports have their own
-   * forward-axis convention vs the entity yaw; calibrated on mirage). */
-  corr: number
+  /** Entity scales (sx, sy, sz) — omitted when [1, 1, 1]. */
+  scale?: [number, number, number]
   classname: string
 }
 
@@ -50,8 +49,16 @@ const GAME_TO_VIEWER = new THREE.Matrix4().set(
 )
 const GAME_TO_VIEWER_T = GAME_TO_VIEWER.clone().transpose()
 
-/** Viewer-frame rotation for a Source QAngle (degrees), with an extra yaw
- * correction for the model's own frame convention. */
+// Source2Viewer-CLI exports every .glb (world maps and .vmdl props alike)
+// with the fixed axis mapping glb = (src_y, src_z, src_x), scaled to
+// metres. Converting GLB local space into Source entity space is therefore
+// one universal rotation — the right factor below — and the entity QAngle
+// then applies game-true with NO per-model correction. (Applied via
+// R_qangle · basis: the basis maps GLB local -> entity space first, then
+// the QAngle rotates that into the world.)
+const GLB_TO_ENTITY_BASIS = new THREE.Matrix4().makeRotationY(Math.PI / 2)
+
+/** Viewer-frame rotation for a Source QAngle (degrees). */
 function qangleRotation(pitchDeg: number, yawDeg: number, rollDeg: number): THREE.Matrix4 {
   const p = pitchDeg * DEG, y = yawDeg * DEG, r = rollDeg * DEG
   // Source AngleMatrix: R = Rz(yaw)·Ry(pitch)·Rx(roll)
@@ -85,11 +92,40 @@ export async function loadMapProps(
   const loader = makeGltfLoader()
   let loaded = 0
   let warned = false
+  // Parse each UNIQUE model once, then clone per instance. The table lists
+  // every entity, and the same model file repeats for each placed copy
+  // (de_inferno: 460 instances from 89 unique models) — one loadAsync per
+  // instance re-decoded every model's textures up to ~12x, which spiked the
+  // load peak hard enough to OOM-kill the app on prop-heavy maps. Clones
+  // share geometry, materials and textures with the template; the load
+  // pool caps concurrency so parse spikes don't stack (memory safety).
+  const templates = new Map<string, Promise<THREE.Object3D>>()
+  const loadTemplate = (model: string) => {
+    let p = templates.get(model)
+    if (!p) {
+      p = loader.loadAsync(`/maps/props/${map}/${model}`).then(g => g.scene)
+      templates.set(model, p)
+    }
+    return p
+  }
+  const urls = [...new Set(list.map(i => i.model))]
+  const POOL = 6
+  let cursor = 0
+  await Promise.all(Array.from({ length: Math.min(POOL, urls.length) }, async () => {
+    while (cursor < urls.length) {
+      const model = urls[cursor++]
+      try {
+        await loadTemplate(model)
+      } catch (e) {
+        if (!warned) { warned = true; console.warn(`[map-props] ${map}: some prop models failed to load`, e) }
+      }
+    }
+  }))
   await Promise.all(list.map(async (inst, i) => {
     try {
       // inst.model already ends in .glb (generated table carries it).
-      const gltf = await loader.loadAsync(`/maps/props/${map}/${inst.model}`)
-      const root = gltf.scene
+      const template = await loadTemplate(inst.model)
+      const root = template.clone(true)
       root.name = `prop:${i}`
       root.userData.mapProp = inst
       // *_remainder models are the broken-state pieces (jagged top-edge
@@ -99,8 +135,21 @@ export async function loadMapProps(
       root.visible = !remainder
       root.position.set(inst.game[0], inst.game[2], -inst.game[1])
       root.quaternion.setFromRotationMatrix(
-        qangleRotation(inst.angles[0], inst.angles[1] + inst.corr, inst.angles[2]))
-      root.scale.setScalar(GAME_UNITS_PER_METRE)
+        qangleRotation(inst.angles[0], inst.angles[1], inst.angles[2])
+          .multiply(GLB_TO_ENTITY_BASIS))
+      // bakeVertexLighting (App.tsx convertMapMaterial) writes a per-instance
+      // vertex-color attribute INTO geometry — and reads a pre-existing color
+      // attribute as an extra multiplier. Clones must not share geometry,
+      // or the first bake would leak into every instance and re-bakes would
+      // compound-darken. Clone per instance; materials/textures stay shared
+      // (convertMapMaterial builds a fresh material per mesh anyway).
+      // Entity scale in GLB local axes: glb_x carries src_y, glb_y carries
+      // src_z, glb_z carries src_x, so Source (sx, sy, sz) maps to
+      // local (sy, sz, sx) — all times the metre->game-units factor.
+      const s = inst.scale
+      if (s) root.scale.set(s[1] * GAME_UNITS_PER_METRE, s[2] * GAME_UNITS_PER_METRE, s[0] * GAME_UNITS_PER_METRE)
+      else root.scale.setScalar(GAME_UNITS_PER_METRE)
+      root.traverse(child => { const m = child as THREE.Mesh; if (m.isMesh) m.geometry = m.geometry.clone() })
       group.add(root)
       loaded++
     } catch (e) {

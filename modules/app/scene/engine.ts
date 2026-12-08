@@ -98,7 +98,7 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
     (bombFrame.state==='gone'&&wasDefused&&lastPlanted!=null))
   if(showBomb){
     const spot=bombFrame?.x!=null?bombFrame:lastPlanted
-        ensureBombModel(api)
+    ensureBombModel(api)
     // The loaded c4.glb group rides as a child; the box fallback is the
     // direct child named 'bomb-fallback'. Show exactly one.
     const model=api.bombMesh.userData.model as THREE.Group|undefined
@@ -439,6 +439,7 @@ export function createSceneController(hostEl: HTMLElement | null, deps: SceneCon
     const compositeCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
     const silhouetteResizeVec = new THREE.Vector2()
     const api:SceneApi = { scene, camera, renderer, controls, mesh: null, collisionMesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, projectilePool, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined,lastDemoT:-1, lastVmFov:-1, hideViewmodelForScope:false, bombMesh: bombGroup, bombGlow: null, kitTemplate: null, kitMeshes: new Map(), detailCullMeshes: [], pvs: null, vmScene, sil }
+    if(typeof window!=='undefined'){(window as any).__sceneApi=api;(window as any).__THREE=THREE} // TEMP-DEBUG
         ensureBombModel(api)
     // Warm the defuser kit model too, so the first dropped kit never waits on
     // a network fetch that starts only when a CT with a kit dies.
