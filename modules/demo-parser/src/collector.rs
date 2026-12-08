@@ -187,7 +187,7 @@ pub(crate) struct Collector {
     /// The weapon lets the build split out utility damage. Aggregated per round.
     pub(crate) hurts: Vec<(u32, String, i32, String)>,
     /// Shots (tracers): (tick, x, y, yaw) of the shooter.
-    pub(crate) shots: Vec<(u32, Option<String>, String, f64, f64, f64, f64, String)>,
+    pub(crate) shots: Vec<(u32, Option<String>, String, f64, f64, f64, f64, f64, String)>,
     /// Grenade releases (weapon_fire of a grenade): where the thrower stood and aimed.
     /// Attached to the matching flight path at build time, for "copy setpos".
     pub(crate) throws: Vec<RawThrow>,
@@ -1158,7 +1158,11 @@ impl Collector {
                             let x = round1(world_coord(pawn, "CBodyComponent.m_cellX", "CBodyComponent.m_vecX"));
                             let y = round1(world_coord(pawn, "CBodyComponent.m_cellY", "CBodyComponent.m_vecY"));
                             let z = round1(world_coord(pawn, "CBodyComponent.m_cellZ", "CBodyComponent.m_vecZ"));
-                            self.shots.push((tick, Some(steam_id.clone()), fired_label.clone(), x, y, z, round1(pawn_yaw(pawn)), w.clone()));
+                            // Eye angles carry BOTH yaw and pitch: the tracer
+                            // needs the vertical component too, or every shot
+                            // draws flat along the horizon.
+                            let (pitch, yaw) = pawn_eye_angles(pawn);
+                            self.shots.push((tick, Some(steam_id.clone()), fired_label.clone(), x, y, z, round1(yaw), round1(pitch), w.clone()));
                         }
                         let handle = pawn.as_ref().and_then(|(_, pawn)| {
                             let active_label = active_weapon_label(ctx, pawn);

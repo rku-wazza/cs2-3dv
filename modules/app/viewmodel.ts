@@ -10,7 +10,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { loadArmsModel, appliedArmsTeamSide, bindWeaponToArms, setArmsTeam, applyHandIK, captureIKChainRest, glbBytes, makeGltfLoader, convertViewmodelMaterials, VIEWMODEL_LAYER, type ArmsModel } from './viewmodelArms'
 export { applyHandIK, captureIKChainRest }
-import type { GrenadeKind, Round, ShotEvent } from './schema'
+import type { GrenadeKind, KillEvent, Round, ShotEvent } from './schema'
 import { vmLog, vmLogStart, installVmLogGlobals } from './vmLog'
 
 /** Per-frame followed-player metrics driving the procedural movement layer
@@ -235,7 +235,13 @@ const THROW_LEAD = 0.4
 /** Throw event lead: fire press → pullpin (~1 s) → release. */
 const THROW_PULL_LEAD = 1.3
 
-type VmEvent = { t: number; kind: 'shot' | 'reload' | 'inspect' | 'plant' | 'planted' | 'throw' | 'knife'; silenced?: boolean; raw?: string
+type VmEvent = { t: number; kind: 'shot' | 'reload' | 'inspect' | 'plant' | 'planted' | 'throw' | 'knife' | 'silencer'; silenced?: boolean; raw?: string
+  /** Reload started from an EMPTY magazine: plays the *reload_empty* clip. */
+  empty?: boolean
+  /** Silencer toggled: true = attach (becoming silenced). */
+  attach?: boolean
+  /** Knife: the swing killed, so play the heavy attack clip. */
+  heavy?: boolean
   /** For 'throw': the actual release time (path.points[0].t). The event fires
    *  THROW_LEAD earlier so the swing lands its hand-open on the release. */
   releaseT?: number
@@ -416,7 +422,7 @@ export class WeaponViewmodel {
         // so it re-enters here.
         const back = done.startsWith('reload') ? 0.2
           : done.startsWith('shoot') ? 0.2
-          : done.includes('inspect') ? 0.3 : 0.2
+          : (done.includes('inspect') || /^lookat0d_|^silencer_/.test(done)) ? 0.3 : 0.2
         // Explicit weight handoff back to the held Idle: the finished clip
         // tweens 1 -> 0 while idle tweens 0 -> 1 over the graph's blend
         // time — total weight stays exactly 1.0 at every point, so a chained
@@ -609,16 +615,37 @@ export class WeaponViewmodel {
       // No event after the seek point -> everything already fired: clamp to
       // the end (findIndex's -1 would read queue[-1] and crash below).
       this.queueIdx = at < 0 ? this.queue.length : at
+      // AnimationMixer cannot run BACKWARDS: given a negative delta every
+      // action freezes at its current time (mixer.update skips negative
+      // deltas internally), so scrubbing/rewinding left the viewmodel stuck
+      // mid-reload or mid-shot while the timeline moved on — the "scrub
+      // freeze". Rewind analytically instead: drop every one-shot back to
+      // the held idle and let the re-armed queue replay whatever state the
+      // new time lands in. dt is clamped to 0 for the same reason (the
+      // springs and weight tweens must not integrate backwards either).
+      for (const [name, a] of Object.entries(this.actions)) {
+        if (name === 'idle') continue
+        this.killTween(a)
+        a.stopFading().setEffectiveWeight(0).stop()
+        this.clipTimers.delete(name)
+      }
+      const idleSeek = this.actions['idle']
+      if (idleSeek && !idleSeek.isRunning()) idleSeek.stopFading().reset().setEffectiveWeight(1).play()
+      this.burstLoop = null
+      this.throwReleaseT = null
+      for (const m of this.bodyMeshes) m.visible = true
+      if (dt < 0) dt = 0
     }
     while (this.queueIdx < this.queue.length && this.queue[this.queueIdx].t <= t) {
       const ev = this.queue[this.queueIdx++]
       if (ev.kind === 'knife') {
         // Cycle the per-knife swing clips (light_hit1/2, light_miss1 —
-        // suffixed per knife in the CS2 export). One-shot, crossfading back
-        // into idle like every other event clip.
-        const variants = ['light_hit1', 'light_hit2', 'light_miss1']
+        // suffixed per knife in the CS2 export). A swing that KILLED is the
+        // heavy attack (right-click, 65 damage) and plays heavy_hit1_<knife>.
+        const variants = ev.heavy ? ['heavy_hit1'] : ['light_hit1', 'light_hit2', 'light_miss1']
         const want = variants[Number(ev.raw ?? 0) % variants.length]
-        const name = Object.keys(this.actions).find(k => k.startsWith(want)) ?? Object.keys(this.actions).find(k => k.startsWith('light_hit1'))
+        const name = Object.keys(this.actions).find(k => k.startsWith(want))
+          ?? Object.keys(this.actions).find(k => k.startsWith('light_hit1'))
         if (name) { vmLog('event', `${this.config.label}: knife swing @t=${ev.t.toFixed(2)} -> ${name}`); this.playState(name) }
       } else if (ev.kind === 'shot') {
         const anims = this.config.anims ?? {}
@@ -657,13 +684,22 @@ export class WeaponViewmodel {
 
         if (this.silencer) this.silencer.visible = !!ev.silenced
       } else if (ev.kind === 'reload') {
-        const a = this.actions[this.config.anims?.reload ?? 'reload']
-        vmLog('event', `${this.config.label}: reload @t=${ev.t.toFixed(2)}${(ev as { synthesized?: boolean }).synthesized ? ' (from clip refill)' : ''}`)
+        vmLog('event', `${this.config.label}: reload @t=${ev.t.toFixed(2)}${(ev as { synthesized?: boolean }).synthesized ? ' (from clip refill)' : ''}${ev.empty ? ' (empty mag)' : ''}`)
         this.shootParity = 0
-        this.playState(this.config.anims?.reload ?? 'reload')
+        // A reload from an empty magazine plays the model's own *_empty*
+        // clip (pistols/shotguns/SCAR author a different speed-loader
+        // motion); the plain reload stays the fallback.
+        const plain = this.config.anims?.reload ?? 'reload'
+        const emptyName = ev.empty
+          ? Object.keys(this.actions).find(k => k.startsWith('reload') && /empty/.test(k))
+          : undefined
+        this.playState(emptyName ?? plain)
       } else if (ev.kind === 'inspect') {
         vmLog('event', `${this.config.label}: inspect @t=${ev.t.toFixed(2)}`)
-        this.playState('inventory_inspect')
+        this.playState(this.inspectClip())
+      } else if (ev.kind === 'silencer') {
+        const name = Object.keys(this.actions).find(k => k.startsWith(ev.attach ? 'silencer_attach' : 'silencer_detach'))
+        if (name) { vmLog('event', `${this.config.label}: ${ev.attach ? 'attach' : 'detach'} silencer -> ${name}`); this.playState(name) }
       } else if (ev.kind === 'plant') {
         vmLog('event', `${this.config.label}: plant @t=${ev.t.toFixed(2)}${this.plantOffset != null ? ` (resume at +${this.plantOffset.toFixed(2)}s)` : ''}`)
         this.playState('plant_c4')
@@ -878,6 +914,16 @@ export class WeaponViewmodel {
     this.weightTweens = this.weightTweens.filter(t => t.elapsed < t.dur)
   }
 
+  /** The game's Inspect state plays a weapon-specific lookat variant when
+   *  the model ships one (lookat01_ak, lookat02_deagle, lookat03_c4, …);
+   *  the generic inventory_inspect is only the fallback. *_draw and
+   *  *_transfix suffixes are transition halves, not the inspected pose. */
+  private inspectClip(): string {
+    const cands = Object.keys(this.actions)
+      .filter(n => /^lookat0d_/.test(n) && !/_(draw|transfix|transfixcancel|cancel)/.test(n))
+    return cands.length ? cands.sort()[cands.length - 1]! : 'inventory_inspect'
+  }
+
   private playState(name: string) {
     const a = this.actions[name]
     if (!a) { vmLog('state', `${this.config.label}: clip "${name}" MISSING`); return }
@@ -885,7 +931,8 @@ export class WeaponViewmodel {
     // instantly on every shot — 60/62 weapon GLBs start shoot(0) exactly at
     // idle(0), so a crossfade only delays the pose; the exceptions
     // (negev/m249) tear by 0.25m if crossfaded against idle.
-    const dur = name.startsWith('shoot') ? 0 : (WeaponViewmodel.TRANSITION_IN[name] ?? 0.2)
+    const dur = name.startsWith('shoot') ? 0
+      : (WeaponViewmodel.TRANSITION_IN[name] ?? (/^lookat0d_|^silencer_/.test(name) ? 0.3 : 0.2))
     if (dur === 0) {
       // Instant takeover: deactivate EVERY other action (stop() clears time,
       // fades AND weight) and own the graph at effective weight 1 from frame
@@ -1126,10 +1173,17 @@ export class ViewmodelManager {
       // Knife attack presses (weapon_fire of weapon_knife*). The demo
       // records the press but not which swing variant the game chose, so
       // the handler cycles the light swing clips.
+      // A swing that lands a kill within the clip window is the HEAVY attack
+      // (right-click, 65 dmg); the demo only records "weapon_fire", so the
+      // kill is the only signal which variant the game picked.
+      const knifeKills = round.events.filter(e =>
+        e.type === 'kill' && (e as KillEvent).attackerSteamId === followId
+        && /knife/i.test((e as KillEvent).weapon ?? ''))
       let n = 0
       for (const k of round.knifeAttacks ?? []) {
         if (k.steamId !== followId) continue
-        out.push({ t: k.t, kind: 'knife', raw: String((n++) % 3) })
+        const heavy = knifeKills.some(e => e.t >= k.t - 0.02 && e.t <= k.t + 0.45)
+        out.push({ t: k.t, kind: 'knife', raw: String((n++) % 3), heavy })
       }
     }
     const pathKind = GRENADE_PATH_KIND[config.label]
@@ -1144,6 +1198,7 @@ export class ViewmodelManager {
         out.push({ t: t0 - THROW_PULL_LEAD, kind: 'throw', releaseT: t0 })
       }
     }
+    let lastSilenced: boolean | undefined
     for (const e of round.events) {
       const steamId = (e as { steamId?: string }).steamId
       if (steamId !== followId) continue
@@ -1155,8 +1210,20 @@ export class ViewmodelManager {
         // CS2 pistol/rifle spawns with its silencer attached.
         const silenced = config.unsilencedRaw ? (shot.item ? shot.item.includes('silencer') : true) : true
         out.push({ t: shot.t, kind: 'shot', silenced })
+        // Silencer on/off: the demo never emits a toggle event, but the
+        // weapon's raw item name flips between 'weapon_usp_silencer' and
+        // 'weapon_usp' (same for the M4A1-S). The first observed shot only
+        // sets the baseline — a toggle animation plays on a CHANGE, just
+        // before the shot that follows it.
+        if (config.unsilencedRaw) {
+          if (lastSilenced != null && lastSilenced !== silenced) {
+            out.push({ t: Math.max(0, shot.t - 0.06), kind: 'silencer', attach: silenced })
+          }
+          lastSilenced = silenced
+        }
       } else if (e.type === 'reload' && e.weapon === config.label) {
-        out.push({ t: e.t, kind: 'reload' })
+        const ammo = (e as { ammo?: number }).ammo
+        out.push({ t: e.t, kind: 'reload', empty: ammo === 0 })
       } else if (e.type === 'inspect') {
         // The parser recovers real inspect presses from the replicated
         // m_bInspectPending animgraph input on the weapon entity.
@@ -1206,7 +1273,10 @@ export class ViewmodelManager {
         // A demo WITH weapon_reload events already carries the real start
         // (the refill observation lands ~lead later) — don't double up.
         if (!real.some(e => e.kind === 'reload' && Math.abs(e.t - t) < 1.2)) {
-          out.push({ t, kind: 'reload', synthesized: true })
+          // prev.ammo is the clip count just BEFORE the refill: 0 means the
+          // magazine was empty, which the game animates with the model's
+          // own *_empty* reload clip.
+          out.push({ t, kind: 'reload', synthesized: true, empty: prev.ammo === 0 })
         }
       }
       if (cur) prev = { t: frame.t, weapon: cur.weapon, ammo: cur.ammo ?? null, reserve: cur.reserve ?? null }

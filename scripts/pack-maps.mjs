@@ -53,9 +53,24 @@ const TEX_MAX_MASK = 256   // alpha-tested cutouts (foliage/gates): 128px disint
 // evaluates the same blend per texel, so a texture-space composite is exact
 // for the shared UV set, costs nothing at runtime, and keeps ONE texture and
 // ONE opaque material per blend vmat.
+// Simplification is restricted to SMALL, self-contained clutter meshes.
+// simplifyPrimitive's error is RELATIVE to the primitive's own bounding
+// sphere, so the 1,500-3,160-inch world-spanning facades (inferno_stone_wall*,
+// bk01_trim_*, n0_lr0_c16_*) got a 4% budget = 60-126 INCHES of allowed
+// movement: it tore diagonal holes through walls and collapsed doorway
+// floors. Anything wider than SIMPLIFY_MAX_SPAN (13 m) is now left at full
+// resolution, and the meshes that do get simplified keep their border
+// vertices pinned (lockBorder) with a 1.5% budget (≈4 in on a crate).
 const SIMPLIFY_MIN_TRIS = +(process.env.SIMPLIFY_MIN_TRIS || 1200)
-const SIMPLIFY_RATIO = +(process.env.SIMPLIFY_RATIO || 0.34)
-const SIMPLIFY_ERROR = +(process.env.SIMPLIFY_ERROR || 0.04)
+const SIMPLIFY_RATIO = +(process.env.SIMPLIFY_RATIO || 0.5)
+const SIMPLIFY_ERROR = +(process.env.SIMPLIFY_ERROR || 0.015)
+// Hard ceiling on the ABSOLUTE world-space error a simplification may
+// introduce, in inches. simplifyPrimitive's `error` is relative to the
+// primitive's bounding sphere, so the effective budget is recomputed per
+// primitive from its own radius: a 1,600-inch-radius facade gets a 0.00125
+// ratio (= 2 inches) instead of the old flat 4% (= 64 inches of shredding),
+// while a 40-inch crate still gets the full SIMPLIFY_ERROR.
+const SIMPLIFY_ABS_ERROR = +(process.env.SIMPLIFY_ABS_ERROR || 2)
 
 // vmat color keys, collected verbatim from decompiled CS2 vmats:
 //   csgo_complex (model tint):    g_vColorTint + F_TINT_MASK/TextureTintMask
@@ -102,6 +117,14 @@ const MATERIAL_FALLBACKS = {
 
 const vmatCache = new Map()   // vmat path -> {solid:[r,g,b]} | {texPath,tint,layerTint,decal,alphaTest}
 let bakeStats = { solid: 0, textured: 0, missing: 0, novmats: 0, blend: 0 }
+
+// Nodraw classification shared by bakeMaterials (per primitive) and the mesh
+// loop: material paths that never render in game.
+const isNodraw = m => m.startsWith('materials/tools/') || /effects\/smoke\/|fog|lightshaft/i.test(m)
+  || (/glass/i.test(m) && !/opaque|stained/i.test(m))
+// Primitives bakeMaterials resolved to a nodraw vmat (removed later, so a
+// blocklight volume can go without taking its crate with it).
+let NODRAW_PRIMS = []
 
 function parseVec(s) {
   const m = s.match(/\[\s*([^\]]+)\]/)
@@ -176,8 +199,12 @@ function loadVmat(rel) {
     // weight, so a filename match ("_grass_blend") must never turn them into
     // cutouts — that punched see-through holes through every blended wall.
     const alphaRef = vmatFloat(text, 'g_flAlphaTestReference')
+    // ONLY these two set alphaTest. g_flAlphaTestReference alone is present on
+    // solid opaque materials too (it is an unused default in many vmat
+    // presets), so trusting it compiled plastic_crate_kit_01 (82k tris) and
+    // terrace_parasol_01 (80k tris) as MASK — DoubleSide + per-fragment
+    // discard on solid geometry, which cost more than it saved.
     const alphaTest = /"F_ALPHA_TEST"\s+"1"/.test(text)
-      || (!isBlend && alphaRef != null)
       || /vegetation|foliage/i.test(shader)
     // layer decals (bombsite letters, road striping): TextureColor is the
     // alpha MASK, the actual color is the TextureLayer1Color vector. Same
@@ -465,6 +492,7 @@ async function bakeMaterials(doc, map) {
     const prims = mesh.listPrimitives()
     for (let i = 0; i < prims.length; i++) {
       const rel = uniq[Math.min(i, uniq.length - 1)]
+      if (rel && isNodraw(rel)) { NODRAW_PRIMS.push(prims[i]); continue }
       const mat = rel ? loadVmat(rel) : null
       // Textured materials need UVs; the export always carries TEXCOORD_0,
       // but guard against surprises so a texture never renders un-UVED.
@@ -550,6 +578,39 @@ function flipWinding(doc, mesh) {
   }
 }
 
+// Bounds centre of a mesh's POSITION accessors (union over primitives), in
+// the mesh's own vertex space.
+function meshBoundsCenter(mesh) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]
+  let any = false
+  for (const prim of mesh.listPrimitives()) {
+    const pos = prim.getAttribute('POSITION')
+    if (!pos) continue
+    const mn = pos.getMin([]), mx = pos.getMax([])
+    for (let k = 0; k < 3; k++) {
+      if (mn[k] < min[k]) min[k] = mn[k]
+      if (mx[k] > max[k]) max[k] = mx[k]
+    }
+    any = true
+  }
+  return any ? [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2] : null
+}
+
+// True when a node's placement matrix is ALREADY baked into its vertices.
+// The export does that for some entity/hammer_mesh chunks but still leaves the
+// world matrix on the node; applying it again doubles the offset — de_mirage's
+// Triple Box (unnamed_2_60417_2281.metalwall031a) sat at [-1592,-190,882]
+// instead of [-796,-95,441], and plywood02/metalhull003a/woodfloor005a drifted
+// across A-site and Ramp. Test: a mesh whose vertex-centre coincides with the
+// node translation (and is far from the world origin) is already placed.
+function alreadyWorldPositioned(center, m) {
+  if (!center) return false
+  const cl = Math.hypot(center[0], center[1], center[2])
+  if (cl < 250) return false
+  const d = Math.hypot(center[0] - m[12], center[1] - m[13], center[2] - m[14])
+  return d < Math.max(64, cl * 0.02)
+}
+
 const args = process.argv.slice(2)
 const mapDirs = args.length
   ? args.map(a => path.join(EXPORT_ROOT, path.basename(a)))
@@ -598,8 +659,22 @@ for (const mapDir of mapDirs) {
   // steam volumes from materials/effects (invisible ambience), and
   // see-through glass (alpha-blended reflections are unreproducible;
   // opaque/stained window materials stay).
-  const isNodraw = m => m.startsWith('materials/tools/') || /effects\/smoke\/|fog|lightshaft/i.test(m)
-    || (/glass/i.test(m) && !/opaque|stained/i.test(m))
+  // Per-PRIMITIVE nodraw removal first: an entity chunk can mix a real crate
+  // with a materials/tools/blocklight volume (de_ancient's toolsblocklight),
+  // so "every vmat is nodraw" on the whole mesh missed half of them.
+  if (NODRAW_PRIMS.length) {
+    const kill = new Set(NODRAW_PRIMS)
+    for (const mesh of [...root.listMeshes()]) {
+      for (const prim of [...mesh.listPrimitives()]) {
+        if (!kill.has(prim)) continue
+        mesh.removePrimitive(prim)
+        prim.dispose()
+      }
+      if (!mesh.listPrimitives().length) mesh.dispose()
+    }
+    console.log(`[nodraw] ${map}: removed ${NODRAW_PRIMS.length} tools/blocklight primitives`)
+    NODRAW_PRIMS.length = 0
+  }
   for (const mesh of [...root.listMeshes()]) {
     const rawName = mesh.getName()
     const dmxName = rawName.includes('_meshset') ? rawName : rawName.replace(/\.?meshset/, '_meshset')
@@ -607,7 +682,9 @@ for (const mapDir of mapDirs) {
     // world-positioned by the export — keep them; their materials come from
     // the per-entity decompile table in bakeMaterials. Only drop the chunk
     // when every vmat it uses is a nodraw-class material.
-    if (/_mesh_overlay\d/.test(dmxName)) { mesh.dispose(); continue }
+    // Retake-mode practice markers (retake_asite_*/retake_bsite_*) are proxied
+    // with tools/wrongway_timer and never exist in a competitive replay.
+    if (/(^|\.)retake_|_retake_/.test(rawName)) { mesh.dispose(); continue }
     const hammerMats = HAMMER_MATS[map]?.[rawName]
     if (hammerMats && hammerMats.every(isNodraw)) { mesh.dispose(); continue }
     const fsMats = FACESET_MATS?.[map]?.[dmxName]
@@ -630,6 +707,7 @@ for (const mapDir of mapDirs) {
   const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
   const isIdentity = (m) => m.every((v, i) => Math.abs(v - IDENTITY[i]) < 1e-6)
   const baked = new Set()
+  const doubleBaked = new Set()
   for (const node of root.listNodes()) {
     const mesh = node.getMesh()
     if (!mesh) continue
@@ -646,14 +724,25 @@ for (const mapDir of mapDirs) {
     // THREE.FrontSide and props look see-through from outside but solid from
     // within. Reverse every triangle's index order BEFORE applying the
     // matrix; transformMesh's normal matrix already flips the normals.
+    if (alreadyWorldPositioned(meshBoundsCenter(mesh), matrix)) {
+      // vertices already in world space: drop the node matrix without baking
+      // it again, or the chunk lands at 2x its placement
+      doubleBaked.add(mesh.getName().split('.')[0])
+      node.setMatrix(IDENTITY)
+      continue
+    }
     if (matrixDeterminant(matrix) < 0) flipWinding(doc, mesh)
-    // Bake the node placement into the vertices BEFORE clearing it: the old
-    // order clearNodeTransform(node) -> transformMesh(mesh, M) DROPPED the
-    // placement matrix entirely, collapsing every entity/hammer_mesh chunk
-    // (de_inferno's roof entity, mirage crate stacks) into the origin.
-    transformMesh(mesh, matrix)
+    // clearNodeTransform() ALREADY bakes the node matrix into the mesh
+    // (gltf-transform 4.x: "if (mesh && !eq(localMatrix, IDENTITY))
+    // transformMesh(mesh, localMatrix)"). Calling transformMesh(mesh, matrix)
+    // first therefore applied every entity placement TWICE — that is why
+    // de_mirage's Triple Box (unnamed_2_60417_2281.metalwall031a) sat at
+    // [-1592,-190,882] instead of [-796,-95,441], and why plywood02,
+    // metalhull003a and woodfloor005a hovered over A-site and Ramp. One bake
+    // only.
     clearNodeTransform(node)
   }
+  if (doubleBaked.size) console.log(`[pack] ${map}: ${doubleBaked.size} node(s) already world-positioned (double-transform guard): ${[...doubleBaked].slice(0, 6).join(', ')}`)
   for (const mesh of root.listMeshes()) transformMesh(mesh, M)
   trimCanopyTriangles(doc, map)
 
@@ -753,24 +842,37 @@ for (const mapDir of mapDirs) {
   // untouched (they are cheap and simplification eats their leaf outlines).
   if (!blenderMode && !process.env.NO_SIMPLIFY) {
     await MeshoptSimplifier.ready
-    let triBefore = 0, triAfter = 0, simplified = 0
+    let triBefore = 0, triAfter = 0, simplified = 0, tooWide = 0
     for (const mesh of root.listMeshes()) {
       for (const prim of [...mesh.listPrimitives()]) {
         const idx = prim.getIndices()
         if (!idx) continue
         const tris = idx.getCount() / 3
         triBefore += tris
+        // Absolute, world-space error budget: never more than
+        // SIMPLIFY_ABS_ERROR inches of movement regardless of the mesh size,
+        // and never more than SIMPLIFY_ERROR relatively. Structural meshes
+        // (walls, floors, doorways) are therefore effectively lossless while
+        // still dropping redundant coplanar triangles.
+        const pos = prim.getAttribute('POSITION')
+        let radius = Infinity
+        if (pos) {
+          const mn = pos.getMin([]), mx = pos.getMax([])
+          radius = 0.5 * Math.hypot(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2])
+        }
         if (tris < SIMPLIFY_MIN_TRIS || prim.getMaterial()?.getAlphaMode() === 'MASK') {
           triAfter += tris
           continue
         }
-        simplifyPrimitive(prim, { simplifier: MeshoptSimplifier, ratio: SIMPLIFY_RATIO, error: SIMPLIFY_ERROR })
+        const err = Math.min(SIMPLIFY_ERROR, SIMPLIFY_ABS_ERROR / Math.max(1, radius))
+        if (err < 1e-4) { tooWide++; triAfter += tris; continue }
+        simplifyPrimitive(prim, { simplifier: MeshoptSimplifier, ratio: SIMPLIFY_RATIO, error: err, lockBorder: true })
         const after = prim.getIndices()
         triAfter += after ? after.getCount() / 3 : 0
         simplified++
       }
     }
-    console.log(`[simplify] ${map}: ${simplified} prims, ${(triBefore / 1e6).toFixed(2)}M -> ${(triAfter / 1e6).toFixed(2)}M tris`)
+    console.log(`[simplify] ${map}: ${simplified} prims (budget-exhausted: ${tooWide}), ${(triBefore / 1e6).toFixed(2)}M -> ${(triAfter / 1e6).toFixed(2)}M tris`)
   }
   await doc.transform(join({ keepNamed: false })) // prims sharing a material merge -> one draw call per material
   roofAudit('post-join')

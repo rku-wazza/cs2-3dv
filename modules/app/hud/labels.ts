@@ -251,7 +251,11 @@ export function updatePlayerLabels(api: SceneApi, runtime: SceneRuntime) {
     labelWorld.copy(labelTarget).project(cam)
     if (labelWorld.z > 1 || labelWorld.z < -1) continue
     const ox = labelWorld.x * w / 2, oy = labelWorld.y * h / 2
-    if (ox < -140 || ox > w + 140 || oy < -140 || oy > h + 140) continue
+    // ox/oy are in CENTERED ortho coordinates ([-w/2..+w/2], [-h/2..+h/2]).
+  // Comparing them against [0..w] discarded every label left of, or below,
+  // the screen centre — labels only "vanished at certain angles" because the
+  // player they annotate had swung into that half of the view.
+  if (ox < -w / 2 - 140 || ox > w / 2 + 140 || oy < -h / 2 - 140 || oy > h / 2 + 140) continue
 
     // CS2 visibility rule: occluded labels are hidden unless x-ray is on.
     // The wall probe itself is cached/staggered per player while playing.

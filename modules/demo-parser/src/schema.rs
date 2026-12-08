@@ -373,6 +373,10 @@ pub(crate) enum Event {
         y: f64,
         z: f64,
         yaw: f64,
+        /// Eye pitch at the shot (degrees, negative = up): the tracer's
+        /// vertical component, so shots leave the muzzle on the real ray.
+        #[serde(default)]
+        pitch: f64,
         weapon: String,
         /// Raw event item name (e.g. "weapon_m4a1_silencer"), so the app can
         /// tell silenced and unsilenced variants of the same gun apart.

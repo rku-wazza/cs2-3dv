@@ -49,6 +49,28 @@ export function stageLines(stats:FpsStats):string[]{
   ]
 }
 
+// ---------------------------------------------------------------------------
+// Sky: each map ships its real sky as an equirectangular WebP
+// (scripts/_sky.py decodes the env_sky cubemap from the VPK to 2048×1024).
+// scene.background used to be a flat #111923, so every outdoor sightline ended
+// in a dark slab. The texture is loaded once per map and cached.
+const skyCache = new Map<string, Promise<THREE.Texture | null>>()
+export function loadMapSky(map: string): Promise<THREE.Texture | null> {
+  let p = skyCache.get(map)
+  if (!p) {
+    p = new THREE.TextureLoader().loadAsync(`/maps/${map}.sky.webp`).then(tex => {
+      tex.mapping = THREE.EquirectangularReflectionMapping
+      tex.colorSpace = THREE.SRGBColorSpace
+      // 2:1 equirect: repeating horizontally is free and avoids a seam at the
+      // yaw wrap when the camera looks straight along it.
+      tex.wrapS = THREE.RepeatWrapping
+      return tex
+    }).catch(() => null)
+    skyCache.set(map, p)
+  }
+  return p
+}
+
 const camOrigin = new THREE.Vector3()
 const camDir = new THREE.Vector3()
 const camTarget = new THREE.Vector3()
@@ -71,6 +93,150 @@ export const vmPlayerSettings = new Map<string, { fov: number; offset: [number, 
 
 const scenePlayerScratch: PlayerState[] = []
 const scenePoseScratch = new Map<string, PlayerMotion>()
+
+// --- Bullet tracers ------------------------------------------------------
+// Every weapon_fire is a shot event carrying the shooter's eye position and
+// BOTH aim angles. CS2 draws a short, fast-fading streak along the bullet ray
+// (muzzle -> first wall). All streaks live in ONE premade geometry — a pool of
+// camera-facing ribbons rebuilt per frame — so the whole effect is a single
+// additive draw call.
+const TRACER_POOL = 24
+const TRACER_TTL = 0.085
+const TRACER_MAX_DIST = 6000
+type TracerState = { born: number; a: THREE.Vector3; b: THREE.Vector3 }
+const tracerStates: TracerState[] = []
+let tracerRound: unknown = null
+let tracerCursor = 0
+let tracerLastT = -1
+let tracerGeo: THREE.BufferGeometry | null = null
+let tracerMesh: THREE.Mesh | null = null
+let tracerScene: THREE.Scene | null = null
+const tracerRay = new THREE.Raycaster()
+tracerRay.firstHitOnly = true
+const tracerHits: THREE.Intersection[] = []
+const tracerDirV = new THREE.Vector3()
+const tracerEye = new THREE.Vector3()
+const tracerMid = new THREE.Vector3()
+const tracerSide = new THREE.Vector3()
+const tracerView = new THREE.Vector3()
+
+function ensureTracerMesh(api: SceneApi) {
+  if (!tracerGeo) {
+    tracerGeo = new THREE.BufferGeometry()
+    tracerGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRACER_POOL * 4 * 3), 3))
+    tracerGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRACER_POOL * 4 * 3), 3))
+    const idx: number[] = []
+    for (let i = 0; i < TRACER_POOL; i++) {
+      const v = i * 4
+      idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2)
+    }
+    tracerGeo.setIndex(idx)
+    tracerGeo.setDrawRange(0, 0)
+    tracerMesh = new THREE.Mesh(tracerGeo, new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
+    }))
+    tracerMesh.frustumCulled = false
+    tracerMesh.renderOrder = 8
+    tracerMesh.name = 'tracers'
+  }
+  if (tracerMesh && tracerScene !== api.scene) {
+    if (tracerMesh.parent) tracerMesh.parent.remove(tracerMesh)
+    api.scene.add(tracerMesh)
+    tracerScene = api.scene
+  }
+  return tracerMesh
+}
+
+function updateTracers(api: SceneApi, runtime: SceneRuntime, t: number) {
+  const round = runtime.round
+  if (round !== tracerRound) {
+    // New round (or map): the event cursor and any live streaks are stale.
+    tracerRound = round
+    tracerStates.length = 0
+    tracerCursor = 0
+    tracerLastT = -1
+  }
+  const events = round?.events
+  if (!events) {
+    if (tracerGeo) tracerGeo.setDrawRange(0, 0)
+    return
+  }
+  const mesh = ensureTracerMesh(api)
+  if (!mesh) return
+  if (t < tracerLastT - 0.01) {
+    // Scrubbing: do not replay the whole burst history, just clear and
+    // re-arm the cursor at the playhead.
+    tracerStates.length = 0
+    let lo = 0, hi = events.length
+    while (lo < hi) { const mid = (lo + hi) >>> 1; if (events[mid]!.t <= t) lo = mid + 1; else hi = mid }
+    tracerCursor = lo
+  } else {
+    // Spawn every shot the playhead crossed this frame (sorted, so the
+    // cursor only ever moves forward).
+    while (tracerCursor < events.length && events[tracerCursor]!.t <= t) {
+      const ev = events[tracerCursor++]!
+      if (ev.type !== 'shot') continue
+      const shot = ev as ShotEvent
+      if (tracerStates.length >= TRACER_POOL) tracerStates.shift()
+      const yaw = THREE.MathUtils.degToRad(shot.yaw || 0)
+      const pitch = THREE.MathUtils.degToRad(shot.pitch ?? 0)
+      // Source yaw: 0 looks along +x, positive turns left (towards +y); the
+      // scene is (x, z, -y) with y up, so forward = (cos yaw, -sin pitch, -sin yaw).
+      tracerDirV.set(Math.cos(yaw) * Math.cos(pitch), -Math.sin(pitch), -Math.sin(yaw) * Math.cos(pitch)).normalize()
+      tracerEye.set(shot.x, (shot.z ?? 0) + 62, -shot.y).addScaledVector(tracerDirV, 70)
+      let len = TRACER_MAX_DIST
+      const collide = api.collisionMesh ?? api.mesh
+      if (collide) {
+        // Clip the streak against the map so it ends exactly at the wall
+        // (MeshBVH-accelerated when the collision mesh carries a boundsTree).
+        tracerRay.set(tracerEye, tracerDirV)
+        tracerRay.near = 1
+        tracerRay.far = TRACER_MAX_DIST
+        tracerHits.length = 0
+        tracerRay.intersectObject(collide, true, tracerHits)
+        if (tracerHits.length) len = Math.max(60, Math.min(TRACER_MAX_DIST, tracerHits[0]!.distance + 6))
+      }
+      tracerStates.push({ born: t, a: tracerEye.clone(), b: tracerEye.clone().addScaledVector(tracerDirV, len) })
+    }
+  }
+  tracerLastT = t
+  const pos = tracerGeo!.getAttribute('position') as THREE.BufferAttribute
+  const col = tracerGeo!.getAttribute('color') as THREE.BufferAttribute
+  const pa = pos.array as Float32Array, ca = col.array as Float32Array
+  for (let i = tracerStates.length - 1; i >= 0; i--) {
+    const age = t - tracerStates[i]!.born
+    if (age > TRACER_TTL || age < 0) tracerStates.splice(i, 1)
+  }
+  let n = 0
+  for (const s of tracerStates) {
+    if (n >= TRACER_POOL) break
+    const hot = 1 - (t - s.born) / TRACER_TTL
+    tracerMid.addVectors(s.a, s.b).multiplyScalar(0.5)
+    tracerView.copy(api.camera.position).sub(tracerMid)
+    tracerDirV.copy(s.b).sub(s.a)
+    tracerSide.crossVectors(tracerDirV, tracerView)
+    const sl = tracerSide.length()
+    if (sl < 1e-4) continue
+    // Width scales with distance so the streak stays ~2 px at any range.
+    tracerSide.multiplyScalar((tracerView.length() * 0.0016) / sl)
+    const o = n * 12
+    pa[o] = s.a.x - tracerSide.x; pa[o + 1] = s.a.y - tracerSide.y; pa[o + 2] = s.a.z - tracerSide.z
+    pa[o + 3] = s.a.x + tracerSide.x; pa[o + 4] = s.a.y + tracerSide.y; pa[o + 5] = s.a.z + tracerSide.z
+    pa[o + 6] = s.b.x - tracerSide.x; pa[o + 7] = s.b.y - tracerSide.y; pa[o + 8] = s.b.z - tracerSide.z
+    pa[o + 9] = s.b.x + tracerSide.x; pa[o + 10] = s.b.y + tracerSide.y; pa[o + 11] = s.b.z + tracerSide.z
+    // Warm muzzle-side core, dimmer tail: (1.0, 0.92, 0.62) * fade^2.
+    const k = hot * hot
+    for (let v = 0; v < 4; v++) {
+      const b = k * (v >= 2 ? 0.25 : 1)
+      ca[o + v * 3] = b; ca[o + v * 3 + 1] = b * 0.92; ca[o + v * 3 + 2] = b * 0.62
+    }
+    n++
+  }
+  pos.needsUpdate = true
+  col.needsUpdate = true
+  tracerGeo!.setDrawRange(0, n * 6)
+}
 
 function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=dt) {
   const t=runtime.timeRef.current,players=samplePlayersInto(runtime.round,t,scenePlayerScratch,scenePoseScratch)
@@ -195,6 +361,8 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
       line.geometry.setDrawRange(0,lo2)
     }
   }
+  // Bullet tracers: ray streaks from each shot the playhead just crossed.
+  updateTracers(api,runtime,t)
   {
     const paths=runtime.round?.grenadePaths??[]
     for(let pi=0;pi<paths.length;pi++){

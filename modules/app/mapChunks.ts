@@ -31,19 +31,75 @@ const MAP_CHUNK_MIN_CELL_TRIS = 5000
 // Structural walls/floors/buildings/arches/crates/scaffolding/tarps/gates
 // and MASK fences never match these patterns and keep the full camera.far.
 export const DETAIL_CULL_RADIUS = 2400
+// Alpha-tested cutouts are the most expensive fill in the map (per-fragment
+// discard, DoubleSide) and the least missed at range: TWO-SIDED leaf cards
+// and wire fences contribute ~840k MASK triangles on de_inferno
+// (inferno_metalgates_01a_base 450k, italy_hanging_clothes_1 118k,
+// cress_plant_kit_01 117k) that used to survive to camera.far. They now drop
+// well before the structural sightlines do.
+export const DETAIL_CULL_RADIUS_MASK = 1600
+// Small placed clutter (bottles, lemons, bowls, planters) is invisible past
+// this; the prop batches are big merged meshes so one test covers many props.
+export const PROP_CULL_RADIUS = 1200
 export type DetailCullEntry = { mesh: THREE.Mesh; x: number; y: number; z: number; r2: number }
 
 const DETAIL_NAME_RE = /(tree|palm|branch|bark|flower|bush|grass|ivy|wire|cable|dish|lamp|porch_light|debris|trash|paper)/i
 const detailSphereCenter = new THREE.Vector3()
+function materialIsMask(mesh: THREE.Mesh): boolean {
+  const mat = mesh.material as THREE.Material | undefined
+  return !!mat && !Array.isArray(mat) && (mat as THREE.MeshStandardMaterial).alphaTest > 0
+}
 function isDetailMesh(mesh: THREE.Mesh): boolean {
-  return DETAIL_NAME_RE.test(mesh.name)
+  // name match OR an alpha-tested material (MASK cutout: gates, clothes lines,
+  // plants whose merged node names never matched the pattern)
+  return DETAIL_NAME_RE.test(mesh.name) || materialIsMask(mesh)
 }
 function detailEntry(mesh: THREE.Mesh, geo: THREE.BufferGeometry, matrixWorld: THREE.Matrix4): DetailCullEntry | null {
   if (!geo.boundingSphere) geo.computeBoundingSphere()
   const sphere = geo.boundingSphere
   if (!sphere) return null
   detailSphereCenter.copy(sphere.center).applyMatrix4(matrixWorld)
-  return { mesh, x: detailSphereCenter.x, y: detailSphereCenter.y, z: detailSphereCenter.z, r2: (DETAIL_CULL_RADIUS + sphere.radius) ** 2 }
+  const radius = (materialIsMask(mesh) || mesh.userData.detailCull === 'mask') ? DETAIL_CULL_RADIUS_MASK : DETAIL_CULL_RADIUS
+  return { mesh, x: detailSphereCenter.x, y: detailSphereCenter.y, z: detailSphereCenter.z, r2: (radius + sphere.radius) ** 2 }
+}
+
+/** Detail-cull entries for the placed map props (mapProps.ts). Prop batches
+ *  are scene-space meshes outside the map object, so they are collected
+ *  separately and appended to api.detailCullMeshes. Small clutter drops past
+ *  PROP_CULL_RADIUS; nothing structural lives in this group. */
+export function collectPropCullEntries(group: THREE.Object3D): DetailCullEntry[] {
+  const out: DetailCullEntry[] = []
+  group.updateMatrixWorld(true)
+  group.traverse(o => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh || !mesh.geometry) return
+    const geo = mesh.geometry
+    if (!geo.boundingSphere) geo.computeBoundingSphere()
+    const sphere = geo.boundingSphere
+    if (!sphere) return
+    detailSphereCenter.copy(sphere.center).applyMatrix4(mesh.matrixWorld)
+    const radius = (mesh.material as THREE.Material)?.transparent ? PROP_CULL_RADIUS * 0.5 : PROP_CULL_RADIUS
+    out.push({ mesh, x: detailSphereCenter.x, y: detailSphereCenter.y, z: detailSphereCenter.z, r2: (radius + sphere.radius) ** 2 })
+  })
+  return out
+}
+
+/** PVS entries for the STATIC prop batches only (breakable props keep their
+ *  per-instance visibility and must never be hidden by occlusion). */
+export function collectPropPvsEntries(group: THREE.Object3D): PvsEntry[] {
+  const out: PvsEntry[] = []
+  group.updateMatrixWorld(true)
+  group.traverse(o => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh || !mesh.geometry || !mesh.name.startsWith('prop-batch:')) return
+    const geo = mesh.geometry
+    if (!geo.boundingBox) geo.computeBoundingBox()
+    if (!geo.boundingBox) return
+    const box = geo.boundingBox.clone().applyMatrix4(mesh.matrixWorld)
+    const size = box.getSize(new THREE.Vector3())
+    out.push({ mesh, box, maxDim: Math.max(size.x, size.y, size.z) })
+  })
+  return out
 }
 
 const chunkCentroid = new THREE.Vector3()
@@ -285,14 +341,26 @@ export function convertMapMaterial(mesh: THREE.Mesh, lights: MapBakeLights, allo
   const opaque = !src.transparent && !(src.alphaTest > 0)
   const side = opaque ? THREE.FrontSide : (src.side ?? THREE.DoubleSide)
   const baked = allowBake && bakeVertexLighting(mesh.geometry, src.color.clone(), mesh.matrixWorld, lights)
+  const decal = src.transparent && !src.alphaTest
   const out = baked
     ? new THREE.MeshBasicMaterial({
       map: src.map ?? null, vertexColors: true,
       transparent: src.transparent, opacity: src.opacity,
       alphaTest: src.alphaTest, side,
       depthWrite: !src.transparent,
+      // Decal overlays (bombsite letters, lane paint, weathering) are
+      // coplanar with the surface they sit on: without a depth bias they
+      // z-fight / disappear into the wall. offset by -2/-2 = one depth unit
+      // toward the camera at every distance.
+      polygonOffset: decal,
+      polygonOffsetFactor: decal ? -2 : 0,
+      polygonOffsetUnits: decal ? -2 : 0,
     })
     : convertMapLambert(src)
+  if (src.transparent) {
+    // Blend decals must never occlude: draw after opaque geometry.
+    mesh.renderOrder = 2
+  }
   mesh.material = out
   src.dispose() // GLTFLoader's MeshStandardMaterial is no longer referenced
   return out
@@ -302,11 +370,15 @@ function convertMapLambert(src: THREE.Material): THREE.MeshLambertMaterial {
   const s = src as THREE.MeshStandardMaterial
   const opaque = !s.transparent && !(s.alphaTest > 0)
   const side = opaque ? THREE.FrontSide : (s.side ?? THREE.DoubleSide)
+  const decal = s.transparent && !s.alphaTest
   const out = new THREE.MeshLambertMaterial({
     map: s.map ?? null, color: s.color.clone(),
     transparent: s.transparent, opacity: s.opacity,
     alphaTest: s.alphaTest, side,
     depthWrite: !s.transparent,
+    polygonOffset: decal,
+    polygonOffsetFactor: decal ? -2 : 0,
+    polygonOffsetUnits: decal ? -2 : 0,
   })
   src.dispose()
   return out
@@ -558,11 +630,41 @@ export class ChunkPvs {
       if (prev) for (const mesh of prev.hidden) mesh.visible = true
       for (const mesh of cell.hidden) mesh.visible = false
       this.appliedKey = key
-    } else if (!cell.done && this.appliedKey !== null) {
-      // Left the completed cell for an unbuilt one: conservatively show all.
+    } else if (!cell.done && this.appliedKey !== null && this.appliedKey !== key) {
+      // Walking into an unbuilt 256u cell used to unhide EVERY occluded chunk
+      // and leave the whole map visible until the new set converged: a full
+      // map's worth of triangles plus a BVH burst, i.e. exactly the hitch felt
+      // while free-camming. Keep the previous hidden set instead, and release
+      // only the chunks the new cell will not re-decide (they sit inside the
+      // near guard, so a stale hide would be visible).
       const prev = this.cells.get(this.appliedKey)
-      if (prev) for (const mesh of prev.hidden) mesh.visible = true
-      this.appliedKey = null
+      if (prev) {
+        const reconsidered = new Set<THREE.Mesh>()
+        for (const entry of cell.queue) reconsidered.add(entry.mesh)
+        if (cell.origins.length >= 3) {
+          for (const mesh of prev.hidden) if (!reconsidered.has(mesh)) mesh.visible = true
+        } else {
+          for (const mesh of prev.hidden) mesh.visible = true
+        }
+      }
+    }
+  }
+
+  /** Add entries after construction (prop batches are loaded after the map). */
+  addEntries(entries: PvsEntry[]) {
+    if (!entries.length) return
+    for (const entry of entries) this.entries.push(entry)
+    // Invalidate the built cells: their queues were seeded from the old list.
+    for (const cell of this.cells.values()) {
+      if (!cell.done) continue
+      cell.done = false
+      cell.framesWorked = 0
+      cell.queue.length = 0
+      for (const entry of this.entries) {
+        if (entry.maxDim > PVS_MAX_DIM) continue
+        if (entry.box.distanceToPoint(cell.evalEye) <= PVS_MIN_DIST) continue
+        cell.queue.push(entry)
+      }
     }
   }
 }

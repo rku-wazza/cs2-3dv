@@ -104,7 +104,10 @@ const DYNAMIC_MODEL_RE = /break|_remainder|window|glass|vent|shutter|pane|door|s
 const DYNAMIC_CLASS_RE = /^(func_breakable|prop_door_rotating|prop_dynamic_override)$/i
 /** Spatial cell for merged batches: one mesh per (material, cell) so the
  * chunk PVS / detail cull still get sensible per-region bounding spheres. */
-const STATIC_CELL_SIZE = 2048
+// Static prop batches are merged per (material, cell). Keep the cell small
+// enough that a batch's world extent stays under ChunkPvs's PVS_MAX_DIM so
+// occlusion culling can still drop whole batches behind walls.
+const STATIC_CELL_SIZE = 1024
 
 function isDynamicProp(inst: MapPropInstance): boolean {
   if (inst.model.includes('_remainder')) return true

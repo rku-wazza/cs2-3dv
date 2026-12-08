@@ -602,7 +602,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
     }
 
     // Shot tracers.
-    for (tick, steam_id, weapon, x, y, z, yaw, item) in &c.shots {
+    for (tick, steam_id, weapon, x, y, z, yaw, pitch, item) in &c.shots {
         if let Some(idx) = round_of(*tick, &rounds) {
             let start = rounds[idx].freeze_start_tick;
             rounds[idx].events.push(Event::Shot {
@@ -612,6 +612,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                 y: *y,
                 z: *z,
                 yaw: *yaw,
+                pitch: *pitch,
                 weapon: weapon.clone(),
                 item: item.clone(),
                 steam_id: steam_id.clone(),

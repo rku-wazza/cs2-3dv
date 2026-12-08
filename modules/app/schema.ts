@@ -461,6 +461,9 @@ export interface ShotEvent extends BaseEvent {
   z?: number
   /** Aim direction at the shot (degrees). */
   yaw: number
+  /** Vertical aim (degrees, negative = up) — the tracer needs it to leave
+   *  the muzzle along the real ray instead of the horizon. */
+  pitch?: number
 }
 
 export type GameEvent = KillEvent | BombEvent | GrenadeEvent | ShotEvent | FootstepEvent | EquipEvent | ReloadEvent | PickupEvent | JumpEvent | DamageEvent | ZoomEvent | PlantStartEvent | NoticeEvent | InspectEvent

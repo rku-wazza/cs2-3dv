@@ -11,7 +11,7 @@ import { ViewmodelManager, viewmodelRuntime, WEAPON_VIEWMODELS, VIEWMODEL_CAMERA
 import { initKTX2, makeGltfLoader } from './viewmodelArms'
 import { loadMapProps } from './scene/mapProps'
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
-import { chunkMapMeshes, convertMapMaterial, findMapLights, ChunkPvs } from './mapChunks'
+import { chunkMapMeshes, convertMapMaterial, findMapLights, ChunkPvs, collectPropCullEntries, collectPropPvsEntries } from './mapChunks'
 import type { DetailCullEntry } from './mapChunks'
 import { type SilhouetteRig, makeSilhouetteRig, disposeSilhouetteRig, createSilhouetteMeshes, removeSilhouetteMeshes } from './scene/xray'
 import { hudScene, hudCamera, updatePlayerLabels, labelOccluded, clearLabelOcclusion, disposeLabels, labelOcclusionBudget } from './hud/labels'
@@ -20,7 +20,7 @@ import { formatClock, roundGameClock } from './scene/format'
 import { EMPTY_GRENADE_PATHS, radarTrail, radarTrailWindows, activeTrailTime, type GrenadeImpact } from './scene/radar'
 import { csHorizontalFovToVertical, weaponZoomClass, isSniperWeapon, playerEventIndex, playerZoomStage, shortestAngleDeg, povMotionPrev, povLand } from './scene/camera'
 import { hudTickSignature } from './hud/hudTickSignature'
-import { type SceneApi, type SceneRuntime, type ThrowRow, type FpsStats, stageLines, vmPlayerSettings, createSceneController } from './scene/engine'
+import { type SceneApi, type SceneRuntime, type ThrowRow, type FpsStats, stageLines, vmPlayerSettings, createSceneController, loadMapSky } from './scene/engine'
 import { audioDir } from './scene/engine'
 import { buildSoundCues, buildDamageEffects, type DamageMarker } from './audio/cues'
 import { type SmokeCloud } from './scene/engine'
@@ -915,6 +915,14 @@ function App() {
       const gltf = await new Promise<GLTF>((resolve, reject) =>
         makeGltfLoader().parse(buffer, '', resolve, reject))
       const object = gltf.scene
+      // Real sky (equirect env_sky from the VPK) instead of the flat slate
+      // slab that used to sit behind every outdoor sightline.
+      void loadMapSky(replaySummary.map).then(tex => {
+        if (!tex) return
+        api.scene.background = tex
+        api.scene.backgroundIntensity = 1
+        api.invalidate()
+      })
       try {
         propsGroup = await loadMapProps(replaySummary.map, makeGltfLoader)
       } catch (e) { console.warn('[map-props] load failed', e) }
@@ -1013,10 +1021,16 @@ function App() {
       // that share the source attributes; it also tags detail-only meshes
       // (MASK material / merged small props) for the per-frame distance cull.
       const chunks = chunkMapMeshes(object)
-      api.detailCullMeshes = chunks.detail
+      // Placed props live outside the map object (they own their own break
+      // visibility), so they are tagged for the same pipelines separately:
+      // small clutter joins the distance cull, static batches join the PVS.
+      const propCull = propsGroup ? collectPropCullEntries(propsGroup) : []
+      const propPvs = propsGroup ? collectPropPvsEntries(propsGroup) : []
+      api.detailCullMeshes = propCull.length ? chunks.detail.concat(propCull) : chunks.detail
       // Coarse-grid PVS over the structural chunks (conservative BVH cell
       // occlusion — hides only whole-rooms-behind-walls, never a sightline).
       api.pvs = new ChunkPvs(collision, chunks.structural)
+      if (propPvs.length) api.pvs.addEntries(propPvs)
       object.traverse(o => { o.matrixAutoUpdate = false })
       return object
     }
