@@ -568,21 +568,26 @@ export class WeaponViewmodel {
     // (airborne strides don't count), springs chase the aim-turn rates, and
     // the land thump dips the rig on the air -> ground edge.
     if (motion) {
-      this.speedS += (motion.horizSpeed - this.speedS) * Math.min(1, dt * 10)
-      if (!motion.air && dt > 0) this.bobPhase += this.speedS * dt * 0.05
+      // Signed demoDt: stepping BACK with "," runs the bob backwards instead
+      // of resetting the phase, so the walk cycle reverses with the timeline.
+      this.speedS += (motion.horizSpeed - this.speedS) * Math.min(1, Math.abs(dt) * 10)
+      if (!motion.air && dt !== 0) this.bobPhase += this.speedS * dt * 0.05
+      // Springs are dissipative: integrating them with a negative dt would
+      // inject energy, so they only advance forward.
+      const sdt = dt > 0 ? dt : 0
       // Scoped (AUG/SG 553 1x zoom): steady the rig like the game does.
       const scopedDamp = motion.zoomStage > 0 ? 0.25 : 1
       const k = 120, c = 2 * Math.sqrt(k)
       const tx = THREE.MathUtils.clamp(-motion.dYaw * 0.004 * scopedDamp, -0.09, 0.09)
       const ty = THREE.MathUtils.clamp(motion.dPitch * 0.004 * scopedDamp, -0.06, 0.06)
-      this.lagVX += (k * (tx - this.lagX) - c * this.lagVX) * dt
-      this.lagX += this.lagVX * dt
-      this.lagVY += (k * (ty - this.lagY) - c * this.lagVY) * dt
-      this.lagY += this.lagVY * dt
-      if (motion.landed && dt > 0) this.thumpV -= 6
+      this.lagVX += (k * (tx - this.lagX) - c * this.lagVX) * sdt
+      this.lagX += this.lagVX * sdt
+      this.lagVY += (k * (ty - this.lagY) - c * this.lagVY) * sdt
+      this.lagY += this.lagVY * sdt
+      if (motion.landed && sdt > 0) this.thumpV -= 6
       const kT = 160, cT = 2 * Math.sqrt(kT)
-      this.thumpV += (-kT * this.thumpOff - cT * this.thumpV) * dt
-      this.thumpOff += this.thumpV * dt
+      this.thumpV += (-kT * this.thumpOff - cT * this.thumpV) * sdt
+      this.thumpOff += this.thumpV * sdt
       swayVec.x += this.lagX * viewmodelRuntime.scale * 0.05 * scopedDamp
       swayVec.y += this.lagY * viewmodelRuntime.scale * 0.03 * scopedDamp - motion.duck * viewmodelRuntime.scale * 0.012 + this.thumpOff * viewmodelRuntime.scale / 35.1
     }
@@ -609,31 +614,12 @@ export class WeaponViewmodel {
     if (t < this.lastT) { // seeked backwards: play events from here forward
       // Motion springs reset with the timeline so a seek never carries a
       // stale dip/lag impulse into the new position.
-      this.bobPhase = 0; this.lagX = 0; this.lagVX = 0; this.lagY = 0; this.lagVY = 0
-      this.thumpOff = 0; this.thumpV = 0; this.speedS = 0
-      const at = this.queue.findIndex(e => e.t > t)
-      // No event after the seek point -> everything already fired: clamp to
-      // the end (findIndex's -1 would read queue[-1] and crash below).
-      this.queueIdx = at < 0 ? this.queue.length : at
-      // AnimationMixer cannot run BACKWARDS: given a negative delta every
-      // action freezes at its current time (mixer.update skips negative
-      // deltas internally), so scrubbing/rewinding left the viewmodel stuck
-      // mid-reload or mid-shot while the timeline moved on — the "scrub
-      // freeze". Rewind analytically instead: drop every one-shot back to
-      // the held idle and let the re-armed queue replay whatever state the
-      // new time lands in. dt is clamped to 0 for the same reason (the
-      // springs and weight tweens must not integrate backwards either).
-      for (const [name, a] of Object.entries(this.actions)) {
-        if (name === 'idle') continue
-        this.killTween(a)
-        a.stopFading().setEffectiveWeight(0).stop()
-        this.clipTimers.delete(name)
-      }
-      const idleSeek = this.actions['idle']
-      if (idleSeek && !idleSeek.isRunning()) idleSeek.stopFading().reset().setEffectiveWeight(1).play()
-      this.burstLoop = null
-      this.throwReleaseT = null
-      for (const m of this.bodyMeshes) m.visible = true
+      // The mixer cannot run backwards, so rebuild the action state at t
+      // analytically (rewindTo) instead of wiping everything to Idle — that is
+      // what made a single "," step snap out of the shot/reload it was just
+      // showing. Bob phase and sway springs are NOT reset: the signed demoDt
+      // already stepped them backwards above.
+      this.rewindTo(t)
       if (dt < 0) dt = 0
     }
     while (this.queueIdx < this.queue.length && this.queue[this.queueIdx].t <= t) {
@@ -918,6 +904,75 @@ export class WeaponViewmodel {
    *  the model ships one (lookat01_ak, lookat02_deagle, lookat03_c4, …);
    *  the generic inventory_inspect is only the fallback. *_draw and
    *  *_transfix suffixes are transition halves, not the inspected pose. */
+  /** Rebuild the exact animation state for time t after a BACKWARD seek.
+   *  AnimationMixer silently ignores negative deltas, so a frame-step back out
+   *  of a shot / reload / inspect used to snap straight to Idle. Instead the
+   *  newest event at or before t is put on its clip at the elapsed time. */
+  private rewindTo(t: number) {
+    for (const [name, a] of Object.entries(this.actions)) {
+      if (name === 'idle') continue
+      this.killTween(a)
+      a.stopFading().setEffectiveWeight(0).stop()
+      this.clipTimers.delete(name)
+    }
+    this.burstLoop = null
+    this.throwReleaseT = null
+    const at = this.queue.findIndex(e => e.t > t)
+    this.queueIdx = at < 0 ? this.queue.length : at
+    let ev: VmEvent | undefined
+    for (let i = this.queueIdx - 1; i >= 0; i--) {
+      if (this.queue[i]!.t <= t) { ev = this.queue[i]; break }
+    }
+    const anims = this.config.anims ?? {}
+    let name: string | undefined
+    let elapsed = 0
+    if (ev) {
+      elapsed = t - ev.t
+      if (ev.kind === 'shot') {
+        name = ev.silenced ? (anims.shootSilenced ?? 'shoot') : (anims.shootUnsilenced ?? 'shoot_unsilenced')
+        this.lastShotName = name
+        this.lastShotAt = ev.t
+        if (this.silencer) this.silencer.visible = !!ev.silenced
+      } else if (ev.kind === 'reload') {
+        const plain = anims.reload ?? 'reload'
+        const emptyName = ev.empty ? Object.keys(this.actions).find(k => k.startsWith('reload') && /empty/.test(k)) : undefined
+        name = emptyName ?? plain
+      } else if (ev.kind === 'inspect') name = this.inspectClip()
+      else if (ev.kind === 'knife') {
+        const variants = ev.heavy ? ['heavy_hit1'] : ['light_hit1', 'light_hit2', 'light_miss1']
+        const want = variants[Number(ev.raw ?? 0) % variants.length]
+        name = Object.keys(this.actions).find(k => k.startsWith(want)) ?? Object.keys(this.actions).find(k => k.startsWith('light_hit1'))
+      } else if (ev.kind === 'silencer') {
+        name = Object.keys(this.actions).find(k => k.startsWith(ev.attach ? 'silencer_attach' : 'silencer_detach'))
+      } else if (ev.kind === 'plant') name = 'plant_c4'
+    }
+    const idle = this.actions['idle']
+    const act = name ? this.actions[name] : undefined
+    const dur = act ? act.getClip().duration : 0
+    if (act && dur > 0 && elapsed < dur) {
+      act.stopFading().reset().setLoop(THREE.LoopOnce, 1).setEffectiveWeight(1).play()
+      act.time = elapsed
+      if (idle) { this.killTween(idle); idle.stopFading().setEffectiveWeight(0).stop() }
+      if (ev?.kind === 'shot') {
+        const prev = this.queue[this.queueIdx - 2]
+        if (prev && prev.kind === 'shot' && ev.t - prev.t < dur * 0.95) {
+          act.setLoop(THREE.LoopRepeat, Infinity)
+          this.burstLoop = act
+          this.burstEndT = t + (dur - elapsed)
+        }
+      }
+      this.lastT = t
+      this.mixer.update(0)
+      return
+    }
+    if (idle) {
+      this.killTween(idle)
+      idle.stopFading().reset().setEffectiveWeight(1).play()
+    }
+    this.lastT = t
+    this.mixer.update(0)
+  }
+
   private inspectClip(): string {
     const cands = Object.keys(this.actions)
       .filter(n => /^lookat0d_/.test(n) && !/_(draw|transfix|transfixcancel|cancel)/.test(n))

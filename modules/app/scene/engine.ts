@@ -101,9 +101,14 @@ const scenePoseScratch = new Map<string, PlayerMotion>()
 // camera-facing ribbons rebuilt per frame — so the whole effect is a single
 // additive draw call.
 const TRACER_POOL = 24
-const TRACER_TTL = 0.085
+// CS2 does not draw a laser to the wall: it draws a ~14 cm streak that leaves
+// the barrel and reaches the impact in ~1/80 s. A full-length beam (the old
+// implementation) plus a width derived from the FAR end made a 10u-wide wedge
+// across the whole screen in POV.
+const TRACER_LEN = 220
+const TRACER_SPEED = 12000
 const TRACER_MAX_DIST = 6000
-type TracerState = { born: number; a: THREE.Vector3; b: THREE.Vector3 }
+type TracerState = { born: number; ttl: number; a: THREE.Vector3; d: THREE.Vector3; len: number }
 const tracerStates: TracerState[] = []
 let tracerRound: unknown = null
 let tracerCursor = 0
@@ -116,9 +121,10 @@ tracerRay.firstHitOnly = true
 const tracerHits: THREE.Intersection[] = []
 const tracerDirV = new THREE.Vector3()
 const tracerEye = new THREE.Vector3()
-const tracerMid = new THREE.Vector3()
 const tracerSide = new THREE.Vector3()
 const tracerView = new THREE.Vector3()
+const tracerA = new THREE.Vector3()
+const tracerB = new THREE.Vector3()
 
 function ensureTracerMesh(api: SceneApi) {
   if (!tracerGeo) {
@@ -182,13 +188,26 @@ function updateTracers(api: SceneApi, runtime: SceneRuntime, t: number) {
       // deserve to be drawn.
       if (t - ev.t > 0.25) continue
       const shot = ev as ShotEvent
+      // CS2 emits NO visible tracer from a silenced USP-S / M4A1-S.
+      const item = shot.item ?? shot.weapon ?? ''
+      if (/silencer/i.test(item)) continue
       if (tracerStates.length >= TRACER_POOL) tracerStates.shift()
       const yaw = THREE.MathUtils.degToRad(shot.yaw || 0)
       const pitch = THREE.MathUtils.degToRad(shot.pitch ?? 0)
       // Source yaw: 0 looks along +x, positive turns left (towards +y); the
       // scene is (x, z, -y) with y up, so forward = (cos yaw, -sin pitch, -sin yaw).
       tracerDirV.set(Math.cos(yaw) * Math.cos(pitch), -Math.sin(pitch), -Math.sin(yaw) * Math.cos(pitch)).normalize()
-      tracerEye.set(shot.x, (shot.z ?? 0) + 62, -shot.y).addScaledVector(tracerDirV, 70)
+      // Eye at a standing 64u (crouched is 18u lower; the shot itself does not
+      // record the duck state, so the standing height is the neutral choice).
+      tracerEye.set(shot.x, (shot.z ?? 0) + 64, -shot.y)
+      // Right-handed muzzle: +6u right, -5u down, 12u in front of the eye. In
+      // POV that is exactly the gun barrel, so the streak no longer starts at
+      // the top-left corner of the screen.
+      const rightX = Math.sin(yaw), rightZ = Math.cos(yaw)
+      tracerEye.x += rightX * 6
+      tracerEye.z += rightZ * 6
+      tracerEye.y -= 5
+      tracerEye.addScaledVector(tracerDirV, 12)
       let len = TRACER_MAX_DIST
       const collide = api.collisionMesh ?? api.mesh
       if (collide) {
@@ -201,7 +220,13 @@ function updateTracers(api: SceneApi, runtime: SceneRuntime, t: number) {
         tracerRay.intersectObject(collide, true, tracerHits)
         if (tracerHits.length) len = Math.max(60, Math.min(TRACER_MAX_DIST, tracerHits[0]!.distance + 6))
       }
-      tracerStates.push({ born: t, a: tracerEye.clone(), b: tracerEye.clone().addScaledVector(tracerDirV, len) })
+      tracerStates.push({
+        born: t,
+        ttl: Math.min(0.12, len / TRACER_SPEED + 0.02),
+        a: tracerEye.clone(),
+        d: tracerDirV.clone(),
+        len,
+      })
     }
   }
   tracerLastT = t
@@ -210,29 +235,42 @@ function updateTracers(api: SceneApi, runtime: SceneRuntime, t: number) {
   const pa = pos.array as Float32Array, ca = col.array as Float32Array
   for (let i = tracerStates.length - 1; i >= 0; i--) {
     const age = t - tracerStates[i]!.born
-    if (age > TRACER_TTL || age < 0) tracerStates.splice(i, 1)
+    if (age > tracerStates[i]!.ttl || age < 0) tracerStates.splice(i, 1)
   }
+  // Screen-space width: a tracer should be ~1 px wide at any range, so the
+  // quad's half-width is derived per endpoint from THAT endpoint's distance to
+  // the camera (the old code used the far midpoint for both, making the near
+  // vertex of a long ray tens of units wide).
+  const screenH = api.renderer.domElement.height || 900
+  const radPerPx = (api.camera.fov * Math.PI / 180) / screenH
+  const cam = api.camera.position
   let n = 0
   for (const s of tracerStates) {
     if (n >= TRACER_POOL) break
-    const hot = 1 - (t - s.born) / TRACER_TTL
-    tracerMid.addVectors(s.a, s.b).multiplyScalar(0.5)
-    tracerView.copy(api.camera.position).sub(tracerMid)
-    tracerDirV.copy(s.b).sub(s.a)
+    const age = t - s.born
+    const headD = Math.min(s.len, age * TRACER_SPEED)
+    const tailD = Math.max(0, headD - TRACER_LEN)
+    if (headD - tailD < 0.5) continue
+    tracerA.copy(s.a).addScaledVector(s.d, tailD)
+    tracerB.copy(s.a).addScaledVector(s.d, headD)
+    tracerView.copy(cam).sub(tracerA)
+    tracerDirV.copy(tracerB).sub(tracerA)
     tracerSide.crossVectors(tracerDirV, tracerView)
     const sl = tracerSide.length()
     if (sl < 1e-4) continue
-    // Width scales with distance so the streak stays ~2 px at any range.
-    tracerSide.multiplyScalar((tracerView.length() * 0.0016) / sl)
+    tracerSide.multiplyScalar(1 / sl)
+    const wa = Math.max(0.25, cam.distanceTo(tracerA) * radPerPx * 1.1)
+    const wb = Math.max(0.25, cam.distanceTo(tracerB) * radPerPx * 1.1)
     const o = n * 12
-    pa[o] = s.a.x - tracerSide.x; pa[o + 1] = s.a.y - tracerSide.y; pa[o + 2] = s.a.z - tracerSide.z
-    pa[o + 3] = s.a.x + tracerSide.x; pa[o + 4] = s.a.y + tracerSide.y; pa[o + 5] = s.a.z + tracerSide.z
-    pa[o + 6] = s.b.x - tracerSide.x; pa[o + 7] = s.b.y - tracerSide.y; pa[o + 8] = s.b.z - tracerSide.z
-    pa[o + 9] = s.b.x + tracerSide.x; pa[o + 10] = s.b.y + tracerSide.y; pa[o + 11] = s.b.z + tracerSide.z
+    pa[o] = tracerA.x - tracerSide.x * wa; pa[o + 1] = tracerA.y - tracerSide.y * wa; pa[o + 2] = tracerA.z - tracerSide.z * wa
+    pa[o + 3] = tracerA.x + tracerSide.x * wa; pa[o + 4] = tracerA.y + tracerSide.y * wa; pa[o + 5] = tracerA.z + tracerSide.z * wa
+    pa[o + 6] = tracerB.x - tracerSide.x * wb; pa[o + 7] = tracerB.y - tracerSide.y * wb; pa[o + 8] = tracerB.z - tracerSide.z * wb
+    pa[o + 9] = tracerB.x + tracerSide.x * wb; pa[o + 10] = tracerB.y + tracerSide.y * wb; pa[o + 11] = tracerB.z + tracerSide.z * wb
     // Warm muzzle-side core, dimmer tail: (1.0, 0.92, 0.62) * fade^2.
+    const hot = Math.max(0, 1 - age / s.ttl)
     const k = hot * hot
     for (let v = 0; v < 4; v++) {
-      const b = k * (v >= 2 ? 0.25 : 1)
+      const b = k * (v >= 2 ? 0.9 : 0.35)
       ca[o + v * 3] = b; ca[o + v * 3 + 1] = b * 0.92; ca[o + v * 3 + 2] = b * 0.62
     }
     n++
@@ -466,10 +504,13 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
     const prev = povMotionPrev.prev
     const dtp = t - prev.t
     const jump = Math.hypot(followed.x - prev.x, followed.y - prev.y, followed.z - prev.z) > 200
-    if (prev.key === mvKey && dtp > 0 && dtp <= 0.5 && !jump) {
+    // Signed: a backward frame-step (",") feeds the same metrics reversed so
+    // the weapon bob/sway runs backwards with the timeline instead of
+    // resetting to a standing pose.
+    if (prev.key === mvKey && dtp !== 0 && Math.abs(dtp) <= 0.5 && !jump) {
       const airNow = !!followed.air
       motionPacket = {
-        horizSpeed: Math.min(300, Math.hypot(followed.x - prev.x, followed.y - prev.y) / dtp),
+        horizSpeed: Math.min(300, Math.hypot(followed.x - prev.x, followed.y - prev.y) / Math.abs(dtp)),
         vz: (followed.z - prev.z) / dtp,
         air: airNow,
         duck: followed.duck ?? 0,

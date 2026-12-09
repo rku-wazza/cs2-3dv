@@ -43,18 +43,35 @@ export const DETAIL_CULL_RADIUS_MASK = 1600
 export const PROP_CULL_RADIUS = 1200
 export type DetailCullEntry = { mesh: THREE.Mesh; x: number; y: number; z: number; r2: number }
 
-const DETAIL_NAME_RE = /(tree|palm|branch|bark|flower|bush|grass|ivy|wire|cable|dish|lamp|porch_light|debris|trash|paper)/i
+// Small ground clutter only. Trees/palms/canopies are deliberately NOT here:
+// they are large landmarks on Ancient/Mirage/Inferno, and distance-culling a
+// whole tree made it vanish and reappear across a sightline (the old pattern
+// matched tree|palm|branch|bark, so every tree popped at 2400u).
+const DETAIL_NAME_RE = /(flower|bush|grass|ivy|wire|cable|dish|lamp|porch_light|debris|trash|paper)/i
+// Tree-sized props are never distance-culled, even when their material is an
+// alpha-tested leaf cutout (materialIsMask used to drop them to 1600u). The
+// packed map merges prims by material, so the MATERIAL name carries the tree
+// identity even when the node is a generic agg_merge_*.
+const TREE_NAME_RE = /(tree|palm|canopy|banyan|cypress|willow|olive|branch|bark|foliage|leaves)/i
 const detailSphereCenter = new THREE.Vector3()
 function materialIsMask(mesh: THREE.Mesh): boolean {
   const mat = mesh.material as THREE.Material | undefined
   return !!mat && !Array.isArray(mat) && (mat as THREE.MeshStandardMaterial).alphaTest > 0
 }
+function isTreeLike(mesh: THREE.Mesh): boolean {
+  if (TREE_NAME_RE.test(mesh.name)) return true
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+  return mats.some(m => !!m && TREE_NAME_RE.test(m.name ?? ''))
+}
 function isDetailMesh(mesh: THREE.Mesh): boolean {
+  // Never cull a tree/palm by distance, whatever its material looks like.
+  if (isTreeLike(mesh)) return false
   // name match OR an alpha-tested material (MASK cutout: gates, clothes lines,
   // plants whose merged node names never matched the pattern)
   return DETAIL_NAME_RE.test(mesh.name) || materialIsMask(mesh)
 }
 function detailEntry(mesh: THREE.Mesh, geo: THREE.BufferGeometry, matrixWorld: THREE.Matrix4): DetailCullEntry | null {
+  if (isTreeLike(mesh)) return null
   if (!geo.boundingSphere) geo.computeBoundingSphere()
   const sphere = geo.boundingSphere
   if (!sphere) return null
@@ -73,9 +90,24 @@ export function collectPropCullEntries(group: THREE.Object3D): DetailCullEntry[]
   group.traverse(o => {
     const mesh = o as THREE.Mesh
     if (!mesh.isMesh || !mesh.geometry) return
-    const geo = mesh.geometry
-    if (!geo.boundingSphere) geo.computeBoundingSphere()
-    const sphere = geo.boundingSphere
+    // Trees/palms stay resident: popping them across a sightline is far more
+    // visible than their draw cost.
+    if (isTreeLike(mesh)) return
+    const inst = mesh as THREE.InstancedMesh
+    let sphere: THREE.Sphere | null
+    if ((inst as unknown as { isInstancedMesh?: boolean }).isInstancedMesh) {
+      // InstancedMesh.geometry is ONE instance in local space: its bounding
+      // sphere sits at the origin, so the cull sphere for a palm/bush
+      // instanced across the map ended up at (0,0,0) and the whole batch was
+      // dropped whenever the camera left the map centre. Use the
+      // instance-aware sphere instead.
+      inst.computeBoundingSphere()
+      sphere = inst.boundingSphere
+    } else {
+      const geo = mesh.geometry
+      if (!geo.boundingSphere) geo.computeBoundingSphere()
+      sphere = geo.boundingSphere
+    }
     if (!sphere) return
     detailSphereCenter.copy(sphere.center).applyMatrix4(mesh.matrixWorld)
     const radius = (mesh.material as THREE.Material)?.transparent ? PROP_CULL_RADIUS * 0.5 : PROP_CULL_RADIUS

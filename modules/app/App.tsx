@@ -937,6 +937,19 @@ function App() {
       // Facing: keep the export's own culling (opaque geometry is FrontSide);
       // forcing DoubleSide made the GPU shade every backface of 1M+ tris.
       object.updateMatrixWorld(true)
+      // Pack-time collision proxy (scripts/pack-maps.mjs): a decimated,
+      // world-space copy of the structural geometry. Building one MeshBVH over
+      // the rendered triangles pulled ~200 MB into the heap right after the
+      // 460 MB viewmodel warmup and killed the app on de_inferno (3.91M opaque
+      // tris); the proxy is a few hundred thousand triangles and occludes the
+      // same walls, floors and crates for audio/label/tracer rays.
+      const proxyFound: { geo: THREE.BufferGeometry | null } = { geo: null }
+      const proxyNode = object.getObjectByName('map-collision-proxy')
+      if (proxyNode) {
+        const proxyMesh = proxyNode as THREE.Mesh
+        proxyFound.geo = proxyMesh.geometry
+        proxyNode.parent?.remove(proxyNode)
+      }
       const bakeLights = findMapLights(api.scene)
       // The break-linked props bake the same vertex lighting as the map so
       // their look matches (they just skip the chunk/PVS/collision merges).
@@ -966,12 +979,18 @@ function App() {
       })
       // Merge solid world geometry into one collision mesh (world space —
       // matrixWorld applies the meshopt decode scale/offset nodes).
+      // Fallback path only (no proxy baked): decorative clutter is dropped so
+      // the BVH stays structural — audio/tracer rays do not need the 84k-tri
+      // lamp posts or the bicycle frames.
+      const COLLISION_DECOR_RE = /(vespa|trike|bicycle|chair|table|lamp|gutter|cable|curb|bollard|statue|planter|barrel|bag_|_bag|scaffold|door_detail|roofkit|parasol|basket|pot_|vase|cart_|wheel|lantern|awning|cloth|hanging|spindle|debris|bottle|paper|poster|sign_|_sign|leaf|_bush|fern|grass|flower|cress|ivy|vine|cypress|willow|foliage|tree|_trim)/i
       let totalVerts = 0, totalIdx = 0
       const baseGeo = new Map<THREE.BufferGeometry, { pos: THREE.BufferAttribute; idx: ArrayLike<number>; matrix: THREE.Matrix4 }>()
       const collect = (root: THREE.Object3D) => {
         root.traverse(child => {
           const mesh = child as THREE.Mesh
-          if (!mesh.isMesh || !mesh.userData.audioOccluder) return
+          if (!mesh.isMesh || !mesh.userData.audioOccluder || proxyFound.geo) return
+          const matName = (mesh.material as THREE.Material | undefined)?.name ?? ''
+          if (COLLISION_DECOR_RE.test(mesh.name) || COLLISION_DECOR_RE.test(matName)) return
           const geo = mesh.geometry as THREE.BufferGeometry
           if (baseGeo.has(geo)) return
           const posAttr = geo.getAttribute('position') as THREE.BufferAttribute | undefined
@@ -1009,10 +1028,11 @@ function App() {
       // DoubleSide: the merged positions keep their export winding, and a
       // FrontSide BVH lets audio/label rays pass through walls seen from
       // their back side (leaving through the far wall of a building).
-      const collision = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }))
+      const collisionGeo = proxyFound.geo ?? merged
+      const collision = new THREE.Mesh(collisionGeo, new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }))
       collision.visible = false
       collision.name = 'map-collision'
-      ;(merged as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(merged)
+      ;(collisionGeo as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(collisionGeo)
       collision.raycast = acceleratedRaycast
       api.collisionMesh = collision
       // Split the joined map meshes into spatial chunks LAST: the collision

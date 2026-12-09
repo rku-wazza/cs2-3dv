@@ -71,6 +71,17 @@ const SIMPLIFY_ERROR = +(process.env.SIMPLIFY_ERROR || 0.015)
 // ratio (= 2 inches) instead of the old flat 4% (= 64 inches of shredding),
 // while a 40-inch crate still gets the full SIMPLIFY_ERROR.
 const SIMPLIFY_ABS_ERROR = +(process.env.SIMPLIFY_ABS_ERROR || 2)
+// Decorative clutter (lamps, gutters, cables, bicycles, curbs, parasols,
+// door trim...) is what bloats the VRF export: inferno alone ships 8.3M tris
+// because every lamp post is 84k triangles. Those pieces are never part of
+// the walkable silhouette, so they get a looser relative budget (still
+// lockBorder + an absolute 6-inch ceiling) instead of being skipped outright
+// when their hull is large. Structural walls/floors/plaster stay on the
+// absolute 2-inch path above.
+const DECOR_ERROR = +(process.env.DECOR_ERROR || 0.006)
+const DECOR_RATIO = +(process.env.DECOR_RATIO || 0.3)
+const DECOR_ABS_ERROR = +(process.env.DECOR_ABS_ERROR || 6)
+const DECOR_RE = /(vespa|trike|bicycle|chair|table|lamp|gutter|cable|curb|bollard|statue|barrel|bag_|_bag|planter|scaffold|door_detail|stone_wall_09_trim|stone_trim_block|roofkit|parasol|basket|pot_|vase|cart_|wheel|lantern|awning|cloth|hanging|spindle|debris|bottle|paper|poster|sign_|_sign)/i
 
 // vmat color keys, collected verbatim from decompiled CS2 vmats:
 //   csgo_complex (model tint):    g_vColorTint + F_TINT_MASK/TextureTintMask
@@ -316,9 +327,59 @@ const srgbToLinear = c => {
   return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
 }
 
+// WebGL mip generation averages straight (non-premultiplied) RGBA, so the
+// RGB of fully transparent texels bleeds into the leaf colour at mip 1+.
+// Source cutouts store black (or white) there, which turned every distant
+// fern/bush card solid black until the camera was close enough to sample
+// mip 0. Grow the nearest opaque colour outward instead: each pass fills the
+// still-transparent texels with the mean RGB of their already-filled
+// neighbours, so every mip level keeps the leaf colour.
+function dilateTransparent(data, W, H, ch) {
+  const total = W * H
+  const done = new Uint8Array(total)
+  const pending = []
+  for (let i = 0; i < total; i++) {
+    if (data[i * ch + 3] > 0) done[i] = 1
+    else pending.push(i)
+  }
+  if (!pending.length) return 0
+  let filled = 0
+  for (let pass = 0; pass < 8 && pending.length; pass++) {
+    const next = []
+    const newly = []
+    for (const i of pending) {
+      const x = i % W, y = (i / W) | 0
+      let r = 0, g = 0, b = 0, n = 0
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy
+        if (yy < 0 || yy >= H) continue
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue
+          const xx = x + dx
+          if (xx < 0 || xx >= W) continue
+          const j = yy * W + xx
+          if (!done[j]) continue
+          const o = j * ch
+          r += data[o]; g += data[o + 1]; b += data[o + 2]; n++
+        }
+      }
+      if (n) { newly.push([i, r / n, g / n, b / n]); filled++ } else next.push(i)
+    }
+    for (const [i, r, g, b] of newly) {
+      const o = i * ch
+      data[o] = Math.round(r); data[o + 1] = Math.round(g); data[o + 2] = Math.round(b)
+      done[i] = 1
+    }
+    pending.length = 0
+    for (const i of next) pending.push(i)
+    if (!newly.length) break
+  }
+  return filled
+}
+
 // Resize + encode an albedo PNG to embedded WebP. For layer-decal masks the
 // RGB is flattened to the tint color and only the alpha channel survives.
-async function webpFromPng(pngPath, flatRgb, mask) {
+async function webpFromPng(pngPath, flatRgb, mask, opts = {}) {
   const texMax = mask ? TEX_MAX_MASK : TEX_MAX
   const resize = s => s.resize({ width: texMax, height: texMax, fit: 'inside', withoutEnlargement: true })
   if (flatRgb) {
@@ -339,6 +400,7 @@ async function webpFromPng(pngPath, flatRgb, mask) {
     // without bleeding; un-premultiply afterwards.
     const { data, info } = await sharp(pngPath).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
     const W = info.width, H = info.height, ch = info.channels
+    dilateTransparent(data, W, H, ch)
     if (W > texMax || H > texMax) {
       const kx = Math.ceil(W / texMax), ky = Math.ceil(H / texMax)
       const k = Math.max(kx, ky)
@@ -376,7 +438,23 @@ async function webpFromPng(pngPath, flatRgb, mask) {
       return sharp(out, { raw: { width: ow, height: oh, channels: 4 } }).webp({ quality: 70 }).toBuffer()
     }
   }
-  return resize(sharp(pngPath)).webp({ quality: 70 }).toBuffer()
+  const { data, info } = await resize(sharp(pngPath)).raw().toBuffer({ resolveWithObject: true })
+  if (opts.liftBlack) {
+    // Source ships the shipping crates with a ~33,33,31 albedo, and the map
+    // draws with a baked ambient floor of ~0.14 — the product is #050505, so
+    // the whole crate reads as a black hole while its latches stay lit. Add a
+    // flat shadow lift (offset, not gain: panel ribs keep their contrast) to
+    // near-black texels of the crates/containers only.
+    const ch = info.channels
+    for (let i = 0; i < data.length; i += ch) {
+      if (Math.max(data[i], data[i + 1], data[i + 2]) < 60) {
+        data[i] = Math.min(255, data[i] + 22)
+        data[i + 1] = Math.min(255, data[i + 1] + 22)
+        data[i + 2] = Math.min(255, data[i + 2] + 22)
+      }
+    }
+  }
+  return sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } }).webp({ quality: 70 }).toBuffer()
 }
 
 // Composite a two-layer blend vmat into ONE albedo texture.
@@ -439,10 +517,12 @@ async function getDocMaterial(doc, matCache, texCache, rel, mat) {
       return m
     }
     const tint = mat.layerTint ?? mat.tint
-    const key = mat.texPath + '|' + (mat.layerTint ? tint.join(',') : '') + '|' + (mat.alphaTest ? 'mask' : 'op')
+    // Charcoal-albedo crates/containers get the pack-time shadow lift.
+    const liftBlack = !mat.alphaTest && /crate|shipping|container|chest/i.test(rel ?? name)
+    const key = mat.texPath + '|' + (mat.layerTint ? tint.join(',') : '') + '|' + (mat.alphaTest ? 'mask' : 'op') + (liftBlack ? '|lift' : '')
     let tex = texCache.get(key)
     if (!tex) {
-      const buf = await webpFromPng(mat.texPath, mat.layerTint ? tint : null, !!mat.alphaTest)
+      const buf = await webpFromPng(mat.texPath, mat.layerTint ? tint : null, !!mat.alphaTest, { liftBlack })
       tex = doc.createTexture(name).setImage(new Uint8Array(buf)).setMimeType('image/webp')
       texCache.set(key, tex)
     }
@@ -842,13 +922,17 @@ for (const mapDir of mapDirs) {
   // untouched (they are cheap and simplification eats their leaf outlines).
   if (!blenderMode && !process.env.NO_SIMPLIFY) {
     await MeshoptSimplifier.ready
-    let triBefore = 0, triAfter = 0, simplified = 0, tooWide = 0
+    let triBefore = 0, triAfter = 0, simplified = 0, tooWide = 0, decorPrims = 0, decorTriBefore = 0, decorTriAfter = 0
     for (const mesh of root.listMeshes()) {
       for (const prim of [...mesh.listPrimitives()]) {
         const idx = prim.getIndices()
         if (!idx) continue
         const tris = idx.getCount() / 3
         triBefore += tris
+        const mname = prim.getMaterial()?.getName() ?? ''
+        // Decorative clutter takes the loose budget; walls/floors/plaster keep
+        // the absolute 2-inch ceiling (they are what tore holes last time).
+        const decor = DECOR_RE.test(mname)
         // Absolute, world-space error budget: never more than
         // SIMPLIFY_ABS_ERROR inches of movement regardless of the mesh size,
         // and never more than SIMPLIFY_ERROR relatively. Structural meshes
@@ -864,15 +948,25 @@ for (const mapDir of mapDirs) {
           triAfter += tris
           continue
         }
-        const err = Math.min(SIMPLIFY_ERROR, SIMPLIFY_ABS_ERROR / Math.max(1, radius))
-        if (err < 1e-4) { tooWide++; triAfter += tris; continue }
-        simplifyPrimitive(prim, { simplifier: MeshoptSimplifier, ratio: SIMPLIFY_RATIO, error: err, lockBorder: true })
+        let err, ratio
+        if (decor) {
+          err = Math.min(DECOR_ERROR, DECOR_ABS_ERROR / Math.max(1, radius))
+          ratio = DECOR_RATIO
+        } else {
+          err = Math.min(SIMPLIFY_ERROR, SIMPLIFY_ABS_ERROR / Math.max(1, radius))
+          ratio = SIMPLIFY_RATIO
+        }
+        if (err < 2e-5 || (!decor && err < 1e-4)) { if (!decor) tooWide++; triAfter += tris; continue }
+        const before = tris
+        simplifyPrimitive(prim, { simplifier: MeshoptSimplifier, ratio, error: err, lockBorder: true })
         const after = prim.getIndices()
-        triAfter += after ? after.getCount() / 3 : 0
+        const afterTris = after ? after.getCount() / 3 : 0
+        triAfter += afterTris
         simplified++
+        if (decor) { decorPrims++; decorTriBefore += before; decorTriAfter += afterTris }
       }
     }
-    console.log(`[simplify] ${map}: ${simplified} prims (budget-exhausted: ${tooWide}), ${(triBefore / 1e6).toFixed(2)}M -> ${(triAfter / 1e6).toFixed(2)}M tris`)
+    console.log(`[simplify] ${map}: ${simplified} prims (${decorPrims} decorative, budget-exhausted: ${tooWide}), ${(triBefore / 1e6).toFixed(2)}M -> ${(triAfter / 1e6).toFixed(2)}M tris (decor ${(decorTriBefore / 1e6).toFixed(2)}M -> ${(decorTriAfter / 1e6).toFixed(2)}M)`)
   }
   await doc.transform(join({ keepNamed: false })) // prims sharing a material merge -> one draw call per material
   roofAudit('post-join')
@@ -881,6 +975,162 @@ for (const mapDir of mapDirs) {
     prune({ keepAttributes: false, keepLeaves: false }),
   )
   roofAudit('post-dedup-prune')
+
+  // --- Collision proxy -----------------------------------------------------
+  // The viewer builds ONE MeshBVH for audio / label / tracer occlusion from
+  // the packed triangles. de_inferno's opaque set is 3.9M tris, which meant
+  // ~200 MB of BVH allocated right after the viewmodel warmup — the app died
+  // loading Inferno. Bake a decimated, world-space copy of the STRUCTURAL
+  // geometry (walls, floors, buildings, crates, terrain; decorative clutter
+  // excluded) with a 3-INCH absolute error budget, and the runtime BVH stays
+  // at a few hundred thousand triangles without any visible gap in
+  // occlusion. The app detaches this node and never renders it.
+  let proxyLog = 'skipped'
+  if (!process.env.NO_COLLISION_PROXY && !process.env.NO_SIMPLIFY) {
+    await MeshoptSimplifier.ready
+    // Decorative props and, above all, FINE OPAQUE CLUTTER: pipes, wires and
+    // chain-link fences are thousands of disconnected thin cylinders whose
+    // surface vertices touch no boundary, so no simplifier can collapse them
+    // (nuke: metal_pipe_001 alone is 296k tris, wires 278k, chainlink 99k).
+    // None of them is a surface the player walks or shoots on.
+    const COLLISION_DENY = /(vespa|trike|bicycle|chair|table|lamp|gutter|cable|wire|curb|bollard|statue|planter|barrel|bag_|_bag|scaffold|door_detail|roofkit|parasol|basket|pot_|vase|cart_|wheel|lantern|awning|cloth|hanging|spindle|debris|bottle|paper|poster|sign_|_sign|leaf|_bush|fern|grass|flower|cress|ivy|vine|cypress|willow|foliage|tree|_trim|pipe|chainlink|chain_link|fence_|_fence|railing|banister|ladder|rung|fluorescent|light_color|strip_light|vent|grate|fan_|propeller|antenna|railing|beam_detail)/i
+    const IDENT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    const parts = []
+    let vTotal = 0, iTotal = 0
+    for (const mesh of root.listMeshes()) {
+      if (mesh.getName() === 'map-collision-proxy') continue
+      const node = mesh.listParents().find(p => p.propertyType === 'Node')
+      const world = node?.getWorldMatrix() ?? IDENT
+      for (const prim of mesh.listPrimitives()) {
+        const mat = prim.getMaterial()
+        if (!mat || mat.getAlphaMode() !== 'OPAQUE' || COLLISION_DENY.test(mat.getName())) continue
+        const p = prim.getAttribute('POSITION'), ind = prim.getIndices()
+        if (!p || !ind) continue
+        parts.push({ pos: p.getArray(), n: p.getCount(), idx: ind.getArray(), m: ind.getCount(), e: world })
+        vTotal += p.getCount(); iTotal += ind.getCount()
+      }
+    }
+    // Merge ONLY surfaces whose vertices coincide (same welded component):
+    // two bricks that merely touch must stay separate geometry, or a weld
+    // would fold the 3D brick fronts into one flat sheet. Component-local
+    // merging also means every merged surface keeps its own boundary, which
+    // is what makes the border semi-lock below meaningful.
+    const MERGE_EPS = 0.01
+    /** Connected components of a prim's index buffer, welded across
+     *  components by exact position. Returns the welded arrays plus every
+     *  component as a triangle run, so each glued brick can be simplified on
+     *  its own: inside one component everything is a boundary vertex and no
+     *  simplifier can collapse it (a 3D brick is a closed surface), so per
+     *  prim 'LockBorder' gave back 95% of the input (ancient brick walls:
+     *  3.35M -> 3.11M). */
+    const weldPrim = ({ pos, n, idx, m, e }) => {
+      const parent = new Int32Array(n)
+      for (let i = 0; i < n; i++) parent[i] = i
+      const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x] } return x }
+      for (let i = 0; i < m; i += 3) {
+        const a = find(idx[i]), b = find(idx[i + 1]), c = find(idx[i + 2])
+        if (b !== a) parent[b] = a
+        const c2 = find(idx[i + 2])
+        if (c2 !== a) parent[c2] = a
+      }
+      const out = new Float32Array(n * 3)
+      for (let i = 0; i < n; i++) {
+        const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2]
+        out[i * 3] = x * e[0] + y * e[4] + z * e[8] + e[12]
+        out[i * 3 + 1] = x * e[1] + y * e[5] + z * e[9] + e[13]
+        out[i * 3 + 2] = x * e[2] + y * e[6] + z * e[10] + e[14]
+      }
+      // Bucket triangles by component root, keeping a component's triangles
+      // contiguous so a slice is a valid (standalone) index buffer.
+      const triCount = m / 3
+      const count = new Map()
+      for (let t = 0; t < triCount; t++) {
+        const r = find(idx[t * 3])
+        count.set(r, (count.get(r) ?? 0) + 1)
+      }
+      const start = new Map()
+      let acc = 0
+      for (const [r, c] of count) { start.set(r, acc); acc += c }
+      const cursor = new Map(start)
+      const sorted = new Uint32Array(m)
+      for (let t = 0; t < triCount; t++) {
+        const r = find(idx[t * 3])
+        const at = (cursor.get(r) ?? 0) * 3
+        sorted[at] = idx[t * 3]; sorted[at + 1] = idx[t * 3 + 1]; sorted[at + 2] = idx[t * 3 + 2]
+        cursor.set(r, (cursor.get(r) ?? 0) + 1)
+      }
+      const runs = [...start.entries()].map(([r, s]) => ({ s: s * 3, e: (s + count.get(r)) * 3 }))
+      return { pos: out, idx: sorted, n, runs }
+    }
+    const wparts = parts.map(weldPrim)
+    let wv = 0, wi = 0
+    for (const p of wparts) { wv += p.n; wi += p.idx.length }
+    /** Simplify ONE glued component (brick, plank, window pane…) down to a
+     *  handful of triangles: it is a closed opaque solid, so replacing it by
+     *  its convex-ish hull cannot open a hole and cannot move a boundary the
+     *  neighbouring bricks rely on. Small components are kept whole. */
+    let compsDec = 0, compsKept = 0
+    const simpPrim = ({ pos, idx, runs }) => {
+      const out = []
+      for (const { s, e } of runs) {
+        const tris = (e - s) / 3
+        if (tris > 24) {
+          const o = MeshoptSimplifier.simplify(idx.subarray(s, e), pos, 3, Math.floor(tris * 0.02) * 3, 0.05, ['ErrorAbsolute', 'LockBorder'])[0]
+          if (o.length >= 4 * 3) { out.push(o); compsDec++; continue }
+        }
+        out.push(idx.subarray(s, e)); compsKept++
+      }
+      const total = out.reduce((a, b) => a + b.length, 0)
+      const merged = new Uint32Array(total)
+      let at = 0
+      for (const o of out) { merged.set(o, at); at += o.length }
+      return { pos, idx: merged }
+    }
+    const sparts = wparts.map(simpPrim)
+    if (wi >= 3000) {
+      const positions = new Float32Array(wv * 3)
+      const indices = new Uint32Array(wi)
+      let vo = 0, io = 0
+      for (const { pos, idx } of sparts) {
+        positions.set(pos, vo * 3)
+        for (let i = 0; i < idx.length; i++) indices[io + i] = idx[i] + vo
+        vo += pos.length / 3; io += idx.length
+      }
+      // Border-surface pass: everything is already welded by component, so
+      // 'LockBorder' keeps each wall cell's shared edges intact and the
+      // absolute budget bounds the flat surfaces.
+      const targetIdx = Math.min(io, 1_398_000) // 466k tris (multiple of 3)
+      // 'Prune': 'LockBorder' cannot collapse anything at all here (every
+      // welded surface edge is a border edge), so the collapsed components
+      // have to be dropped explicitly.
+      const [simIdx, simErr] = MeshoptSimplifier.simplify(indices, positions, 3, targetIdx, 1.0, ['ErrorAbsolute', 'Prune'])
+      const remap = new Int32Array(wv).fill(-1)
+      let newV = 0
+      for (let i = 0; i < simIdx.length; i++) if (remap[simIdx[i]] < 0) remap[simIdx[i]] = newV++
+      const compact = new Float32Array(newV * 3)
+      for (let i = 0; i < wv; i++) {
+        const j = remap[i]
+        if (j < 0) continue
+        compact[j * 3] = positions[i * 3]
+        compact[j * 3 + 1] = positions[i * 3 + 1]
+        compact[j * 3 + 2] = positions[i * 3 + 2]
+      }
+      const outIdx = new Uint32Array(simIdx.length)
+      for (let i = 0; i < simIdx.length; i++) outIdx[i] = remap[simIdx[i]]
+      // GLB allows exactly one buffer: append to the document's own.
+      const buf = root.listBuffers()[0] ?? doc.createBuffer()
+      const posAcc = doc.createAccessor('collision-pos').setType('VEC3').setArray(compact).setBuffer(buf)
+      const idxAcc = doc.createAccessor('collision-idx').setType('SCALAR').setArray(outIdx).setBuffer(buf)
+      const pmat = doc.createMaterial('collision-proxy').setBaseColorFactor([0.5, 0.5, 0.5, 1]).setDoubleSided(true)
+      const pprim = doc.createPrimitive().setAttribute('POSITION', posAcc).setIndices(idxAcc).setMaterial(pmat)
+      const pmesh = doc.createMesh('map-collision-proxy').addPrimitive(pprim)
+      const pnode = doc.createNode('map-collision-proxy').setMesh(pmesh)
+      const scene = root.listScenes()[0]
+      if (scene) scene.addChild(pnode)
+      proxyLog = `${(iTotal / 3 / 1e6).toFixed(2)}M -> ${(simIdx.length / 3 / 1e6).toFixed(2)}M tris (${compsDec} glued solids decimated, ${compsKept} kept whole, err ${(simErr * 100).toFixed(2)})`
+    }
+  }
+  console.log(`[collision] ${map}: ${proxyLog}`)
   await doc.transform(
     // BLENDER_CHECK=1: skip meshopt so Blender's glTF importer (which cannot
     // decode EXT_meshopt_compression) can open the file. Same geometry,
