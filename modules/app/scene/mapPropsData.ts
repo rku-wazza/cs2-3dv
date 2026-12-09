@@ -863,6 +863,2008 @@ export const MAP_PROP_TABLE: Record<string, {
    "classname": "prop_physics_multiplayer"
   }
  ],
+ "de_mirage": [
+  {
+   "model": "models/props_junk/plasticcrate01a.glb",
+   "game": [
+    -1401.690063,
+    -1612.10083,
+    -238.896164
+   ],
+   "angles": [
+    -1.177719,
+    281.145508,
+    9.361614
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_inferno/hr_i/inferno_ceiling_fan/inferno_ceiling_fan.glb",
+   "game": [
+    -1255,
+    737,
+    80
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_inferno/hr_i/inferno_ceiling_fan/inferno_ceiling_fan.glb",
+   "game": [
+    -1900,
+    -528,
+    -8
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_inferno/hr_i/inferno_ceiling_fan/inferno_ceiling_fan.glb",
+   "game": [
+    -2252,
+    -528,
+    -8
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    564.008484,
+    -1214.026001,
+    -176.715897
+   ],
+   "angles": [
+    -2.393862,
+    261.039429,
+    -0.637257
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    -580.012573,
+    -877.039368,
+    -168.714508
+   ],
+   "angles": [
+    -2.439923,
+    261.122192,
+    -0.695094
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    -1974.01416,
+    849.97467,
+    -24.717146
+   ],
+   "angles": [
+    -2.485317,
+    261.053131,
+    -0.711199
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    -1675.010376,
+    -1180.056396,
+    -188.711777
+   ],
+   "angles": [
+    -2.440773,
+    261.016571,
+    -0.671649
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    404.994507,
+    340.946716,
+    63.280575
+   ],
+   "angles": [
+    -2.530893,
+    261.018921,
+    -0.647323
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    498.01944,
+    593.981079,
+    -136.742249
+   ],
+   "angles": [
+    -2.360451,
+    260.914307,
+    1.209626
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    -170.011185,
+    687.961609,
+    -72.713516
+   ],
+   "angles": [
+    -2.438997,
+    261.118958,
+    -0.68632
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    -1218.011108,
+    1022.961548,
+    -80.713531
+   ],
+   "angles": [
+    -2.439017,
+    261.118958,
+    -0.686392
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    1061.990356,
+    295.964569,
+    -244.713486
+   ],
+   "angles": [
+    -2.449756,
+    261.055054,
+    -0.636608
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    -462.010498,
+    857.9375,
+    -72.712463
+   ],
+   "angles": [
+    -2.425621,
+    261.01001,
+    -0.662195
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    184.987381,
+    120.960693,
+    -166.714508
+   ],
+   "angles": [
+    -2.439941,
+    261.122192,
+    -0.695082
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_spraypaintcan01a.glb",
+   "game": [
+    -2272,
+    827.72998,
+    -115
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_spraypaintcan01a.glb",
+   "game": [
+    -2264,
+    824,
+    -120
+   ],
+   "angles": [
+    68.321808,
+    144.494003,
+    52.4846
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/gg_vietnam/cloth03.glb",
+   "game": [
+    -1820,
+    645.249878,
+    24.90572
+   ],
+   "angles": [
+    0,
+    270,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props_junk/garbage_coffeemug001a_fullsheet.glb",
+   "game": [
+    -1191.959473,
+    559.983459,
+    -33.229908
+   ],
+   "angles": [
+    0.155979,
+    39.045113,
+    0.356152
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/cinderblock01a.glb",
+   "game": [
+    -1234.000122,
+    -528,
+    -162.891251
+   ],
+   "angles": [
+    89.999329,
+    277,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/cinderblock01a.glb",
+   "game": [
+    -1144.000122,
+    -508.000122,
+    -162.570755
+   ],
+   "angles": [
+    0,
+    48.00005,
+    89.999992
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/cinderblock01a.glb",
+   "game": [
+    -1174.000244,
+    -466.000275,
+    -162.891083
+   ],
+   "angles": [
+    89.997902,
+    348,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/cinderblock01a.glb",
+   "game": [
+    -1143.999878,
+    -604.000122,
+    -162.891251
+   ],
+   "angles": [
+    89.999321,
+    219,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_coffeemug001a_fullsheet.glb",
+   "game": [
+    -1749.972168,
+    -552.006165,
+    -125.233299
+   ],
+   "angles": [
+    0.089868,
+    51.027126,
+    0.241458
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    -731.872131,
+    -190.029419,
+    -162.713623
+   ],
+   "angles": [
+    -2.415533,
+    0.014086,
+    -0.670551
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_vostok/hammer01.glb",
+   "game": [
+    -1063.980347,
+    -183.768921,
+    -121.566612
+   ],
+   "angles": [
+    0.284766,
+    145.421661,
+    179.670074
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/metal_paintcan001a.glb",
+   "game": [
+    -1130.000732,
+    -290.000549,
+    -49.364494
+   ],
+   "angles": [
+    0,
+    292.000122,
+    -0.006475
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_c17/metalpot001a.glb",
+   "game": [
+    -1015.999939,
+    433.999878,
+    -33.140884
+   ],
+   "angles": [
+    0.013441,
+    84.999985,
+    0.129224
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/cs_office/paper_towels.glb",
+   "game": [
+    -1083.999634,
+    361.999969,
+    -30.91048
+   ],
+   "angles": [
+    89.999435,
+    286.999786,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_c17/metalpot002a.glb",
+   "game": [
+    -1018,
+    390,
+    -38.438923
+   ],
+   "angles": [
+    0,
+    342,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    834.046753,
+    -2057.013672,
+    -56.714546
+   ],
+   "angles": [
+    -2.473741,
+    0.071324,
+    -0.741547
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    834.058044,
+    -1997.995728,
+    -56.713425
+   ],
+   "angles": [
+    -2.461986,
+    0.130436,
+    -0.645882
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    288.987396,
+    -1662.039795,
+    -176.714508
+   ],
+   "angles": [
+    -2.439915,
+    261.122192,
+    -0.695077
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/metal_paintcan001a.glb",
+   "game": [
+    93.000008,
+    -1978.000244,
+    194.916016
+   ],
+   "angles": [
+    0,
+    61.999973,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_c17/chair_stool01a.glb",
+   "game": [
+    -887.984009,
+    123.985336,
+    -362.070709
+   ],
+   "angles": [
+    -0.124058,
+    314.99826,
+    -0.044535
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/metal_paintcan001a.glb",
+   "game": [
+    -1183.984131,
+    -75.999527,
+    -134.821991
+   ],
+   "angles": [
+    0.040208,
+    275.984375,
+    -0.172017
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/metalbucket01a.glb",
+   "game": [
+    -2072,
+    856.000671,
+    -39.853737
+   ],
+   "angles": [
+    -0.002833,
+    230.000366,
+    0.002296
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    -1395.941284,
+    665.997864,
+    -48.718143
+   ],
+   "angles": [
+    -2.507405,
+    0.018107,
+    -0.701323
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_furniture/cafe_barstool1.glb",
+   "game": [
+    -1174,
+    594.000671,
+    -79.999687
+   ],
+   "angles": [
+    0,
+    0,
+    -0.001625
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_furniture/cafe_barstool1.glb",
+   "game": [
+    -1179.999634,
+    548.000366,
+    -79.999756
+   ],
+   "angles": [
+    0,
+    321.499756,
+    -0.001309
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_plasticbottle002a_fullsheet.glb",
+   "game": [
+    -2066.003174,
+    -384.998657,
+    -73.620811
+   ],
+   "angles": [
+    0.006581,
+    132.999863,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_metalcan001a.glb",
+   "game": [
+    -1939.069946,
+    -695,
+    -120.038742
+   ],
+   "angles": [
+    0,
+    188.000061,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_metalcan001a.glb",
+   "game": [
+    -1952,
+    -694.000061,
+    -120.038734
+   ],
+   "angles": [
+    0,
+    69.000031,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_metalcan001a.glb",
+   "game": [
+    -1897.042725,
+    -678.668091,
+    -165.953613
+   ],
+   "angles": [
+    66.440376,
+    277.786499,
+    90.444489
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_metalcan001a.glb",
+   "game": [
+    -1934.347046,
+    -689.994873,
+    -133.196655
+   ],
+   "angles": [
+    0,
+    276.999023,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_plasticbottle002a_fullsheet.glb",
+   "game": [
+    -2052.999023,
+    -384.99939,
+    -73.620949
+   ],
+   "angles": [
+    0.004019,
+    27.999266,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_plasticbottle002a_fullsheet.glb",
+   "game": [
+    -2034.001587,
+    -388.000641,
+    -73.620987
+   ],
+   "angles": [
+    0.002998,
+    237.998337,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_plasticbottle001a_fullsheet.glb",
+   "game": [
+    -1933.002686,
+    -695.998474,
+    -74.128868
+   ],
+   "angles": [
+    -0.007026,
+    310.999725,
+    0.003486
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_plasticbottle001a_fullsheet.glb",
+   "game": [
+    -1914.008179,
+    -694.99231,
+    -74.128021
+   ],
+   "angles": [
+    0.021515,
+    145.996811,
+    0.016795
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_metalcan001a.glb",
+   "game": [
+    -2043,
+    -384.000031,
+    -147.216095
+   ],
+   "angles": [
+    0,
+    277,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/cs_office/paper_towels.glb",
+   "game": [
+    -1835.150635,
+    -696.792297,
+    -150.86702
+   ],
+   "angles": [
+    0,
+    182.500092,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_vostok/hammer01.glb",
+   "game": [
+    -1399.985229,
+    -885.011719,
+    -109.926826
+   ],
+   "angles": [
+    0.308741,
+    294.000946,
+    179.585663
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_glassbottle003a.glb",
+   "game": [
+    -1575.129883,
+    -581.997559,
+    -131.990753
+   ],
+   "angles": [
+    0.012826,
+    0.002391,
+    0.025932
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_glassbottle003a.glb",
+   "game": [
+    -1585.932495,
+    -583.792847,
+    -136.818161
+   ],
+   "angles": [
+    88.345749,
+    4.711789,
+    -160.730774
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_sodacup01a.glb",
+   "game": [
+    -1012.420288,
+    -2263.245361,
+    -165.581207
+   ],
+   "angles": [
+    23.203426,
+    73.039108,
+    84.442169
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_sodacup01a.glb",
+   "game": [
+    -1033.66272,
+    -2236.232422,
+    -165.613708
+   ],
+   "angles": [
+    67.770172,
+    302.489807,
+    76.390709
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/cinderblock01a.glb",
+   "game": [
+    -2288.000244,
+    842.997498,
+    -22.570442
+   ],
+   "angles": [
+    0,
+    254.99913,
+    -90.000008
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/cinderblock01a.glb",
+   "game": [
+    -2355,
+    835.999878,
+    -2.914068
+   ],
+   "angles": [
+    89.999977,
+    348.000244,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/cinderblock01a.glb",
+   "game": [
+    -2681.999512,
+    257.999756,
+    -18.570448
+   ],
+   "angles": [
+    0,
+    164.000046,
+    -89.999985
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/metal_paintcan001a.glb",
+   "game": [
+    -1219,
+    -761.000183,
+    -161.36496
+   ],
+   "angles": [
+    0,
+    62.000301,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/metal_paintcan001a.glb",
+   "game": [
+    -1250.00061,
+    -698.000488,
+    -161.342285
+   ],
+   "angles": [
+    0.001809,
+    270.00061,
+    0.001288
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_vostok/hammer01.glb",
+   "game": [
+    -1131.993408,
+    -1022.023376,
+    -130.668945
+   ],
+   "angles": [
+    0.424002,
+    263.00235,
+    179.551941
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_vostok/screwdriver01.glb",
+   "game": [
+    -1134.131958,
+    -1003.651184,
+    -131.322098
+   ],
+   "angles": [
+    -68.600525,
+    292.832214,
+    -4.685079
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/metalbucket01a.glb",
+   "game": [
+    -1148,
+    -1062.000122,
+    -159.853333
+   ],
+   "angles": [
+    0,
+    230.000015,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/metalbucket01a.glb",
+   "game": [
+    96,
+    -876.000122,
+    -159.876892
+   ],
+   "angles": [
+    0,
+    230.000015,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/metalbucket01a.glb",
+   "game": [
+    144.310989,
+    -914.886902,
+    -160.656891
+   ],
+   "angles": [
+    22.911594,
+    102.858925,
+    84.800812
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_urban/plastic_water_jug001.glb",
+   "game": [
+    55.199688,
+    -889.899048,
+    -167.66362
+   ],
+   "angles": [
+    1.448204,
+    85.29657,
+    0.14578
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_urban/plastic_water_jug001.glb",
+   "game": [
+    115.999893,
+    -867.000183,
+    -158.906433
+   ],
+   "angles": [
+    -89.999893,
+    110.000076,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_sodacup01a.glb",
+   "game": [
+    -805.261658,
+    -1872,
+    -177.635101
+   ],
+   "angles": [
+    67.132271,
+    270.680145,
+    -76.601875
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_sodacup01a.glb",
+   "game": [
+    -789.391846,
+    -1891.618042,
+    -177.628067
+   ],
+   "angles": [
+    -22.442463,
+    194.111496,
+    -84.462997
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_sodacup01a.glb",
+   "game": [
+    -799.557617,
+    -1918.133545,
+    -177.583755
+   ],
+   "angles": [
+    23.045877,
+    72.817474,
+    84.454445
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_sodacup01a.glb",
+   "game": [
+    -822.963989,
+    -1915.772583,
+    -177.623077
+   ],
+   "angles": [
+    67.190735,
+    214.22197,
+    76.779938
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_mirage/shutter_window_l_breakable.glb",
+   "game": [
+    -1919,
+    -269.847473,
+    -72
+   ],
+   "angles": [
+    0,
+    348.500092,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props_junk/plasticcrate01a.glb",
+   "game": [
+    -1465.69104,
+    -2033.765991,
+    -248.388153
+   ],
+   "angles": [
+    -6.203747,
+    27.223751,
+    -7.86611
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/plasticcrate01a.glb",
+   "game": [
+    -1463.514038,
+    -2072.571533,
+    -245.443405
+   ],
+   "angles": [
+    -3.806912,
+    279.980194,
+    8.72918
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_mirage/wall_hole_b_cover_sheetmetal.glb",
+   "game": [
+    -1172,
+    -432,
+    -24
+   ],
+   "angles": [
+    0,
+    180.000076,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props_junk/shoe001a.glb",
+   "game": [
+    168.095337,
+    875.904846,
+    -131.025955
+   ],
+   "angles": [
+    -0.199809,
+    136.866699,
+    -0.245305
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_mirage/wall_hole_cover_sheetmetal.glb",
+   "game": [
+    -1336,
+    -974,
+    -132
+   ],
+   "angles": [
+    0,
+    270,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props_junk/metal_paintcan001a.glb",
+   "game": [
+    -1200.999756,
+    -164.000854,
+    -49.364723
+   ],
+   "angles": [
+    0,
+    61.9986,
+    0.002851
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_mirage/shutter_window_l_remainder.glb",
+   "game": [
+    -1888,
+    -276,
+    -72
+   ],
+   "angles": [
+    0,
+    258.500122,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_mirage/shutter_window_r_remainder.glb",
+   "game": [
+    -1952,
+    -276,
+    -72
+   ],
+   "angles": [
+    0,
+    271.5,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props_c17/chair_stool01a.glb",
+   "game": [
+    -865.085754,
+    -2538.439697,
+    -162.070404
+   ],
+   "angles": [
+    -0.118236,
+    189.49881,
+    -0.039463
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_junk/garbage_sodacup01a.glb",
+   "game": [
+    -853.73468,
+    -2515.244629,
+    -119.767052
+   ],
+   "angles": [
+    0,
+    246.500046,
+    0.004972
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "maps/de_mirage/entities/unnamed_2_60417_4395.glb",
+   "game": [
+    -863.026245,
+    -2508.184082,
+    -88.5
+   ],
+   "angles": [
+    0,
+    189.5,
+    0
+   ],
+   "classname": "func_breakable"
+  },
+  {
+   "model": "models/props/de_inferno/claypot03.glb",
+   "game": [
+    -1217.963135,
+    876.001221,
+    -80.712448
+   ],
+   "angles": [
+    -2.445951,
+    6.112393,
+    -0.663955
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
+   "game": [
+    -1866.178101,
+    -363.517731,
+    -137.672607
+   ],
+   "angles": [
+    0,
+    213.750076,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
+   "game": [
+    -1859.5,
+    -360.75,
+    -137.672607
+   ],
+   "angles": [
+    0,
+    247.500092,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
+   "game": [
+    -1859.106934,
+    -347.624878,
+    -168
+   ],
+   "angles": [
+    0,
+    337.500061,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
+   "game": [
+    -1876.875,
+    -359.375,
+    -165.809113
+   ],
+   "angles": [
+    67.499977,
+    292.500183,
+    -89.999763
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
+   "game": [
+    -2120.625,
+    -461.625,
+    -168
+   ],
+   "angles": [
+    0,
+    67.500031,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
+   "game": [
+    -2021.875,
+    -388.084229,
+    -123.970078
+   ],
+   "angles": [
+    0,
+    67.500015,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props_interiors/tv.glb",
+   "game": [
+    -1744,
+    -696,
+    -51.999969
+   ],
+   "angles": [
+    0,
+    135,
+    10
+   ],
+   "classname": "prop_dynamic_override"
+  },
+  {
+   "model": "models/props_interiors/tv.glb",
+   "game": [
+    464,
+    880,
+    -100
+   ],
+   "angles": [
+    0,
+    58.999985,
+    0
+   ],
+   "classname": "prop_dynamic_override"
+  }
+ ],
+ "de_nuke": [
+  {
+   "model": "models/props/de_nuke/hr_nuke/rollup_door_001/rollup_door_001_base_192.glb",
+   "game": [
+    1246,
+    -2367.5,
+    -416
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "classname": "prop_dynamic",
+   "scale": [
+    1,
+    1.040434,
+    1
+   ]
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_industrial_props/nuke_industrial_silo_door_001.glb",
+   "game": [
+    296,
+    86,
+    -416
+   ],
+   "angles": [
+    0,
+    90,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_industrial_props/nuke_industrial_silo_door_001.glb",
+   "game": [
+    984,
+    80,
+    -416
+   ],
+   "angles": [
+    0,
+    270,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    130,
+    -1080,
+    -344
+   ],
+   "angles": [
+    2.5,
+    270,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    130,
+    -1040,
+    -344
+   ],
+   "angles": [
+    -13.000001,
+    270,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    130,
+    -1104,
+    -344
+   ],
+   "angles": [
+    16.500004,
+    270,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    304.25,
+    -437,
+    -336
+   ],
+   "angles": [
+    -13.000001,
+    90,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    304.25,
+    -419,
+    -336
+   ],
+   "angles": [
+    2.5,
+    90,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    304.25,
+    -389.497986,
+    -336.002014
+   ],
+   "angles": [
+    16.500004,
+    90,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    285,
+    -1464,
+    -733
+   ],
+   "angles": [
+    0,
+    149,
+    60.499989
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
+   "game": [
+    287,
+    -1430,
+    -744
+   ],
+   "angles": [
+    0,
+    36.999992,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    1024,
+    -625,
+    -314
+   ],
+   "angles": [
+    0,
+    90,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    1024,
+    -698,
+    -314.204681
+   ],
+   "angles": [
+    13.393737,
+    90,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    1024,
+    -739,
+    -314
+   ],
+   "angles": [
+    -13.000001,
+    90,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    1024,
+    -641,
+    -314
+   ],
+   "angles": [
+    0,
+    90,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    304,
+    -1441,
+    -672
+   ],
+   "angles": [
+    -13.000001,
+    270,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    304,
+    -1413,
+    -672
+   ],
+   "angles": [
+    0,
+    270,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    304,
+    -1401,
+    -672
+   ],
+   "angles": [
+    0,
+    270,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    304,
+    -1465,
+    -672
+   ],
+   "angles": [
+    0,
+    270,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    160,
+    -1272,
+    -672
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    200,
+    -1272,
+    -672
+   ],
+   "angles": [
+    -13,
+    0,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
+   "game": [
+    224,
+    -1272,
+    -672
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
+   "game": [
+    1080,
+    -552,
+    -611
+   ],
+   "angles": [
+    0,
+    236.5,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
+   "game": [
+    1621.170044,
+    -634.512024,
+    -600
+   ],
+   "angles": [
+    0,
+    217.000031,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
+   "game": [
+    -70,
+    43,
+    -376.093201
+   ],
+   "angles": [
+    0,
+    225,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
+   "game": [
+    152,
+    366.175995,
+    -376
+   ],
+   "angles": [
+    0,
+    333,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "maps/de_nuke/entities/unnamed_2_61814_21692.glb",
+   "game": [
+    1414.5,
+    -391,
+    -341
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "classname": "func_breakable"
+  },
+  {
+   "model": "maps/de_nuke/entities/unnamed_2_61814_20555.glb",
+   "game": [
+    1414.5,
+    -601,
+    -341
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "classname": "func_breakable"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/metal_door_001/metal_door_001_br.glb",
+   "game": [
+    1047,
+    -920,
+    -768
+   ],
+   "angles": [
+    0,
+    180.000046,
+    0
+   ],
+   "classname": "prop_door_rotating"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/metal_door_001/metal_door_001_br.glb",
+   "game": [
+    1047,
+    -1040,
+    -768
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "classname": "prop_door_rotating"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/metal_door_001/metal_door_001_br.glb",
+   "game": [
+    305.192474,
+    -1350.382202,
+    -767.98999
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "classname": "prop_door_rotating",
+   "scale": [
+    1.0125,
+    1.0125,
+    1.0125
+   ]
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/metal_door_001/metal_door_001_br.glb",
+   "game": [
+    257,
+    -1310,
+    -416
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "classname": "prop_door_rotating"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
+   "game": [
+    1630.689941,
+    -376.92099,
+    -600
+   ],
+   "angles": [
+    0,
+    318,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
+   "game": [
+    1554.079956,
+    -388.488007,
+    -600
+   ],
+   "angles": [
+    0,
+    36.999992,
+    0
+   ],
+   "classname": "prop_physics_multiplayer"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_vent_bombsite/nuke_vent_bombsite_breakable_c.glb",
+   "game": [
+    1116,
+    -1354,
+    -637.25
+   ],
+   "angles": [
+    89.999992,
+    213.5,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_vent_bombsite/nuke_vent_bombsite_breakable_c.glb",
+   "game": [
+    654,
+    -1613,
+    -637.25
+   ],
+   "angles": [
+    89.999992,
+    115.000015,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_nuke/hr_nuke/nuke_vent_slats/nuke_vent_slats.glb",
+   "game": [
+    448,
+    -1403,
+    -416
+   ],
+   "angles": [
+    0,
+    270,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_nuke/windows/nuke_window_93x76.glb",
+   "game": [
+    1038.496582,
+    -464.5,
+    -560
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_nuke/windows/nuke_window_93x76.glb",
+   "game": [
+    1038.496582,
+    -559.5,
+    -560
+   ],
+   "angles": [
+    0,
+    0,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_nuke/windows/nuke_window_63x76.glb",
+   "game": [
+    1079.499878,
+    -796,
+    -344
+   ],
+   "angles": [
+    0,
+    89.999985,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_nuke/windows/nuke_window_63x76.glb",
+   "game": [
+    1144.499878,
+    -796,
+    -344
+   ],
+   "angles": [
+    0,
+    89.999985,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
+   "game": [
+    406.279175,
+    -1114,
+    117.000008
+   ],
+   "angles": [
+    11.249993,
+    0,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
+   "game": [
+    406.279175,
+    -1196,
+    117.000008
+   ],
+   "angles": [
+    11.249993,
+    0,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
+   "game": [
+    406.279175,
+    -602,
+    117.000008
+   ],
+   "angles": [
+    11.249993,
+    0,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
+   "game": [
+    406.279175,
+    -684,
+    117.000008
+   ],
+   "angles": [
+    11.249993,
+    0,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
+   "game": [
+    710.279175,
+    -602,
+    117.000008
+   ],
+   "angles": [
+    11.249993,
+    0,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
+   "game": [
+    710.279175,
+    -684,
+    117.000008
+   ],
+   "angles": [
+    11.249993,
+    0,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
+   "game": [
+    710.279175,
+    -1114,
+    117.000008
+   ],
+   "angles": [
+    11.249993,
+    0,
+    0
+   ],
+   "classname": "prop_dynamic"
+  },
+  {
+   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
+   "game": [
+    710.279175,
+    -1196,
+    117.000008
+   ],
+   "angles": [
+    11.249993,
+    0,
+    0
+   ],
+   "classname": "prop_dynamic"
+  }
+ ],
  "de_inferno": [
   {
    "model": "models/generic/garbage_bin_kit_01/garbagebin02_body.glb",
@@ -7525,2008 +9527,6 @@ export const MAP_PROP_TABLE: Record<string, {
     0.027942
    ],
    "classname": "prop_physics_multiplayer"
-  }
- ],
- "de_mirage": [
-  {
-   "model": "models/props_junk/plasticcrate01a.glb",
-   "game": [
-    -1401.690063,
-    -1612.10083,
-    -238.896164
-   ],
-   "angles": [
-    -1.177719,
-    281.145508,
-    9.361614
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/hr_i/inferno_ceiling_fan/inferno_ceiling_fan.glb",
-   "game": [
-    -1255,
-    737,
-    80
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_inferno/hr_i/inferno_ceiling_fan/inferno_ceiling_fan.glb",
-   "game": [
-    -1900,
-    -528,
-    -8
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_inferno/hr_i/inferno_ceiling_fan/inferno_ceiling_fan.glb",
-   "game": [
-    -2252,
-    -528,
-    -8
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    564.008484,
-    -1214.026001,
-    -176.715897
-   ],
-   "angles": [
-    -2.393862,
-    261.039429,
-    -0.637257
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -580.012573,
-    -877.039368,
-    -168.714508
-   ],
-   "angles": [
-    -2.439923,
-    261.122192,
-    -0.695094
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -1974.01416,
-    849.97467,
-    -24.717146
-   ],
-   "angles": [
-    -2.485317,
-    261.053131,
-    -0.711199
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -1675.010376,
-    -1180.056396,
-    -188.711777
-   ],
-   "angles": [
-    -2.440773,
-    261.016571,
-    -0.671649
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    404.994507,
-    340.946716,
-    63.280575
-   ],
-   "angles": [
-    -2.530893,
-    261.018921,
-    -0.647323
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    498.01944,
-    593.981079,
-    -136.742249
-   ],
-   "angles": [
-    -2.360451,
-    260.914307,
-    1.209626
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -170.011185,
-    687.961609,
-    -72.713516
-   ],
-   "angles": [
-    -2.438997,
-    261.118958,
-    -0.68632
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -1218.011108,
-    1022.961548,
-    -80.713531
-   ],
-   "angles": [
-    -2.439017,
-    261.118958,
-    -0.686392
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    1061.990356,
-    295.964569,
-    -244.713486
-   ],
-   "angles": [
-    -2.449756,
-    261.055054,
-    -0.636608
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -462.010498,
-    857.9375,
-    -72.712463
-   ],
-   "angles": [
-    -2.425621,
-    261.01001,
-    -0.662195
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    184.987381,
-    120.960693,
-    -166.714508
-   ],
-   "angles": [
-    -2.439941,
-    261.122192,
-    -0.695082
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_spraypaintcan01a.glb",
-   "game": [
-    -2272,
-    827.72998,
-    -115
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_spraypaintcan01a.glb",
-   "game": [
-    -2264,
-    824,
-    -120
-   ],
-   "angles": [
-    68.321808,
-    144.494003,
-    52.4846
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/gg_vietnam/cloth03.glb",
-   "game": [
-    -1820,
-    645.249878,
-    24.90572
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props_junk/garbage_coffeemug001a_fullsheet.glb",
-   "game": [
-    -1191.959473,
-    559.983459,
-    -33.229908
-   ],
-   "angles": [
-    0.155979,
-    39.045113,
-    0.356152
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/cinderblock01a.glb",
-   "game": [
-    -1234.000122,
-    -528,
-    -162.891251
-   ],
-   "angles": [
-    89.999329,
-    277,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/cinderblock01a.glb",
-   "game": [
-    -1144.000122,
-    -508.000122,
-    -162.570755
-   ],
-   "angles": [
-    0,
-    48.00005,
-    89.999992
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/cinderblock01a.glb",
-   "game": [
-    -1174.000244,
-    -466.000275,
-    -162.891083
-   ],
-   "angles": [
-    89.997902,
-    348,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/cinderblock01a.glb",
-   "game": [
-    -1143.999878,
-    -604.000122,
-    -162.891251
-   ],
-   "angles": [
-    89.999321,
-    219,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_coffeemug001a_fullsheet.glb",
-   "game": [
-    -1749.972168,
-    -552.006165,
-    -125.233299
-   ],
-   "angles": [
-    0.089868,
-    51.027126,
-    0.241458
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -731.872131,
-    -190.029419,
-    -162.713623
-   ],
-   "angles": [
-    -2.415533,
-    0.014086,
-    -0.670551
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_vostok/hammer01.glb",
-   "game": [
-    -1063.980347,
-    -183.768921,
-    -121.566612
-   ],
-   "angles": [
-    0.284766,
-    145.421661,
-    179.670074
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metal_paintcan001a.glb",
-   "game": [
-    -1130.000732,
-    -290.000549,
-    -49.364494
-   ],
-   "angles": [
-    0,
-    292.000122,
-    -0.006475
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_c17/metalpot001a.glb",
-   "game": [
-    -1015.999939,
-    433.999878,
-    -33.140884
-   ],
-   "angles": [
-    0.013441,
-    84.999985,
-    0.129224
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/cs_office/paper_towels.glb",
-   "game": [
-    -1083.999634,
-    361.999969,
-    -30.91048
-   ],
-   "angles": [
-    89.999435,
-    286.999786,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_c17/metalpot002a.glb",
-   "game": [
-    -1018,
-    390,
-    -38.438923
-   ],
-   "angles": [
-    0,
-    342,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    834.046753,
-    -2057.013672,
-    -56.714546
-   ],
-   "angles": [
-    -2.473741,
-    0.071324,
-    -0.741547
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    834.058044,
-    -1997.995728,
-    -56.713425
-   ],
-   "angles": [
-    -2.461986,
-    0.130436,
-    -0.645882
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    288.987396,
-    -1662.039795,
-    -176.714508
-   ],
-   "angles": [
-    -2.439915,
-    261.122192,
-    -0.695077
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metal_paintcan001a.glb",
-   "game": [
-    93.000008,
-    -1978.000244,
-    194.916016
-   ],
-   "angles": [
-    0,
-    61.999973,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_c17/chair_stool01a.glb",
-   "game": [
-    -887.984009,
-    123.985336,
-    -362.070709
-   ],
-   "angles": [
-    -0.124058,
-    314.99826,
-    -0.044535
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metal_paintcan001a.glb",
-   "game": [
-    -1183.984131,
-    -75.999527,
-    -134.821991
-   ],
-   "angles": [
-    0.040208,
-    275.984375,
-    -0.172017
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metalbucket01a.glb",
-   "game": [
-    -2072,
-    856.000671,
-    -39.853737
-   ],
-   "angles": [
-    -0.002833,
-    230.000366,
-    0.002296
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -1395.941284,
-    665.997864,
-    -48.718143
-   ],
-   "angles": [
-    -2.507405,
-    0.018107,
-    -0.701323
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_furniture/cafe_barstool1.glb",
-   "game": [
-    -1174,
-    594.000671,
-    -79.999687
-   ],
-   "angles": [
-    0,
-    0,
-    -0.001625
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_furniture/cafe_barstool1.glb",
-   "game": [
-    -1179.999634,
-    548.000366,
-    -79.999756
-   ],
-   "angles": [
-    0,
-    321.499756,
-    -0.001309
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_plasticbottle002a_fullsheet.glb",
-   "game": [
-    -2066.003174,
-    -384.998657,
-    -73.620811
-   ],
-   "angles": [
-    0.006581,
-    132.999863,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_metalcan001a.glb",
-   "game": [
-    -1939.069946,
-    -695,
-    -120.038742
-   ],
-   "angles": [
-    0,
-    188.000061,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_metalcan001a.glb",
-   "game": [
-    -1952,
-    -694.000061,
-    -120.038734
-   ],
-   "angles": [
-    0,
-    69.000031,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_metalcan001a.glb",
-   "game": [
-    -1897.042725,
-    -678.668091,
-    -165.953613
-   ],
-   "angles": [
-    66.440376,
-    277.786499,
-    90.444489
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_metalcan001a.glb",
-   "game": [
-    -1934.347046,
-    -689.994873,
-    -133.196655
-   ],
-   "angles": [
-    0,
-    276.999023,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_plasticbottle002a_fullsheet.glb",
-   "game": [
-    -2052.999023,
-    -384.99939,
-    -73.620949
-   ],
-   "angles": [
-    0.004019,
-    27.999266,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_plasticbottle002a_fullsheet.glb",
-   "game": [
-    -2034.001587,
-    -388.000641,
-    -73.620987
-   ],
-   "angles": [
-    0.002998,
-    237.998337,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_plasticbottle001a_fullsheet.glb",
-   "game": [
-    -1933.002686,
-    -695.998474,
-    -74.128868
-   ],
-   "angles": [
-    -0.007026,
-    310.999725,
-    0.003486
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_plasticbottle001a_fullsheet.glb",
-   "game": [
-    -1914.008179,
-    -694.99231,
-    -74.128021
-   ],
-   "angles": [
-    0.021515,
-    145.996811,
-    0.016795
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_metalcan001a.glb",
-   "game": [
-    -2043,
-    -384.000031,
-    -147.216095
-   ],
-   "angles": [
-    0,
-    277,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/cs_office/paper_towels.glb",
-   "game": [
-    -1835.150635,
-    -696.792297,
-    -150.86702
-   ],
-   "angles": [
-    0,
-    182.500092,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_vostok/hammer01.glb",
-   "game": [
-    -1399.985229,
-    -885.011719,
-    -109.926826
-   ],
-   "angles": [
-    0.308741,
-    294.000946,
-    179.585663
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_glassbottle003a.glb",
-   "game": [
-    -1575.129883,
-    -581.997559,
-    -131.990753
-   ],
-   "angles": [
-    0.012826,
-    0.002391,
-    0.025932
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_glassbottle003a.glb",
-   "game": [
-    -1585.932495,
-    -583.792847,
-    -136.818161
-   ],
-   "angles": [
-    88.345749,
-    4.711789,
-    -160.730774
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_sodacup01a.glb",
-   "game": [
-    -1012.420288,
-    -2263.245361,
-    -165.581207
-   ],
-   "angles": [
-    23.203426,
-    73.039108,
-    84.442169
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_sodacup01a.glb",
-   "game": [
-    -1033.66272,
-    -2236.232422,
-    -165.613708
-   ],
-   "angles": [
-    67.770172,
-    302.489807,
-    76.390709
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/cinderblock01a.glb",
-   "game": [
-    -2288.000244,
-    842.997498,
-    -22.570442
-   ],
-   "angles": [
-    0,
-    254.99913,
-    -90.000008
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/cinderblock01a.glb",
-   "game": [
-    -2355,
-    835.999878,
-    -2.914068
-   ],
-   "angles": [
-    89.999977,
-    348.000244,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/cinderblock01a.glb",
-   "game": [
-    -2681.999512,
-    257.999756,
-    -18.570448
-   ],
-   "angles": [
-    0,
-    164.000046,
-    -89.999985
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metal_paintcan001a.glb",
-   "game": [
-    -1219,
-    -761.000183,
-    -161.36496
-   ],
-   "angles": [
-    0,
-    62.000301,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metal_paintcan001a.glb",
-   "game": [
-    -1250.00061,
-    -698.000488,
-    -161.342285
-   ],
-   "angles": [
-    0.001809,
-    270.00061,
-    0.001288
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_vostok/hammer01.glb",
-   "game": [
-    -1131.993408,
-    -1022.023376,
-    -130.668945
-   ],
-   "angles": [
-    0.424002,
-    263.00235,
-    179.551941
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_vostok/screwdriver01.glb",
-   "game": [
-    -1134.131958,
-    -1003.651184,
-    -131.322098
-   ],
-   "angles": [
-    -68.600525,
-    292.832214,
-    -4.685079
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metalbucket01a.glb",
-   "game": [
-    -1148,
-    -1062.000122,
-    -159.853333
-   ],
-   "angles": [
-    0,
-    230.000015,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metalbucket01a.glb",
-   "game": [
-    96,
-    -876.000122,
-    -159.876892
-   ],
-   "angles": [
-    0,
-    230.000015,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/metalbucket01a.glb",
-   "game": [
-    144.310989,
-    -914.886902,
-    -160.656891
-   ],
-   "angles": [
-    22.911594,
-    102.858925,
-    84.800812
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_urban/plastic_water_jug001.glb",
-   "game": [
-    55.199688,
-    -889.899048,
-    -167.66362
-   ],
-   "angles": [
-    1.448204,
-    85.29657,
-    0.14578
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_urban/plastic_water_jug001.glb",
-   "game": [
-    115.999893,
-    -867.000183,
-    -158.906433
-   ],
-   "angles": [
-    -89.999893,
-    110.000076,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_sodacup01a.glb",
-   "game": [
-    -805.261658,
-    -1872,
-    -177.635101
-   ],
-   "angles": [
-    67.132271,
-    270.680145,
-    -76.601875
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_sodacup01a.glb",
-   "game": [
-    -789.391846,
-    -1891.618042,
-    -177.628067
-   ],
-   "angles": [
-    -22.442463,
-    194.111496,
-    -84.462997
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_sodacup01a.glb",
-   "game": [
-    -799.557617,
-    -1918.133545,
-    -177.583755
-   ],
-   "angles": [
-    23.045877,
-    72.817474,
-    84.454445
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_sodacup01a.glb",
-   "game": [
-    -822.963989,
-    -1915.772583,
-    -177.623077
-   ],
-   "angles": [
-    67.190735,
-    214.22197,
-    76.779938
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_mirage/shutter_window_l_breakable.glb",
-   "game": [
-    -1919,
-    -269.847473,
-    -72
-   ],
-   "angles": [
-    0,
-    348.500092,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props_junk/plasticcrate01a.glb",
-   "game": [
-    -1465.69104,
-    -2033.765991,
-    -248.388153
-   ],
-   "angles": [
-    -6.203747,
-    27.223751,
-    -7.86611
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/plasticcrate01a.glb",
-   "game": [
-    -1463.514038,
-    -2072.571533,
-    -245.443405
-   ],
-   "angles": [
-    -3.806912,
-    279.980194,
-    8.72918
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_mirage/wall_hole_b_cover_sheetmetal.glb",
-   "game": [
-    -1172,
-    -432,
-    -24
-   ],
-   "angles": [
-    0,
-    180.000076,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props_junk/shoe001a.glb",
-   "game": [
-    168.095337,
-    875.904846,
-    -131.025955
-   ],
-   "angles": [
-    -0.199809,
-    136.866699,
-    -0.245305
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_mirage/wall_hole_cover_sheetmetal.glb",
-   "game": [
-    -1336,
-    -974,
-    -132
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props_junk/metal_paintcan001a.glb",
-   "game": [
-    -1200.999756,
-    -164.000854,
-    -49.364723
-   ],
-   "angles": [
-    0,
-    61.9986,
-    0.002851
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_mirage/shutter_window_l_remainder.glb",
-   "game": [
-    -1888,
-    -276,
-    -72
-   ],
-   "angles": [
-    0,
-    258.500122,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_mirage/shutter_window_r_remainder.glb",
-   "game": [
-    -1952,
-    -276,
-    -72
-   ],
-   "angles": [
-    0,
-    271.5,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props_c17/chair_stool01a.glb",
-   "game": [
-    -865.085754,
-    -2538.439697,
-    -162.070404
-   ],
-   "angles": [
-    -0.118236,
-    189.49881,
-    -0.039463
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_junk/garbage_sodacup01a.glb",
-   "game": [
-    -853.73468,
-    -2515.244629,
-    -119.767052
-   ],
-   "angles": [
-    0,
-    246.500046,
-    0.004972
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "maps/de_mirage/entities/unnamed_2_60417_4395.glb",
-   "game": [
-    -863.026245,
-    -2508.184082,
-    -88.5
-   ],
-   "angles": [
-    0,
-    189.5,
-    0
-   ],
-   "classname": "func_breakable"
-  },
-  {
-   "model": "models/props/de_inferno/claypot03.glb",
-   "game": [
-    -1217.963135,
-    876.001221,
-    -80.712448
-   ],
-   "angles": [
-    -2.445951,
-    6.112393,
-    -0.663955
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
-   "game": [
-    -1866.178101,
-    -363.517731,
-    -137.672607
-   ],
-   "angles": [
-    0,
-    213.750076,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
-   "game": [
-    -1859.5,
-    -360.75,
-    -137.672607
-   ],
-   "angles": [
-    0,
-    247.500092,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
-   "game": [
-    -1859.106934,
-    -347.624878,
-    -168
-   ],
-   "angles": [
-    0,
-    337.500061,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
-   "game": [
-    -1876.875,
-    -359.375,
-    -165.809113
-   ],
-   "angles": [
-    67.499977,
-    292.500183,
-    -89.999763
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
-   "game": [
-    -2120.625,
-    -461.625,
-    -168
-   ],
-   "angles": [
-    0,
-    67.500031,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/de_mirage/food/magixx_sauce_01a/magixx_sauce_bottle_breakable_01a.glb",
-   "game": [
-    -2021.875,
-    -388.084229,
-    -123.970078
-   ],
-   "angles": [
-    0,
-    67.500015,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props_interiors/tv.glb",
-   "game": [
-    -1744,
-    -696,
-    -51.999969
-   ],
-   "angles": [
-    0,
-    135,
-    10
-   ],
-   "classname": "prop_dynamic_override"
-  },
-  {
-   "model": "models/props_interiors/tv.glb",
-   "game": [
-    464,
-    880,
-    -100
-   ],
-   "angles": [
-    0,
-    58.999985,
-    0
-   ],
-   "classname": "prop_dynamic_override"
-  }
- ],
- "de_nuke": [
-  {
-   "model": "models/props/de_nuke/hr_nuke/rollup_door_001/rollup_door_001_base_192.glb",
-   "game": [
-    1246,
-    -2367.5,
-    -416
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "classname": "prop_dynamic",
-   "scale": [
-    1,
-    1.040434,
-    1
-   ]
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_industrial_props/nuke_industrial_silo_door_001.glb",
-   "game": [
-    296,
-    86,
-    -416
-   ],
-   "angles": [
-    0,
-    90,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_industrial_props/nuke_industrial_silo_door_001.glb",
-   "game": [
-    984,
-    80,
-    -416
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    130,
-    -1080,
-    -344
-   ],
-   "angles": [
-    2.5,
-    270,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    130,
-    -1040,
-    -344
-   ],
-   "angles": [
-    -13.000001,
-    270,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    130,
-    -1104,
-    -344
-   ],
-   "angles": [
-    16.500004,
-    270,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    304.25,
-    -437,
-    -336
-   ],
-   "angles": [
-    -13.000001,
-    90,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    304.25,
-    -419,
-    -336
-   ],
-   "angles": [
-    2.5,
-    90,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    304.25,
-    -389.497986,
-    -336.002014
-   ],
-   "angles": [
-    16.500004,
-    90,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    285,
-    -1464,
-    -733
-   ],
-   "angles": [
-    0,
-    149,
-    60.499989
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
-   "game": [
-    287,
-    -1430,
-    -744
-   ],
-   "angles": [
-    0,
-    36.999992,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    1024,
-    -625,
-    -314
-   ],
-   "angles": [
-    0,
-    90,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    1024,
-    -698,
-    -314.204681
-   ],
-   "angles": [
-    13.393737,
-    90,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    1024,
-    -739,
-    -314
-   ],
-   "angles": [
-    -13.000001,
-    90,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    1024,
-    -641,
-    -314
-   ],
-   "angles": [
-    0,
-    90,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    304,
-    -1441,
-    -672
-   ],
-   "angles": [
-    -13.000001,
-    270,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    304,
-    -1413,
-    -672
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    304,
-    -1401,
-    -672
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    304,
-    -1465,
-    -672
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    160,
-    -1272,
-    -672
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    200,
-    -1272,
-    -672
-   ],
-   "angles": [
-    -13,
-    0,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_hard_hat/nuke_hard_hat_hanging.glb",
-   "game": [
-    224,
-    -1272,
-    -672
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
-   "game": [
-    1080,
-    -552,
-    -611
-   ],
-   "angles": [
-    0,
-    236.5,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
-   "game": [
-    1621.170044,
-    -634.512024,
-    -600
-   ],
-   "angles": [
-    0,
-    217.000031,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
-   "game": [
-    -70,
-    43,
-    -376.093201
-   ],
-   "angles": [
-    0,
-    225,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
-   "game": [
-    152,
-    366.175995,
-    -376
-   ],
-   "angles": [
-    0,
-    333,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "maps/de_nuke/entities/unnamed_2_61814_21692.glb",
-   "game": [
-    1414.5,
-    -391,
-    -341
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "classname": "func_breakable"
-  },
-  {
-   "model": "maps/de_nuke/entities/unnamed_2_61814_20555.glb",
-   "game": [
-    1414.5,
-    -601,
-    -341
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "classname": "func_breakable"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/metal_door_001/metal_door_001_br.glb",
-   "game": [
-    1047,
-    -920,
-    -768
-   ],
-   "angles": [
-    0,
-    180.000046,
-    0
-   ],
-   "classname": "prop_door_rotating"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/metal_door_001/metal_door_001_br.glb",
-   "game": [
-    1047,
-    -1040,
-    -768
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "classname": "prop_door_rotating"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/metal_door_001/metal_door_001_br.glb",
-   "game": [
-    305.192474,
-    -1350.382202,
-    -767.98999
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "classname": "prop_door_rotating",
-   "scale": [
-    1.0125,
-    1.0125,
-    1.0125
-   ]
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/metal_door_001/metal_door_001_br.glb",
-   "game": [
-    257,
-    -1310,
-    -416
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "classname": "prop_door_rotating"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
-   "game": [
-    1630.689941,
-    -376.92099,
-    -600
-   ],
-   "angles": [
-    0,
-    318,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_office_desk/nuke_office_desk_mug.glb",
-   "game": [
-    1554.079956,
-    -388.488007,
-    -600
-   ],
-   "angles": [
-    0,
-    36.999992,
-    0
-   ],
-   "classname": "prop_physics_multiplayer"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_vent_bombsite/nuke_vent_bombsite_breakable_c.glb",
-   "game": [
-    1116,
-    -1354,
-    -637.25
-   ],
-   "angles": [
-    89.999992,
-    213.5,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_vent_bombsite/nuke_vent_bombsite_breakable_c.glb",
-   "game": [
-    654,
-    -1613,
-    -637.25
-   ],
-   "angles": [
-    89.999992,
-    115.000015,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/hr_nuke/nuke_vent_slats/nuke_vent_slats.glb",
-   "game": [
-    448,
-    -1403,
-    -416
-   ],
-   "angles": [
-    0,
-    270,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_93x76.glb",
-   "game": [
-    1038.496582,
-    -464.5,
-    -560
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_93x76.glb",
-   "game": [
-    1038.496582,
-    -559.5,
-    -560
-   ],
-   "angles": [
-    0,
-    0,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_63x76.glb",
-   "game": [
-    1079.499878,
-    -796,
-    -344
-   ],
-   "angles": [
-    0,
-    89.999985,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_63x76.glb",
-   "game": [
-    1144.499878,
-    -796,
-    -344
-   ],
-   "angles": [
-    0,
-    89.999985,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
-   "game": [
-    406.279175,
-    -1114,
-    117.000008
-   ],
-   "angles": [
-    11.249993,
-    0,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
-   "game": [
-    406.279175,
-    -1196,
-    117.000008
-   ],
-   "angles": [
-    11.249993,
-    0,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
-   "game": [
-    406.279175,
-    -602,
-    117.000008
-   ],
-   "angles": [
-    11.249993,
-    0,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
-   "game": [
-    406.279175,
-    -684,
-    117.000008
-   ],
-   "angles": [
-    11.249993,
-    0,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
-   "game": [
-    710.279175,
-    -602,
-    117.000008
-   ],
-   "angles": [
-    11.249993,
-    0,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
-   "game": [
-    710.279175,
-    -684,
-    117.000008
-   ],
-   "angles": [
-    11.249993,
-    0,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
-   "game": [
-    710.279175,
-    -1114,
-    117.000008
-   ],
-   "angles": [
-    11.249993,
-    0,
-    0
-   ],
-   "classname": "prop_dynamic"
-  },
-  {
-   "model": "models/props/de_nuke/windows/nuke_window_84x68.glb",
-   "game": [
-    710.279175,
-    -1196,
-    117.000008
-   ],
-   "angles": [
-    11.249993,
-    0,
-    0
-   ],
-   "classname": "prop_dynamic"
   }
  ]
 }

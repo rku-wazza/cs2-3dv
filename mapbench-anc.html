@@ -38,6 +38,10 @@ const buffer = await (await fetch('/maps/' + MAP + '.glb?r=' + Date.now())).arra
 const gltf = await new Promise((res, rej) => makeGltfLoader().parse(buffer, '', res, rej))
 const map = gltf.scene
 map.updateMatrixWorld(true)
+// Pack-time collision proxy: the app detaches it (App.tsx) — mapbench must
+// too, or the decimated grey structural copy draws over the real geometry.
+const proxy = map.getObjectByName('map-collision-proxy')
+if (proxy) proxy.parent?.remove(proxy)
 scene.add(map)
 window.__map = map
 

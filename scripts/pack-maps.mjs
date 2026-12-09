@@ -46,6 +46,7 @@ const OUT_DIR = new URL('../assets/maps/', import.meta.url).pathname
 const SCALE = 39.3701 // Source inches per glTF metre (VRF exports 1 inch = 0.0254)
 const TEX_MAX = 128        // longest texture side for opaque albedos
 const TEX_MAX_MASK = 256   // alpha-tested cutouts (foliage/gates): 128px disintegrates thin leaves
+const TEX_MAX_DECAL = 256  // blend decals (graffiti, cracks, glyphs): thin strokes die at 128px
 
 // Two-layer blend materials (csgo_environment_blend etc.) are composited at
 // PACK time into one albedo: Layer 2 (the moss/tile overlay) is masked over
@@ -195,7 +196,18 @@ function loadVmat(rel) {
     const tint = vmatVec(text, 'g_vColorTint') ?? [1, 1, 1, 1]
     const tint1 = vmatVec(text, 'g_vTextureColorTint1')
     const tint2 = vmatVec(text, 'g_vTextureColorTint2')
-    const translucent = /"F_TRANSLUCENT"\s+"1"/.test(text)
+    // Overlays/decals never carry F_TRANSLUCENT — they announce blending with
+    // their own flags: csgo_static_overlay.vfx + F_BLEND_MODE "1|2|3" (the
+    // inferno graffiti/bombsite signs, anubis glyphs), csgo_decalmodulate.vfx
+    // + F_OVERLAY (nuke asphalt cracks). Packed as OPAQUE these drew their
+    // texture's black background as giant black floor/wall quads — the crack
+    // textures alone are ~59% alpha=0. Shader name + flags decide; filenames
+    // stay out of it (a "_decal_" opaque wall texture exists in the wild).
+    const overlayDecal = /static_overlay|decalmodulate/i.test(shader)
+      || /"F_OVERLAY"\s+"1"/.test(text)
+      || /"F_BLEND_MODE"\s+"[1-9]/.test(text)
+      || /"F_MODULATE_2X"\s+"1"/.test(text)
+    const translucent = /"F_TRANSLUCENT"\s+"1"/.test(text) || overlayDecal
     // csgo_environment_blend / csgo_grass_blend composite TWO albedo layers.
     // TextureColor1/2 are complete, already-coloured stone/moss/tile textures
     // and g_vTextureColorTint1/2 are per-layer multipliers the shader applies
@@ -380,7 +392,10 @@ function dilateTransparent(data, W, H, ch) {
 // Resize + encode an albedo PNG to embedded WebP. For layer-decal masks the
 // RGB is flattened to the tint color and only the alpha channel survives.
 async function webpFromPng(pngPath, flatRgb, mask, opts = {}) {
-  const texMax = mask ? TEX_MAX_MASK : TEX_MAX
+  // Blend decals share the alpha-aware path: their transparent texels also
+  // bleed colour into mips, and thin strokes/cracks need the 256px budget.
+  const decal = !!opts.decal && !flatRgb
+  const texMax = mask ? TEX_MAX_MASK : decal ? TEX_MAX_DECAL : TEX_MAX
   const resize = s => s.resize({ width: texMax, height: texMax, fit: 'inside', withoutEnlargement: true })
   if (flatRgb) {
     // flatRgb arrives as 0..1 vmat floats (parseVec); write 0..255 bytes.
@@ -391,13 +406,14 @@ async function webpFromPng(pngPath, flatRgb, mask, opts = {}) {
     }
     return sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).webp({ quality: 70 }).toBuffer()
   }
-  if (mask) {
-    // Alpha-tested cutouts (foliage cards, gates): Source stores leaf RGB only
-    // inside the opaque texels — the transparent texels are white/black. A
-    // naive sharp resize averages those RGBs across alpha, bleeding pale
-    // halos into every leaf edge and washing the whole card toward white.
-    // Premultiplied alpha fixes it: color' = color*a survives area-averaging
-    // without bleeding; un-premultiply afterwards.
+  if (mask || decal) {
+    // Alpha-tested cutouts (foliage cards, gates) and blend decals (graffiti,
+    // cracks, pylons): Source stores color only inside the opaque texels —
+    // the transparent texels are white/black. A naive sharp resize averages
+    // those RGBs across alpha, bleeding pale halos into every leaf edge and
+    // washing the whole card toward white. Premultiplied alpha fixes it:
+    // color' = color*a survives area-averaging without bleeding;
+    // un-premultiply afterwards.
     const { data, info } = await sharp(pngPath).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
     const W = info.width, H = info.height, ch = info.channels
     dilateTransparent(data, W, H, ch)
@@ -519,10 +535,10 @@ async function getDocMaterial(doc, matCache, texCache, rel, mat) {
     const tint = mat.layerTint ?? mat.tint
     // Charcoal-albedo crates/containers get the pack-time shadow lift.
     const liftBlack = !mat.alphaTest && /crate|shipping|container|chest/i.test(rel ?? name)
-    const key = mat.texPath + '|' + (mat.layerTint ? tint.join(',') : '') + '|' + (mat.alphaTest ? 'mask' : 'op') + (liftBlack ? '|lift' : '')
+    const key = mat.texPath + '|' + (mat.layerTint ? tint.join(',') : '') + '|' + (mat.alphaTest ? 'mask' : mat.decal ? 'decal' : 'op') + (liftBlack ? '|lift' : '')
     let tex = texCache.get(key)
     if (!tex) {
-      const buf = await webpFromPng(mat.texPath, mat.layerTint ? tint : null, !!mat.alphaTest, { liftBlack })
+      const buf = await webpFromPng(mat.texPath, mat.layerTint ? tint : null, !!mat.alphaTest, { liftBlack, decal: !!mat.decal })
       tex = doc.createTexture(name).setImage(new Uint8Array(buf)).setMimeType('image/webp')
       texCache.set(key, tex)
     }
@@ -847,21 +863,24 @@ for (const mapDir of mapDirs) {
         const n = pos ? pos.getCount() : 0
         const c = prim.getAttribute('COLOR_0')
         if (c && n) {
-          // Sample up to 4096 spread-out vertices: real paint has alpha ~1
-          // everywhere and non-zero, correlated channels; shader data is
-          // either transparent-ish (alpha < 1) or has a dead channel.
+          // Sample up to 4096 spread-out vertices: real paint has non-zero,
+          // correlated RGB with a live green channel; Source 2 shader data
+          // (foliage/underbrush) is (R, 0, R, A=R) — a DEAD green channel.
+          // A plain alpha<1 test alone must NOT strip: Source paint stores
+          // unpainted vertices as (0,0,0,0) — inferno's gutters are ~8%
+          // alpha=0 with rgb=0 — and stripping on alpha threw away their
+          // real dirt darkening, leaving the kits sheet-white.
           const step = Math.max(1, Math.floor(n / 4096))
-          let alphaMin = 1, zeroGreen = 0, rMax = 0, bMax = 0, count = 0
+          let zeroGreen = 0, gMax = 0, rMax = 0, bMax = 0, count = 0
           for (let i = 0; i < n; i += step) {
             c.getElement(i, el)
             count++
-            if (el[3] < alphaMin) alphaMin = el[3]
             if (el[1] < 0.02) zeroGreen++
+            if (el[1] > gMax) gMax = el[1]
             if (el[0] > rMax) rMax = el[0]
             if (el[2] > bMax) bMax = el[2]
           }
-          const shaderData = alphaMin < 0.9
-            || (count > 0 && zeroGreen / count > 0.5 && (rMax > 0.05 || bMax > 0.05))
+          const shaderData = count > 0 && zeroGreen / count > 0.5 && (rMax > 0.05 || bMax > 0.05)
           if (shaderData) {
             // cutout/decal shader data: drop it rather than tint the albedo
             prim.setAttribute('COLOR_0', null)
@@ -869,12 +888,15 @@ for (const mapDir of mapDirs) {
           } else {
             // getElement(i, target) decodes one element (normalized-u8 included)
             // into target — 0..1 sRGB floats either way; convert to linear.
+            // Unpainted vertices (alpha=0, rgb=0) mean NO paint: write white,
+            // never black (a zero vertex would multiply the albedo black).
             const arr = new Float32Array(n * 3)
             for (let i = 0; i < n; i++) {
               c.getElement(i, el)
-              arr[i * 3] = srgbToLinear(Math.max(0, Math.min(255, Math.round(el[0] * 255))))
-              arr[i * 3 + 1] = srgbToLinear(Math.max(0, Math.min(255, Math.round(el[1] * 255))))
-              arr[i * 3 + 2] = srgbToLinear(Math.max(0, Math.min(255, Math.round(el[2] * 255))))
+              const unpainted = el[3] < 0.05 && (el[0] + el[1] + el[2]) < 0.05
+              arr[i * 3] = unpainted ? 1 : srgbToLinear(Math.max(0, Math.min(255, Math.round(el[0] * 255))))
+              arr[i * 3 + 1] = unpainted ? 1 : srgbToLinear(Math.max(0, Math.min(255, Math.round(el[1] * 255))))
+              arr[i * 3 + 2] = unpainted ? 1 : srgbToLinear(Math.max(0, Math.min(255, Math.round(el[2] * 255))))
             }
             prim.setAttribute('COLOR_0', doc.createAccessor().setArray(arr).setType('VEC3').setBuffer(buffer))
             kept++

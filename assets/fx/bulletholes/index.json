@@ -1,0 +1,78 @@
+{
+ "concrete": [
+  "bulletholes/concrete/bullethole_concrete_1_color.png",
+  "bulletholes/concrete/bullethole_concrete_2_color.png",
+  "bulletholes/concrete/bullethole_concrete_3_color.png",
+  "bulletholes/concrete/bullethole_concrete_4_color.png",
+  "bulletholes/concrete/bullethole_concrete_5_color.png"
+ ],
+ "metal": [
+  "bulletholes/metal/bullethole_metal_1_color.png",
+  "bulletholes/metal/bullethole_metal_1_grazing_color.png",
+  "bulletholes/metal/bullethole_metal_1_grazing_flipped_color.png",
+  "bulletholes/metal/bullethole_metal_2_color.png",
+  "bulletholes/metal/bullethole_metal_2_grazing_color.png",
+  "bulletholes/metal/bullethole_metal_3_color.png"
+ ],
+ "glass": [
+  "bulletholes/glass/shot1_color.png",
+  "bulletholes/glass/shot1_color.png",
+  "bulletholes/glass/shot1_color.png",
+  "bulletholes/glass/shot1_color.png",
+  "bulletholes/glass/shot2_color.png",
+  "bulletholes/glass/shot2_color.png",
+  "bulletholes/glass/shot3_color.png",
+  "bulletholes/glass/shot3_color.png"
+ ],
+ "wood": [
+  "bulletholes/wood/shot1_color.png",
+  "bulletholes/wood/shot2_color.png",
+  "bulletholes/wood/shot3_color.png",
+  "bulletholes/wood/shot4_color.png",
+  "bulletholes/wood/shot5_color.png",
+  "bulletholes/wood/wood_1_decal_color.png",
+  "bulletholes/wood/wood_2_decal_color.png",
+  "bulletholes/wood/wood_3_decal_color.png",
+  "bulletholes/wood/wood_4_decal_color.png"
+ ],
+ "brick": [
+  "bulletholes/brick/brick1_bullet_color.png",
+  "bulletholes/brick/brick1_red_bullet_color.png",
+  "bulletholes/brick/brick2_bullet_color.png",
+  "bulletholes/brick/brick2_red_bullet_color.png",
+  "bulletholes/brick/brick3_bullet_color.png",
+  "bulletholes/brick/brick3_red_bullet_color.png"
+ ],
+ "plaster": [
+  "bulletholes/plaster/plaster1_bullet_color.png",
+  "bulletholes/plaster/plaster2_bullet_color.png"
+ ],
+ "cardboard": [
+  "bulletholes/cardboard/cardboard_01_bullet_color.png",
+  "bulletholes/cardboard/cardboard_02_bullet_color.png"
+ ],
+ "dirt": [
+  "bulletholes/dirt/dirt1_color.png",
+  "bulletholes/dirt/dirt1_color.png",
+  "bulletholes/dirt/dirt2_color.png",
+  "bulletholes/dirt/dirt2_color.png",
+  "bulletholes/dirt/dirt3_color.png",
+  "bulletholes/dirt/dirt_dark1_color.png",
+  "bulletholes/dirt/dirt_dark1_color.png",
+  "bulletholes/dirt/dirt_dark2_color.png",
+  "bulletholes/dirt/dirt_dark3_color.png"
+ ],
+ "asphalt": [
+  "bulletholes/asphalt/asphalt1_color.png",
+  "bulletholes/asphalt/asphalt2_color.png",
+  "bulletholes/asphalt/asphalt3_color.png",
+  "bulletholes/asphalt/asphalt4_color.png",
+  "bulletholes/asphalt/asphalt5_color.png",
+  "bulletholes/asphalt/asphalt6_color.png"
+ ],
+ "snow": [
+  "bulletholes/snow/snow1_color.png",
+  "bulletholes/snow/snow2_color.png",
+  "bulletholes/snow/snow_color.png"
+ ]
+}

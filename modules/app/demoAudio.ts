@@ -90,6 +90,13 @@ function resolveSurface(x: number, y: number, z: number, jump = false): string |
   return db.names[best.surf]
 }
 
+/** CS2 surface property at a world point (game units, z up) — shared with the
+ *  FX layer so bullet-hole decals pick the surface-matched decal kit. Null
+ *  when the surfaces heightfield is unavailable or the point is off-map. */
+export function surfaceAtPoint(x: number, y: number, z: number): string | null {
+  return resolveSurface(x, y, z)
+}
+
 /** Map a CS2 surface property (world_physics surface_prop / physics material)
  *  to the step soundevent middle segment (CT_<X>.StepLeft / Land_<X>). */
 const SURFACE_STEP: Record<string, string> = {

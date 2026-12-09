@@ -13,6 +13,49 @@ export { applyHandIK, captureIKChainRest }
 import type { GrenadeKind, KillEvent, Round, ShotEvent } from './schema'
 import { vmLog, vmLogStart, installVmLogGlobals } from './vmLog'
 
+// --- Muzzle flash (real CS2 sprites, extracted by scripts/extract-fx.mjs) ---
+// pak01's materials/effects/muzzleflash1-4 + combinemuzzle1-2: the exact
+// sprites the game's muzzle-flash particles sample. Additive, camera-facing,
+// shown for ~2 rendered frames per loud shot (silenced guns flash nothing,
+// exactly like CS2's silenced USP-S / M4A1-S).
+const MUZZLE_SPRITES = ['muzzleflash1', 'muzzleflash2', 'muzzleflash3', 'muzzleflash4', 'combinemuzzle1', 'combinemuzzle2'] as const
+let muzzleTextures: (THREE.Texture | null)[] | null = null
+let muzzleTextureLoad: Promise<(THREE.Texture | null)[]> | null = null
+function loadMuzzleTextures(): Promise<(THREE.Texture | null)[]> {
+  if (muzzleTextureLoad) return muzzleTextureLoad
+  const loader = new THREE.TextureLoader()
+  muzzleTextureLoad = Promise.all(MUZZLE_SPRITES.map(name =>
+    new Promise<THREE.Texture | null>(res => {
+      loader.load(`/fx/muzzle/${name}.png`, tex => {
+        tex.colorSpace = THREE.SRGBColorSpace
+        res(tex)
+      }, undefined, () => res(null))
+    })))
+  muzzleTextures = null // filled when the promise resolves (fireFlash awaits)
+  return muzzleTextureLoad
+}
+const MUZZLE_FLASH_TTL = 0.045 // ~2 frames at 45 fps: one sprite lifetime
+
+function makeFlashSprite(tex: THREE.Texture): THREE.Sprite {
+  const mat = new THREE.SpriteMaterial({
+    map: tex, transparent: true, depthWrite: false, depthTest: false,
+    blending: THREE.AdditiveBlending, toneMapped: false,
+  })
+  const s = new THREE.Sprite(mat)
+  s.visible = false
+  return s
+}
+
+/** Size the flash relative to the weapon's own bounding box so every gun's
+ *  flash reads at its scale (pistols vs the AWP). */
+function flashScaleFor(root: THREE.Object3D): number {
+  const box = new THREE.Box3().setFromObject(root)
+  const size = box.getSize(new THREE.Vector3())
+  const maxDim = Math.max(size.x, size.y, size.z)
+  return Number.isFinite(maxDim) && maxDim > 0 ? Math.max(0.06, maxDim * 0.55) : 0.12
+}
+
+
 /** Per-frame followed-player metrics driving the procedural movement layer
  *  (walk/run bob, look lag, land thump, crouch dip). All optional-safe:
  *  omitted motion = static rig at the shipped transform. */
@@ -235,7 +278,7 @@ const THROW_LEAD = 0.4
 /** Throw event lead: fire press → pullpin (~1 s) → release. */
 const THROW_PULL_LEAD = 1.3
 
-type VmEvent = { t: number; kind: 'shot' | 'reload' | 'inspect' | 'plant' | 'planted' | 'throw' | 'knife' | 'silencer'; silenced?: boolean; raw?: string
+type VmEvent = { t: number; kind: 'shot' | 'reload' | 'inspect' | 'plant' | 'planted' | 'throw' | 'knife' | 'silencer'; silenced?: boolean; raw?: string; item?: string
   /** Reload started from an EMPTY magazine: plays the *reload_empty* clip. */
   empty?: boolean
   /** Silencer toggled: true = attach (becoming silenced). */
@@ -298,10 +341,41 @@ export class WeaponViewmodel {
   private burstEndT = -1e9
   private lastShotName: string | null = null
   private lastShotAt = -1e9
+  /** Additive flash sprites parented to each muzzle bone (real CS2 sprites,
+   *  scripts/extract-fx.mjs). Shown ~2 frames per loud shot. */
+  private flashes: THREE.Sprite[] = []
+  private flashUntil = -1e9
+  private flashScale = 0.12
+  private muzzleTexturesReady = false
   /** True while a pullpin/throw sequence is in flight — the manager keeps
    *  this viewmodel mounted even after the demo's weapon label has already
    *  cleared (the grenade left the inventory at the release). */
   isThrowing() { return this.throwReleaseT != null || this.pendingThrow != null }
+
+  /** Pop the muzzle flash for one shot: random CS2 sprite, random roll,
+   *  visible for ~2 frames. Silenced shots flash nothing (CS2 behavior). */
+  private fireFlash(t: number, silenced?: boolean, item?: string) {
+    if (!this.muzzleTexturesReady) return
+    if (silenced || /silencer/i.test(item ?? '')) return
+    if (!this.flashes.length) return
+    const texes = muzzleTextures!.filter(Boolean) as THREE.Texture[]
+    const tex = texes[Math.floor(Math.random() * texes.length)]
+    for (const s of this.flashes) {
+      const mat = s.material as THREE.SpriteMaterial
+      if (tex) mat.map = tex
+      mat.rotation = Math.random() * Math.PI * 2
+      s.scale.setScalar(this.flashScale * (0.8 + Math.random() * 0.4))
+      s.visible = true
+    }
+    this.flashUntil = t + MUZZLE_FLASH_TTL
+  }
+
+  private updateFlash(t: number) {
+    if (this.flashUntil >= 0 && t >= this.flashUntil) {
+      for (const s of this.flashes) s.visible = false
+      this.flashUntil = -1e9
+    }
+  }
   /** Weapon meshes that live in the shared arms tree after the rebind —
    *  hidden/shown with the viewmodel (group visibility does NOT cover them). */
   private sharedHolders: THREE.Mesh[] = []
@@ -339,6 +413,26 @@ export class WeaponViewmodel {
     this.group.traverse((o) => {
       const m = o as THREE.Mesh
       if (m.isMesh && !/arms|glove|sleeve/i.test(m.name)) this.bodyMeshes.push(m)
+    })
+    // Muzzle flash: one additive sprite per muzzle bone. The gun GLBs ship
+    // 'muzzle' (+'muzzle2' for the silenced twins); without one the flash
+    // parks on the weapon root so the burst still reads at the barrel.
+    void loadMuzzleTextures().then(texes => {
+      if (!texes.some(Boolean)) return
+      const muzzleNodes: THREE.Object3D[] = []
+      this.root.traverse(o => { if (/^muzzle/i.test(o.name)) muzzleNodes.push(o) })
+      if (!muzzleNodes.length) muzzleNodes.push(this.root)
+      this.flashScale = flashScaleFor(this.root)
+      for (const node of muzzleNodes) {
+        const tex = texes.filter(Boolean)
+        if (!tex.length) break
+        const sprite = makeFlashSprite(tex[Math.floor(Math.random() * tex.length)]!)
+        sprite.scale.setScalar(this.flashScale)
+        sprite.layers.set(VIEWMODEL_LAYER)
+        node.add(sprite)
+        this.flashes.push(sprite)
+      }
+      this.muzzleTexturesReady = this.flashes.length > 0
     })
     this.group.scale.setScalar(viewmodelRuntime.scale)
     this.group.position.copy(viewmodelRuntime.position).add(rigShift.set(0, 0, this.config.posShiftZ ?? 0))
@@ -667,6 +761,7 @@ export class WeaponViewmodel {
           this.playState(name)
         }
         this.lastShotAt = ev.t
+        this.fireFlash(ev.t, ev.silenced, ev.item)
 
         if (this.silencer) this.silencer.visible = !!ev.silenced
       } else if (ev.kind === 'reload') {
@@ -772,6 +867,7 @@ export class WeaponViewmodel {
     // Explicit weight handoffs first so this frame's mixer pass sees the
     // post-tween weights (total exactly 1.0 through every transition).
     this.processWeightTweens(dt)
+    this.updateFlash(t)
     this.mixer.update(dt)
     // Frame-perfect CNmSoundEvents: fire every event whose normalized cycle
     // (action.time / clip.duration — identical to anim-events.json's cycle)
@@ -932,6 +1028,7 @@ export class WeaponViewmodel {
         name = ev.silenced ? (anims.shootSilenced ?? 'shoot') : (anims.shootUnsilenced ?? 'shoot_unsilenced')
         this.lastShotName = name
         this.lastShotAt = ev.t
+        this.fireFlash(ev.t, ev.silenced, ev.item)
         if (this.silencer) this.silencer.visible = !!ev.silenced
       } else if (ev.kind === 'reload') {
         const plain = anims.reload ?? 'reload'
@@ -1264,7 +1361,7 @@ export class ViewmodelManager {
         // loud variant ('weapon_usp' etc.). Defaults to silenced — every
         // CS2 pistol/rifle spawns with its silencer attached.
         const silenced = config.unsilencedRaw ? (shot.item ? shot.item.includes('silencer') : true) : true
-        out.push({ t: shot.t, kind: 'shot', silenced })
+        out.push({ t: shot.t, kind: 'shot', silenced, item: shot.item })
         // Silencer on/off: the demo never emits a toggle event, but the
         // weapon's raw item name flips between 'weapon_usp_silencer' and
         // 'weapon_usp' (same for the M4A1-S). The first observed shot only

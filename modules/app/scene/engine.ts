@@ -12,6 +12,8 @@ import { initKTX2 } from '../viewmodelArms'
 import { chunkMapMeshes, convertMapMaterial, findMapLights, ChunkPvs } from '../mapChunks'
 import type { DetailCullEntry } from '../mapChunks'
 import { type SilhouetteRig, makeSilhouetteRig, disposeSilhouetteRig, createSilhouetteMeshes, removeSilhouetteMeshes } from './xray'
+import { spawnBulletHole, resetBulletHoles } from './bulletHoles'
+import { surfaceAtPoint } from '../demoAudio'
 import { hudScene, hudCamera, updatePlayerLabels, labelOccluded, clearLabelOcclusion, labelOcclusionBudget, hudViewport } from '../hud/labels'
 import { samplePlayers, samplePlayersInto, motionFrameAt, ensureProjectileModel, ensureBombModel, ensureDefuserModel, makeDefuseKitMesh, resetKitModelLoad } from './worldObjects'
 import { firstPointAtOrAfter, firstPointAfter, latestAtOrBefore } from './util'
@@ -109,6 +111,29 @@ const TRACER_LEN = 220
 const TRACER_SPEED = 12000
 const TRACER_MAX_DIST = 6000
 type TracerState = { born: number; ttl: number; a: THREE.Vector3; d: THREE.Vector3; len: number }
+// Real CS2 tracer streak (materials/particle/effects/bullet_tracer_seq.vtex,
+// scripts/extract-fx.mjs) and the weapons.vdata m_nTracerFrequency table —
+// every Nth bullet renders a streak (1 = every shot, 3 = every third).
+let tracerTex: THREE.Texture | null = null
+let tracerTexLoaded = false
+let tracerFreqs: Record<string, number> | null = null
+let tracerFreqLoad: Promise<void> | null = null
+const shotCounters = new Map<string, number>()
+function tracerFrequency(item: string | undefined): number {
+  if (!tracerFreqs) {
+    if (!tracerFreqLoad) {
+      tracerFreqLoad = fetch('/fx/tracerFrequency.json')
+        .then(r => r.ok ? r.json() as Promise<Record<string, number>> : {})
+        .then(f => { tracerFreqs = f })
+        .catch(() => { tracerFreqs = {} })
+    }
+    return 1 // every shot until the table lands (one frame at most)
+  }
+  const raw = (item ?? '').toLowerCase().replace(/^weapon_/, '')
+  const freq = tracerFreqs[raw]
+  if (freq != null) return freq
+  return tracerFreqs[raw.replace(/_silencer$/, '')] ?? 1
+}
 const tracerStates: TracerState[] = []
 let tracerRound: unknown = null
 let tracerCursor = 0
@@ -127,10 +152,25 @@ const tracerA = new THREE.Vector3()
 const tracerB = new THREE.Vector3()
 
 function ensureTracerMesh(api: SceneApi) {
+  if (!tracerTexLoaded) {
+    // Real CS2 tracer streak sprite: bright head, fading tail. Loaded once;
+    // the ribbon keeps its vertex-color fade, multiplied by the texture.
+    tracerTexLoaded = true
+    new THREE.TextureLoader().load('/fx/tracer/bullet_tracer_seq.png', tex => {
+      tex.colorSpace = THREE.SRGBColorSpace
+      tracerTex = tex
+      if (tracerMesh) (tracerMesh.material as THREE.MeshBasicMaterial).map = tex
+    })
+  }
   if (!tracerGeo) {
     tracerGeo = new THREE.BufferGeometry()
     tracerGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRACER_POOL * 4 * 3), 3))
     tracerGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRACER_POOL * 4 * 3), 3))
+    // Ribbon UVs: v0/v1 = tail edge (A), v2/v3 = head edge (B). The streak
+    // texture runs bright (v=0) at the head, faint tail at v=1.
+    const uvs = new Float32Array(TRACER_POOL * 4 * 2)
+    for (let i = 0; i < TRACER_POOL; i++) uvs.set([0, 1, 0, 1, 0, 0, 0, 0], i * 8)
+    tracerGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
     const idx: number[] = []
     for (let i = 0; i < TRACER_POOL; i++) {
       const v = i * 4
@@ -141,6 +181,7 @@ function ensureTracerMesh(api: SceneApi) {
     tracerMesh = new THREE.Mesh(tracerGeo, new THREE.MeshBasicMaterial({
       vertexColors: true, transparent: true, depthWrite: false,
       blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
+      ...(tracerTex ? { map: tracerTex } : {}),
     }))
     tracerMesh.frustumCulled = false
     tracerMesh.renderOrder = 8
@@ -162,6 +203,8 @@ function updateTracers(api: SceneApi, runtime: SceneRuntime, t: number) {
     tracerStates.length = 0
     tracerCursor = 0
     tracerLastT = -1
+    shotCounters.clear()
+    resetBulletHoles(api.scene)
   }
   const events = round?.events
   if (!events) {
@@ -188,10 +231,10 @@ function updateTracers(api: SceneApi, runtime: SceneRuntime, t: number) {
       // deserve to be drawn.
       if (t - ev.t > 0.25) continue
       const shot = ev as ShotEvent
-      // CS2 emits NO visible tracer from a silenced USP-S / M4A1-S.
       const item = shot.item ?? shot.weapon ?? ''
-      if (/silencer/i.test(item)) continue
-      if (tracerStates.length >= TRACER_POOL) tracerStates.shift()
+      // Grenades/knives/taser never leave bullet holes or tracers.
+      if (['knife', 'grenade', 'flash', 'smoke', 'molotov', 'incgrenade', 'inc_', 'decoy', 'c4', 'bomb', 'taser', 'zeus', 'healthshot']
+        .some(s => item.toLowerCase().includes(s))) continue
       const yaw = THREE.MathUtils.degToRad(shot.yaw || 0)
       const pitch = THREE.MathUtils.degToRad(shot.pitch ?? 0)
       // Source yaw: 0 looks along +x, positive turns left (towards +y); the
@@ -220,6 +263,27 @@ function updateTracers(api: SceneApi, runtime: SceneRuntime, t: number) {
         tracerRay.intersectObject(collide, true, tracerHits)
         if (tracerHits.length) len = Math.max(60, Math.min(TRACER_MAX_DIST, tracerHits[0]!.distance + 6))
       }
+      // Surface-matched bullet hole on every bullet that hits the map. CS2
+      // matches the decal kit to the hit surface's physics material; the
+      // raycast hit's game-space position resolves it through the surfaces
+      // heightfield (viewer (x, z, -y) → game (x, y, z)).
+      if (tracerHits.length && api.collisionMesh) {
+        const hit = tracerHits[0]!
+        const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : tracerDirV.clone().negate()
+        const p = hit.point.clone().addScaledVector(tracerDirV, 0.5)
+        spawnBulletHole(api.scene, p, n, surfaceAtPoint(p.x, -p.z, p.y))
+      }
+      // CS2 emits NO visible tracer from a silenced USP-S / M4A1-S.
+      if (/silencer/i.test(item)) continue
+      // Tracer frequency: the weapons.vdata m_nTracerFrequency — every Nth
+      // bullet renders a streak (1 = every shot, 3 = every third).
+      const freq = tracerFrequency(item)
+      if (freq > 0) {
+        const fired = (shotCounters.get(shot.steamId ?? '') ?? 0) + 1
+        shotCounters.set(shot.steamId ?? '', fired)
+        if (fired % freq !== 0) continue
+      }
+      if (tracerStates.length >= TRACER_POOL) tracerStates.shift()
       tracerStates.push({
         born: t,
         ttl: Math.min(0.12, len / TRACER_SPEED + 0.02),
