@@ -884,7 +884,16 @@ function App() {
         mesh.geometry.dispose()
         const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : []
         for (const m of mats) {
-          (m as THREE.MeshLambertMaterial).map?.dispose() // texture GPU memory too
+          // Textured maps hold up to five maps per material; releasing only
+          // `map` leaked every normal/rough/metal/AO/emissive texture per
+          // material on every map switch.
+          const slots = m as THREE.MeshStandardMaterial
+          slots.map?.dispose()
+          slots.normalMap?.dispose()
+          slots.roughnessMap?.dispose()
+          slots.metalnessMap?.dispose()
+          slots.aoMap?.dispose()
+          slots.emissiveMap?.dispose()
           m.dispose()
         }
       })
@@ -944,14 +953,46 @@ function App() {
       const gltf = await new Promise<GLTF>((resolve, reject) =>
         makeGltfLoader().parse(buffer, '', resolve, reject))
       const object = gltf.scene
+      // Textured maps (scripts/pack-maps.mjs TEXTURED set) ship named PBR
+      // materials with real maps; every other map is the untextured export
+      // whose primitives have no material and only a baked COLOR_0 palette.
+      let hasMaterials = false
+      object.traverse(child => {
+        if (hasMaterials) return
+        const mesh = child as THREE.Mesh
+        if (!mesh.isMesh) return
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+        hasMaterials = mats.some(m => !!m && (!!m.name || !!(m as THREE.MeshStandardMaterial).map))
+      })
       // Real sky (equirect env_sky from the VPK) instead of the flat slate
       // slab that used to sit behind every outdoor sightline.
       void loadMapSky(replaySummary.map).then(tex => {
         if (!tex) return
         api.scene.background = tex
         api.scene.backgroundIntensity = 1
+        // PBR materials need an env map for their specular/glass response;
+        // the clay maps use Lambert and sample no environment at all.
+        if (hasMaterials) {
+          api.scene.environment = tex
+          api.scene.environmentIntensity = 0.55
+        } else {
+          api.scene.environment = null
+        }
         api.invalidate()
       })
+      // Packed sun (scene extras.sun, written by pack-maps.mjs from the map's
+      // light_environment). The defaults engine.ts set are restored on unload.
+      const sunData = object.userData.sun as { dir?: number[]; color?: number[]; intensity?: number } | undefined
+      if (hasMaterials && sunData?.dir && sunData.color) {
+        const d = sunData.dir
+        api.sun.position.set(-d[0], -d[1], -d[2]).normalize().multiplyScalar(4000)
+        api.sun.color.setRGB(sunData.color[0], sunData.color[1], sunData.color[2])
+        // glTF directional intensity is illuminance (lux, ~2049 for CS2 noon).
+        // three.js wants a unitless factor; 2049 / 800 ≈ 2.56 matches the
+        // engine default 2.3 and keeps the arena readable.
+        api.sun.intensity = THREE.MathUtils.clamp((sunData.intensity ?? 2049) / 800, 0.5, 5)
+        api.sunDefaults = { color: 0xffe5c4, intensity: 2.3, position: new THREE.Vector3(-700, 1500, 800) }
+      }
       try {
         propsGroup = await loadMapProps(replaySummary.map, makeGltfLoader)
       } catch (e) { console.warn('[map-props] load failed', e) }
@@ -959,7 +1000,21 @@ function App() {
       // too so they match the untextured map: swap every mesh (single or
       // array) to the same Lambert material, keep the source material name
       // (isTreeLike reads it), and dispose the replaced materials + textures.
-      if (propsGroup) {
+      if (propsGroup && hasMaterials) {
+        // Textured map: the props already carry the game's materials, so keep
+        // them and only tag them for the frame passes.
+        propsGroup.traverse(child => {
+          const mesh = child as THREE.Mesh
+          if (!mesh.isMesh) return
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+          const transparent = mats.some(m => !!m && m.transparent)
+          if (transparent) {
+            for (const m of mats) if (m) { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -1 }
+          }
+          mesh.userData.audioOccluder = !transparent
+          mesh.raycast = acceleratedRaycast
+        })
+      } else if (propsGroup) {
         const disposed = new Set<THREE.Material>()
         propsGroup.traverse(child => {
           const mesh = child as THREE.Mesh
@@ -989,6 +1044,20 @@ function App() {
       object.traverse(child => {
         const mesh = child as THREE.Mesh
         if (!mesh.isMesh) return
+        if (hasMaterials) {
+          // Keep the exported materials. BLEND decals/glass sit ~0 units off
+          // the wall they decorate: pull them toward the camera in depth so
+          // they win the z-fight, and let their fragments through to the
+          // sound/label occlusion tests.
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+          const transparent = mats.some(m => !!m && m.transparent)
+          if (transparent) {
+            for (const m of mats) if (m) { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -1 }
+          }
+          mesh.userData.audioOccluder = !transparent
+          mesh.raycast = acceleratedRaycast
+          return
+        }
         const prev = mesh.material
         mesh.material = new THREE.MeshLambertMaterial({ color: 0x9aa0a8, vertexColors: true, flatShading: true, side: THREE.DoubleSide })
         if (Array.isArray(prev)) prev.forEach(m => m.dispose())
@@ -1002,30 +1071,88 @@ function App() {
       // that geometry is reused IN PLACE for the MeshBVH — no second
       // world-space copy of positions/indices (the copy that OOMed on
       // de_inferno). Built BEFORE chunkMapMeshes splits the source mesh.
-      const collisionPick: { geo: THREE.BufferGeometry | null; src: THREE.Mesh | null } = { geo: null, src: null }
-      let collisionTris = 0
-      object.traverse(child => {
-        const mesh = child as THREE.Mesh
-        if (!mesh.isMesh) return
-        const geo = mesh.geometry as THREE.BufferGeometry
-        const tris = (geo.index?.count ?? geo.getAttribute('position')?.count ?? 0) / 3
-        if (tris > collisionTris) { collisionTris = tris; collisionPick.geo = geo; collisionPick.src = mesh }
-      })
       let collision: THREE.Mesh | null = null
-      if (collisionPick.geo && collisionPick.src) {
-        const collisionGeo = collisionPick.geo
-        const collisionSrc = collisionPick.src
-        collision = new THREE.Mesh(collisionGeo, new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }))
-        collision.visible = false
-        collision.name = 'map-collision'
-        // The source mesh's matrixWorld carries the meshopt quantization
-        // translation/scale; the collision mesh must inherit it or the BVH is
-        // queried in the wrong space.
-        collision.matrixAutoUpdate = false
-        collision.matrix.copy(collisionSrc.matrixWorld)
-        collision.matrixWorld.copy(collisionSrc.matrixWorld)
-        ;(collisionGeo as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(collisionGeo)
-        collision.raycast = acceleratedRaycast
+      if (hasMaterials) {
+        // One collision body over ALL opaque map surfaces, built in viewer
+        // world space BEFORE chunkMapMeshes splits the source meshes. Picking
+        // only the largest mesh covered a single material (and so single
+        // walls) — every other material's floor/wall let rays through.
+        object.updateMatrixWorld(true)
+        const parts: THREE.BufferGeometry[] = []
+        const matrices: THREE.Matrix4[] = []
+        object.traverse(child => {
+          const mesh = child as THREE.Mesh
+          if (!mesh.isMesh || !mesh.geometry) return
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+          if (mats.some(m => !!m && m.transparent)) return // decals/glass never occlude
+          const geo = mesh.geometry as THREE.BufferGeometry
+          if (!geo.getAttribute('position')) return
+          parts.push(geo); matrices.push(mesh.matrixWorld)
+        })
+        if (parts.length) {
+          // One flat copy in world space. A weld pass here looked attractive
+          // but measured only ~10 MB saved (750k of 1.52M vertices are
+          // shared) for a 750k-entry key map, so the plain copy stays.
+          let vertexTotal = 0, indexTotal = 0
+          for (let p = 0; p < parts.length; p++) {
+            const pos = parts[p].getAttribute('position')
+            vertexTotal += pos.count
+            indexTotal += parts[p].index?.count ?? pos.count
+          }
+          const merged = new Float32Array(vertexTotal * 3)
+          const indices = vertexTotal > 65535 ? new Uint32Array(indexTotal) : new Uint16Array(indexTotal)
+          const v3 = new THREE.Vector3()
+          let vOff = 0, iOff = 0
+          for (let p = 0; p < parts.length; p++) {
+            const geo = parts[p], mat = matrices[p]
+            const pos = geo.getAttribute('position')
+            for (let i = 0; i < pos.count; i++) {
+              v3.fromBufferAttribute(pos as THREE.BufferAttribute, i).applyMatrix4(mat)
+              const o = (vOff + i) * 3
+              merged[o] = v3.x; merged[o + 1] = v3.y; merged[o + 2] = v3.z
+            }
+            const idx = geo.index
+            if (idx) for (let i = 0; i < idx.count; i++) indices[iOff + i] = idx.getX(i) + vOff
+            else for (let i = 0; i < pos.count; i++) indices[iOff + i] = vOff + i
+            vOff += pos.count; iOff += idx?.count ?? pos.count
+          }
+          const mergedGeo = new THREE.BufferGeometry()
+          mergedGeo.setAttribute('position', new THREE.BufferAttribute(merged, 3))
+          mergedGeo.setIndex(new THREE.BufferAttribute(indices, 1))
+          collision = new THREE.Mesh(mergedGeo, new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }))
+          collision.visible = false
+          collision.name = 'map-collision'
+          collision.matrixAutoUpdate = false
+          collision.geometry.computeBoundingSphere()
+          collision.geometry.computeBoundingBox()
+          ;(mergedGeo as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(mergedGeo)
+          collision.raycast = acceleratedRaycast
+        }
+      } else {
+        const collisionPick: { geo: THREE.BufferGeometry | null; src: THREE.Mesh | null } = { geo: null, src: null }
+        let collisionTris = 0
+        object.traverse(child => {
+          const mesh = child as THREE.Mesh
+          if (!mesh.isMesh) return
+          const geo = mesh.geometry as THREE.BufferGeometry
+          const tris = (geo.index?.count ?? geo.getAttribute('position')?.count ?? 0) / 3
+          if (tris > collisionTris) { collisionTris = tris; collisionPick.geo = geo; collisionPick.src = mesh }
+        })
+        if (collisionPick.geo && collisionPick.src) {
+          const collisionGeo = collisionPick.geo
+          const collisionSrc = collisionPick.src
+          collision = new THREE.Mesh(collisionGeo, new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }))
+          collision.visible = false
+          collision.name = 'map-collision'
+          // The source mesh's matrixWorld carries the meshopt quantization
+          // translation/scale; the collision mesh must inherit it or the BVH is
+          // queried in the wrong space.
+          collision.matrixAutoUpdate = false
+          collision.matrix.copy(collisionSrc.matrixWorld)
+          collision.matrixWorld.copy(collisionSrc.matrixWorld)
+          ;(collisionGeo as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(collisionGeo)
+          collision.raycast = acceleratedRaycast
+        }
       }
       api.collisionMesh = collision
       // Split the joined map mesh into spatial chunks LAST: every chunk shares
@@ -1074,7 +1201,19 @@ function App() {
       finishMap(map)
     }).catch(() => { /* Keep a navigable scene and the 2D minimap if no geometry exists for this map. */ })
     })
-    return () => { cancelled=true }
+    return () => {
+      cancelled=true
+      // Restore the engine's sun defaults so a following map does not inherit
+      // this map's direction/colour. Textures are freed by disposeMap.
+      const defaults = api.sunDefaults
+      if (defaults) {
+        api.sun.color.setHex(defaults.color)
+        api.sun.intensity = defaults.intensity
+        api.sun.position.copy(defaults.position)
+        api.sunDefaults = null
+      }
+      api.scene.environment = null
+    }
   }, [replaySummary])
 
   useEffect(() => {

@@ -278,6 +278,11 @@ export async function loadMapProps(
       loaded++
     }
   }
+  // Remainder pieces stay hidden for good. The maps spawn them with
+  // startdisabled and enable one from a prefab OnBreak output; the prefabs
+  // place more remainders than panels (de_mirage's B market door has one
+  // panel and two pieces, on different walls), so any reveal we pick puts a
+  // shard where no pane ever was. Hiding the broken panel is what reads.
   group.userData.instancedProps = instancedProps
   for (const b of batches.values()) {
     if (!b.geoms.length) continue
@@ -299,11 +304,9 @@ export async function loadMapProps(
 // The break event position is the destroyed entity's origin, which matches
 // the placement origins to a fraction of a unit — but physics props can be
 // pushed around before dying, so keep a little slack. Tight enough that one
-// panel's break never hides its neighbours. Remainders sit ±32 game units
-// from their breakable panel's origin (the jagged top corners of the pane),
-// so they get their own, larger reveal radius.
+// panel's break never hides its neighbours.
 const GAME_BREAK_RADIUS = 36
-const REMAINDER_REVEAL_RADIUS = 48
+
 // Break events already checked for a match (matched or not) — keeps the
 // diagnostic scan to one pass per event per round. Cleared by reset.
 const checkedBreakEvents = new Set<string>()
@@ -317,25 +320,6 @@ const breakKey = (b: PropBreak) => `${b.t}|${b.x}|${b.y}|${b.z}`
 export function applyPropBreaks(group: THREE.Object3D | null, breaks: PropBreak[] | undefined, t: number) {
   if (!group || !breaks?.length) return
   applyInstancedBreaks(group, breaks, t)
-  for (const root of group.children) {
-    const inst = (root.userData as { mapProp?: MapPropInstance }).mapProp
-    if (!inst) continue
-    const remainder = (root.userData as { remainder?: boolean }).remainder === true
-    // Already in the post-break state for this root — one-way per round.
-    if (root.visible === remainder) continue
-    for (const b of breaks) {
-      if (b.t > t) continue
-      const dx = b.x - inst.game[0]
-      const dy = b.y - inst.game[1]
-      const dz = b.z - inst.game[2]
-      const r = remainder ? REMAINDER_REVEAL_RADIUS : GAME_BREAK_RADIUS
-      if (dx * dx + dy * dy + dz * dz < r * r) {
-        root.visible = remainder
-        console.log(`[prop-breaks] ${inst.model} ${remainder ? 'revealed' : 'hidden'} @t=${b.t} (${b.x},${b.y},${b.z})`)
-        break
-      }
-    }
-  }
 }
 
 /** Restore every prop instance to its pre-break state (new round / seek
@@ -344,9 +328,6 @@ export function resetPropBreaks(group: THREE.Object3D | null) {
   if (!group) return
   checkedBreakEvents.clear()
   resetInstancedBreaks(group)
-  for (const root of group.children) {
-    root.visible = (root.userData as { remainder?: boolean }).remainder !== true
-  }
 }
 
 const ZERO_VEC = new THREE.Vector3(0, 0, 0)
@@ -358,19 +339,19 @@ function applyInstancedBreaks(group: THREE.Object3D, breaks: PropBreak[], t: num
   if (!list?.length) return
   const dirty = new Set<THREE.InstancedMesh>()
   for (const e of list) {
-    // Already in the post-break state for this instance — one-way per round.
-    if (e.visible === e.remainder) continue
+    if (e.remainder) continue
+    // Already hidden this round — one-way per round.
+    if (!e.visible) continue
     for (const b of breaks) {
       if (b.t > t) continue
       const dx = b.x - e.inst.game[0]
       const dy = b.y - e.inst.game[1]
       const dz = b.z - e.inst.game[2]
-      const r = e.remainder ? REMAINDER_REVEAL_RADIUS : GAME_BREAK_RADIUS
-      if (dx * dx + dy * dy + dz * dz < r * r) {
-        e.visible = e.remainder
-        e.mesh.setMatrixAt(e.index, e.remainder ? e.base : e.base.clone().scale(ZERO_VEC))
+      if (dx * dx + dy * dy + dz * dz < GAME_BREAK_RADIUS * GAME_BREAK_RADIUS) {
+        e.visible = false
+        e.mesh.setMatrixAt(e.index, e.base.clone().scale(ZERO_VEC))
         dirty.add(e.mesh)
-        console.log(`[prop-breaks] ${e.inst.model} ${e.remainder ? 'revealed' : 'hidden'} @t=${b.t} (${b.x},${b.y},${b.z})`)
+        console.log(`[prop-breaks] ${e.inst.model} hidden @t=${b.t} (${b.x},${b.y},${b.z})`)
         break
       }
     }

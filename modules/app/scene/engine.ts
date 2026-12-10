@@ -22,7 +22,7 @@ import { EMPTY_GRENADE_PATHS, radarTrail, radarTrailWindows, activeTrailTime, ty
 import { csHorizontalFovToVertical, weaponZoomClass, isSniperWeapon, playerEventIndex, playerZoomStage, shortestAngleDeg, povMotionPrev, povLand } from './camera'
 import type { DemoAudio } from '../demoAudio'
 
-export type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; collisionMesh: THREE.Mesh | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; projectilePool: Map<string, THREE.Object3D>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; lastDemoT: number; lastVmFov: number; hideViewmodelForScope: boolean; bombMesh: THREE.Group; bombGlow: THREE.Sprite|null; kitTemplate: THREE.Mesh|null; kitMeshes: Map<string, THREE.Group>; detailCullMeshes: DetailCullEntry[]; pvs: ChunkPvs|null; vmScene: THREE.Scene; sil: SilhouetteRig }
+export type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; collisionMesh: THREE.Mesh | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; projectilePool: Map<string, THREE.Object3D>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; lastDemoT: number; lastVmFov: number; hideViewmodelForScope: boolean; bombMesh: THREE.Group; bombGlow: THREE.Sprite|null; sun: THREE.DirectionalLight; sunDefaults: { color: number; intensity: number; position: THREE.Vector3 } | null; kitTemplate: THREE.Mesh|null; kitMeshes: Map<string, THREE.Group>; detailCullMeshes: DetailCullEntry[]; pvs: ChunkPvs|null; vmScene: THREE.Scene; sil: SilhouetteRig }
 export type SceneRuntime = { round?: Round; row?: ThrowRow; timeRef: React.MutableRefObject<number>; cameraMode: string; followId: string; playing: boolean; speed:number; fpsEnabled:boolean; xrayEnabled:boolean; lookOffset:React.MutableRefObject<{yaw:number;pitch:number}>; movementKeys:React.MutableRefObject<Set<string>>; connectionHistory:Map<string,PlayerConnectionEvent[]>; demoTickRate:number; zoomEventCache?: { round: Round; index: Map<string, GameEvent[]> } }
 export type ThrowRow = { roundIndex: number; meta: RoundMeta; path: GrenadePath; index: number }
 export type SmokeCloud = { mesh: THREE.Mesh; start: number; end: number }
@@ -96,258 +96,64 @@ export const vmPlayerSettings = new Map<string, { fov: number; offset: [number, 
 const scenePlayerScratch: PlayerState[] = []
 const scenePoseScratch = new Map<string, PlayerMotion>()
 
-// --- Bullet tracers ------------------------------------------------------
-// Every weapon_fire is a shot event carrying the shooter's eye position and
-// BOTH aim angles. CS2 draws a short, fast-fading streak along the bullet ray
-// (muzzle -> first wall). All streaks live in ONE premade geometry — a pool of
-// camera-facing ribbons rebuilt per frame — so the whole effect is a single
-// additive draw call.
-const TRACER_POOL = 24
-// CS2 does not draw a laser to the wall: it draws a ~14 cm streak that leaves
-// the barrel and reaches the impact in ~1/80 s. A full-length beam (the old
-// implementation) plus a width derived from the FAR end made a 10u-wide wedge
-// across the whole screen in POV.
-const TRACER_LEN = 220
-const TRACER_SPEED = 12000
-const TRACER_MAX_DIST = 6000
-type TracerState = { born: number; ttl: number; a: THREE.Vector3; d: THREE.Vector3; len: number }
-// Real CS2 tracer streak (materials/particle/effects/bullet_tracer_seq.vtex,
-// scripts/extract-fx.mjs) and the weapons.vdata m_nTracerFrequency table —
-// every Nth bullet renders a streak (1 = every shot, 3 = every third).
-let tracerTex: THREE.Texture | null = null
-let tracerTexLoaded = false
-let tracerFreqs: Record<string, number> | null = null
-let tracerFreqLoad: Promise<void> | null = null
-const shotCounters = new Map<string, number>()
-function tracerFrequency(item: string | undefined): number {
-  if (!tracerFreqs) {
-    if (!tracerFreqLoad) {
-      tracerFreqLoad = fetch('/fx/tracerFrequency.json')
-        .then(r => r.ok ? r.json() as Promise<Record<string, number>> : {})
-        .then(f => { tracerFreqs = f })
-        .catch(() => { tracerFreqs = {} })
-    }
-    return 1 // every shot until the table lands (one frame at most)
-  }
-  const raw = (item ?? '').toLowerCase().replace(/^weapon_/, '')
-  const freq = tracerFreqs[raw]
-  if (freq != null) return freq
-  return tracerFreqs[raw.replace(/_silencer$/, '')] ?? 1
-}
-const tracerStates: TracerState[] = []
-let tracerRound: unknown = null
-let tracerCursor = 0
-let tracerLastT = -1
-let tracerGeo: THREE.BufferGeometry | null = null
-let tracerMesh: THREE.Mesh | null = null
-let tracerScene: THREE.Scene | null = null
-const tracerRay = new THREE.Raycaster()
-tracerRay.firstHitOnly = true
-const tracerHits: THREE.Intersection[] = []
-const tracerDirV = new THREE.Vector3()
-const tracerEye = new THREE.Vector3()
-const tracerSide = new THREE.Vector3()
-const tracerView = new THREE.Vector3()
-const tracerA = new THREE.Vector3()
-const tracerB = new THREE.Vector3()
-
-function ensureTracerMesh(api: SceneApi) {
-  if (!tracerTexLoaded) {
-    // Real CS2 tracer streak sprite: bright head, fading tail. Loaded once;
-    // the ribbon keeps its vertex-color fade, multiplied by the texture.
-    tracerTexLoaded = true
-    new THREE.TextureLoader().load('/fx/tracer/bullet_tracer_seq.png', tex => {
-      tex.colorSpace = THREE.SRGBColorSpace
-      tracerTex = tex
-      if (tracerMesh) (tracerMesh.material as THREE.MeshBasicMaterial).map = tex
-    })
-  }
-  if (!tracerGeo) {
-    tracerGeo = new THREE.BufferGeometry()
-    tracerGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRACER_POOL * 4 * 3), 3))
-    tracerGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRACER_POOL * 4 * 3), 3))
-    // Ribbon UVs: v0/v1 = tail edge (A), v2/v3 = head edge (B). The streak
-    // texture runs bright (v=0) at the head, faint tail at v=1.
-    const uvs = new Float32Array(TRACER_POOL * 4 * 2)
-    for (let i = 0; i < TRACER_POOL; i++) uvs.set([0, 1, 0, 1, 0, 0, 0, 0], i * 8)
-    tracerGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
-    const idx: number[] = []
-    for (let i = 0; i < TRACER_POOL; i++) {
-      const v = i * 4
-      idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2)
-    }
-    tracerGeo.setIndex(idx)
-    tracerGeo.setDrawRange(0, 0)
-    tracerMesh = new THREE.Mesh(tracerGeo, new THREE.MeshBasicMaterial({
-      vertexColors: true, transparent: true, depthWrite: false,
-      blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
-      ...(tracerTex ? { map: tracerTex } : {}),
-    }))
-    tracerMesh.frustumCulled = false
-    tracerMesh.renderOrder = 8
-    tracerMesh.name = 'tracers'
-  }
-  if (tracerMesh && tracerScene !== api.scene) {
-    if (tracerMesh.parent) tracerMesh.parent.remove(tracerMesh)
-    api.scene.add(tracerMesh)
-    tracerScene = api.scene
-  }
-  return tracerMesh
-}
-
-function updateTracers(api: SceneApi, runtime: SceneRuntime, t: number) {
+// --- Bullet holes -------------------------------------------------------
+// Tracers are gone, but every weapon_fire still stamps a surface-matched
+// decal where the bullet meets the map. One forward cursor per round; the
+// ray is clipped against the map collision mesh (MeshBVH-accelerated).
+const holeRay = new THREE.Raycaster()
+const holeDir = new THREE.Vector3()
+const holeEye = new THREE.Vector3()
+const holeHits: THREE.Intersection[] = []
+let holeRound: Round | undefined
+let holeCursor = 0
+let holeLastT = -1
+function updateBulletHoles(api: SceneApi, runtime: SceneRuntime, t: number) {
   const round = runtime.round
-  if (round !== tracerRound) {
-    // New round (or map): the event cursor and any live streaks are stale.
-    tracerRound = round
-    tracerStates.length = 0
-    tracerCursor = 0
-    tracerLastT = -1
-    shotCounters.clear()
+  if (round !== holeRound) {
+    holeRound = round
+    holeCursor = 0
+    holeLastT = -1
     resetBulletHoles(api.scene)
   }
   const events = round?.events
-  if (!events) {
-    if (tracerGeo) tracerGeo.setDrawRange(0, 0)
-    return
-  }
-  const mesh = ensureTracerMesh(api)
-  if (!mesh) return
-  if (t < tracerLastT - 0.01) {
-    // Scrubbing: do not replay the whole burst history, just clear and
-    // re-arm the cursor at the playhead.
-    tracerStates.length = 0
+  const collide = api.collisionMesh ?? api.mesh
+  if (!events || !collide) return
+  if (t < holeLastT - 0.01) {
+    // Scrubbing backwards: re-arm the cursor at the playhead.
     let lo = 0, hi = events.length
     while (lo < hi) { const mid = (lo + hi) >>> 1; if (events[mid]!.t <= t) lo = mid + 1; else hi = mid }
-    tracerCursor = lo
-  } else {
-    // Spawn every shot the playhead crossed this frame (sorted, so the
-    // cursor only ever moves forward).
-    while (tracerCursor < events.length && events[tracerCursor]!.t <= t) {
-      const ev = events[tracerCursor++]!
-      if (ev.type !== 'shot') continue
-      // A big forward jump (seek, long stall) must not dump every shot it
-      // skipped into the scene at once: only streaks that are still "now"
-      // deserve to be drawn.
-      if (t - ev.t > 0.25) continue
-      const shot = ev as ShotEvent
-      const item = shot.item ?? shot.weapon ?? ''
-      // Grenades/knives/taser never leave bullet holes or tracers.
-      if (['knife', 'grenade', 'flash', 'smoke', 'molotov', 'incgrenade', 'inc_', 'decoy', 'c4', 'bomb', 'taser', 'zeus', 'healthshot']
-        .some(s => item.toLowerCase().includes(s))) continue
-      const yaw = THREE.MathUtils.degToRad(shot.yaw || 0)
-      const pitch = THREE.MathUtils.degToRad(shot.pitch ?? 0)
-      // Source yaw: 0 looks along +x, positive turns left (towards +y); the
-      // scene is (x, z, -y) with y up, so forward = (cos yaw, -sin pitch, -sin yaw).
-      tracerDirV.set(Math.cos(yaw) * Math.cos(pitch), -Math.sin(pitch), -Math.sin(yaw) * Math.cos(pitch)).normalize()
-      // Eye at a standing 64u (crouched is 18u lower; the shot itself does not
-      // record the duck state, so the standing height is the neutral choice).
-      tracerEye.set(shot.x, (shot.z ?? 0) + 64, -shot.y)
-      // Right-handed muzzle: +6u right, -5u down, 12u in front of the eye. In
-      // POV that is exactly the gun barrel, so the streak no longer starts at
-      // the top-left corner of the screen.
-      const rightX = Math.sin(yaw), rightZ = Math.cos(yaw)
-      tracerEye.x += rightX * 6
-      tracerEye.z += rightZ * 6
-      tracerEye.y -= 5
-      tracerEye.addScaledVector(tracerDirV, 12)
-      let len = TRACER_MAX_DIST
-      const collide = api.collisionMesh ?? api.mesh
-      if (collide) {
-        // Clip the streak against the map so it ends exactly at the wall
-        // (MeshBVH-accelerated when the collision mesh carries a boundsTree).
-        tracerRay.set(tracerEye, tracerDirV)
-        tracerRay.near = 1
-        tracerRay.far = TRACER_MAX_DIST
-        tracerHits.length = 0
-        tracerRay.intersectObject(collide, true, tracerHits)
-        if (tracerHits.length) len = Math.max(60, Math.min(TRACER_MAX_DIST, tracerHits[0]!.distance + 6))
-      }
-      // Surface-matched bullet hole on every bullet that hits the map. CS2
-      // matches the decal kit to the hit surface's physics material; the
-      // raycast hit's game-space position resolves it through the surfaces
-      // heightfield (viewer (x, z, -y) → game (x, y, z)).
-      if (tracerHits.length && api.collisionMesh) {
-        const hit = tracerHits[0]!
-        const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : tracerDirV.clone().negate()
-        // The map renders DoubleSide, so a back-face hit can hand us a normal
-        // pointing into the wall. Flip it toward the incoming ray so the decal
-        // always faces the room.
-        if (n.dot(tracerDirV) > 0) n.negate()
-        // spawnBulletHole already nudges the quad off the surface along the
-        // normal; keep the hit point exact so the hole sits on the wall.
-        const p = hit.point.clone()
-        spawnBulletHole(api.scene, p, n, surfaceAtPoint(p.x, -p.z, p.y))
-      }
-      // CS2 emits NO visible tracer from a silenced USP-S / M4A1-S.
-      if (/silencer/i.test(item)) continue
-      // Tracer frequency: the weapons.vdata m_nTracerFrequency — every Nth
-      // bullet renders a streak (1 = every shot, 3 = every third).
-      const freq = tracerFrequency(item)
-      if (freq > 0) {
-        const fired = (shotCounters.get(shot.steamId ?? '') ?? 0) + 1
-        shotCounters.set(shot.steamId ?? '', fired)
-        if (fired % freq !== 0) continue
-      }
-      if (tracerStates.length >= TRACER_POOL) tracerStates.shift()
-      tracerStates.push({
-        born: t,
-        ttl: Math.min(0.12, len / TRACER_SPEED + 0.02),
-        a: tracerEye.clone(),
-        d: tracerDirV.clone(),
-        len,
-      })
-    }
+    holeCursor = lo
   }
-  tracerLastT = t
-  const pos = tracerGeo!.getAttribute('position') as THREE.BufferAttribute
-  const col = tracerGeo!.getAttribute('color') as THREE.BufferAttribute
-  const pa = pos.array as Float32Array, ca = col.array as Float32Array
-  for (let i = tracerStates.length - 1; i >= 0; i--) {
-    const age = t - tracerStates[i]!.born
-    if (age > tracerStates[i]!.ttl || age < 0) tracerStates.splice(i, 1)
+  holeLastT = t
+  holeRay.near = 1
+  holeRay.far = 6000
+  while (holeCursor < events.length && events[holeCursor]!.t <= t) {
+    const ev = events[holeCursor++]!
+    if (ev.type !== 'shot') continue
+    // A seek must not dump every skipped shot at once.
+    if (t - ev.t > 0.25) continue
+    const shot = ev as ShotEvent
+    const item = (shot.item ?? shot.weapon ?? '').toLowerCase()
+    // Grenades/knives/taser leave no hole.
+    if (['knife', 'grenade', 'flash', 'smoke', 'molotov', 'incgrenade', 'inc_', 'decoy', 'c4', 'bomb', 'taser', 'zeus', 'healthshot'].some(s => item.includes(s))) continue
+    const yaw = THREE.MathUtils.degToRad(shot.yaw || 0)
+    const pitch = THREE.MathUtils.degToRad(shot.pitch ?? 0)
+    // Source yaw: 0 looks along +x, positive turns left; the scene is
+    // (x, z, -y) with y up, so forward = (cos yaw, -sin pitch, -sin yaw).
+    holeDir.set(Math.cos(yaw) * Math.cos(pitch), -Math.sin(pitch), -Math.sin(yaw) * Math.cos(pitch)).normalize()
+    // Standing eye height (64u); the demo does not record the duck state.
+    holeEye.set(shot.x, (shot.z ?? 0) + 64, -shot.y)
+    holeRay.set(holeEye, holeDir)
+    holeHits.length = 0
+    holeRay.intersectObject(collide, true, holeHits)
+    if (!holeHits.length) continue
+    const hit = holeHits[0]!
+    const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : holeDir.clone().negate()
+    // DoubleSide map: flip a back-face normal toward the incoming ray.
+    if (n.dot(holeDir) > 0) n.negate()
+    const p = hit.point.clone()
+    spawnBulletHole(api.scene, p, n, surfaceAtPoint(p.x, -p.z, p.y))
   }
-  // Screen-space width: a tracer should be ~1 px wide at any range, so the
-  // quad's half-width is derived per endpoint from THAT endpoint's distance to
-  // the camera (the old code used the far midpoint for both, making the near
-  // vertex of a long ray tens of units wide).
-  const screenH = api.renderer.domElement.height || 900
-  const radPerPx = (api.camera.fov * Math.PI / 180) / screenH
-  const cam = api.camera.position
-  let n = 0
-  for (const s of tracerStates) {
-    if (n >= TRACER_POOL) break
-    const age = t - s.born
-    const headD = Math.min(s.len, age * TRACER_SPEED)
-    const tailD = Math.max(0, headD - TRACER_LEN)
-    if (headD - tailD < 0.5) continue
-    tracerA.copy(s.a).addScaledVector(s.d, tailD)
-    tracerB.copy(s.a).addScaledVector(s.d, headD)
-    tracerView.copy(cam).sub(tracerA)
-    tracerDirV.copy(tracerB).sub(tracerA)
-    tracerSide.crossVectors(tracerDirV, tracerView)
-    const sl = tracerSide.length()
-    if (sl < 1e-4) continue
-    tracerSide.multiplyScalar(1 / sl)
-    const wa = Math.max(0.25, cam.distanceTo(tracerA) * radPerPx * 1.1)
-    const wb = Math.max(0.25, cam.distanceTo(tracerB) * radPerPx * 1.1)
-    const o = n * 12
-    pa[o] = tracerA.x - tracerSide.x * wa; pa[o + 1] = tracerA.y - tracerSide.y * wa; pa[o + 2] = tracerA.z - tracerSide.z * wa
-    pa[o + 3] = tracerA.x + tracerSide.x * wa; pa[o + 4] = tracerA.y + tracerSide.y * wa; pa[o + 5] = tracerA.z + tracerSide.z * wa
-    pa[o + 6] = tracerB.x - tracerSide.x * wb; pa[o + 7] = tracerB.y - tracerSide.y * wb; pa[o + 8] = tracerB.z - tracerSide.z * wb
-    pa[o + 9] = tracerB.x + tracerSide.x * wb; pa[o + 10] = tracerB.y + tracerSide.y * wb; pa[o + 11] = tracerB.z + tracerSide.z * wb
-    // Warm muzzle-side core, dimmer tail: (1.0, 0.92, 0.62) * fade^2.
-    const hot = Math.max(0, 1 - age / s.ttl)
-    const k = hot * hot
-    for (let v = 0; v < 4; v++) {
-      const b = k * (v >= 2 ? 0.9 : 0.35)
-      ca[o + v * 3] = b; ca[o + v * 3 + 1] = b * 0.92; ca[o + v * 3 + 2] = b * 0.62
-    }
-    n++
-  }
-  pos.needsUpdate = true
-  col.needsUpdate = true
-  tracerGeo!.setDrawRange(0, n * 6)
 }
 
 function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=dt) {
@@ -356,6 +162,7 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
   const row=runtime.row
   const id=runtime.followId||row?.path.throwerSteamId||'',followed=players.find(p=>p.steamId===id),mode=runtime.cameraMode
   api.labelPlayers=players; api.labelFollowId=id; api.labelFollowedSide=followed?.side??null
+  updateBulletHoles(api,runtime,t)
   // Latest C4 keyframe at or before t: 'carried' exposes the carrier for the
   // 2D label icon row (the demo never lists C4 in grenades). Keyframes are
   // in tick order, so a single forward scan picks the newest one.
@@ -473,8 +280,6 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
       line.geometry.setDrawRange(0,lo2)
     }
   }
-  // Bullet tracers: ray streaks from each shot the playhead just crossed.
-  updateTracers(api,runtime,t)
   {
     const paths=runtime.round?.grenadePaths??[]
     for(let pi=0;pi<paths.length;pi++){
@@ -531,9 +336,9 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
   api.hideViewmodelForScope = mode === 'pov' && zoomStage > 0 && zoomClass.sniper
   if(mode==='pov'&&followed){// Crouch-aware eye height: 64u standing -> 46u fully crouched.
     // 1:1 CS2 camera: recorded m_pCameraServices.m_vecCsViewPunchAngle rides
-    // on top of the eye angles (1.0x — recoil + flinch), roll applies with a
-    // NEGATIVE sign (Source 2 +roll tilts clockwise around +X forward; the
-    // three.js camera looks down -Z). A damped spring dips the eye ~1.8u on
+    // on top of the eye angles (1.0x — recoil + flinch). Only pitch and yaw
+    // are used: the roll axis of the punch (large on jump landings) tilted the
+    // whole world, so it is not applied. A damped spring dips the eye ~1.8u on
     // the air -> ground edge (landing).
     const vp=followed.viewPunch
     const airNow=!!followed.air
@@ -546,7 +351,7 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
       povLand.off+=povLand.vel*demoDt
     }
     povLand.air=airNow
-    const eyeZ=64-18*(followed.duck??0)+povLand.off,exact=row?.path.throwerSteamId===id&&row.path.throw&&row.path.points[0]&&Math.abs(t-row.path.points[0].t)<.12?row.path.throw:undefined,pitch=THREE.MathUtils.clamp(THREE.MathUtils.degToRad((exact?.pitch??followed.pitch??0)+(vp?vp[0]:0)),-1.48,1.48),yaw=THREE.MathUtils.degToRad((exact?.yaw??followed.yaw)+(vp?vp[1]:0)),roll=THREE.MathUtils.degToRad(vp?vp[2]:0);camOrigin.set(followed.x,followed.z+eyeZ,-followed.y);camDir.set(Math.cos(pitch)*Math.cos(yaw),-Math.sin(pitch),-Math.cos(pitch)*Math.sin(yaw));api.camera.position.copy(camOrigin);api.camera.lookAt(camTarget.copy(camOrigin).add(camDir));if(roll)api.camera.rotateZ(-roll);api.controls.target.copy(camTarget.copy(camOrigin).addScaledVector(camDir,128))}
+    const eyeZ=64-18*(followed.duck??0)+povLand.off,exact=row?.path.throwerSteamId===id&&row.path.throw&&row.path.points[0]&&Math.abs(t-row.path.points[0].t)<.12?row.path.throw:undefined,pitch=THREE.MathUtils.clamp(THREE.MathUtils.degToRad((exact?.pitch??followed.pitch??0)+(vp?vp[0]:0)),-1.48,1.48),yaw=THREE.MathUtils.degToRad((exact?.yaw??followed.yaw)+(vp?vp[1]:0));camOrigin.set(followed.x,followed.z+eyeZ,-followed.y);camDir.set(Math.cos(pitch)*Math.cos(yaw),-Math.sin(pitch),-Math.cos(pitch)*Math.sin(yaw));api.camera.position.copy(camOrigin);api.camera.lookAt(camTarget.copy(camOrigin).add(camDir));api.controls.target.copy(camTarget.copy(camOrigin).addScaledVector(camDir,128))}
   if(mode==='follow'&&followed){const yaw=THREE.MathUtils.degToRad(followed.yaw),target=camTarget.set(followed.x,followed.z+34,-followed.y);api.camera.position.set(followed.x-Math.cos(yaw)*170,followed.z+125,-followed.y+Math.sin(yaw)*170);api.camera.lookAt(target);api.controls.target.copy(target)}
   if(mode==='tactical'){const target=followed?camTarget.set(followed.x,0,-followed.y):camTarget.set(0,0,0);api.camera.position.set(target.x+500,850,target.z+500);api.camera.lookAt(target);api.controls.target.copy(target)}
   if(mode==='free'&&api.lastMode!=='free'){
@@ -721,7 +526,7 @@ export function createSceneController(hostEl: HTMLElement | null, deps: SceneCon
     // matrices; any camera satisfies renderer.render.
     const compositeCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
     const silhouetteResizeVec = new THREE.Vector2()
-    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, collisionMesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, projectilePool, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined,lastDemoT:-1, lastVmFov:-1, hideViewmodelForScope:false, bombMesh: bombGroup, bombGlow: null, kitTemplate: null, kitMeshes: new Map(), detailCullMeshes: [], pvs: null, vmScene, sil }
+    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, collisionMesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, projectilePool, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined,lastDemoT:-1, lastVmFov:-1, hideViewmodelForScope:false, bombMesh: bombGroup, bombGlow: null, sun, sunDefaults: null, kitTemplate: null, kitMeshes: new Map(), detailCullMeshes: [], pvs: null, vmScene, sil }
     if(typeof window!=='undefined'){(window as any).__sceneApi=api;(window as any).__THREE=THREE} // TEMP-DEBUG
         ensureBombModel(api)
     // Warm the defuser kit model too, so the first dropped kit never waits on
