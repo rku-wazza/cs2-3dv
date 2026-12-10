@@ -130,9 +130,9 @@ function placementMatrix(inst: MapPropInstance): THREE.Matrix4 {
 /** Load a map's entity prop models and place them at their entity
  * transforms. Returns a Group for the SCENE (NOT the map object — the
  * chunk PVS rewrites mesh.visible on the meshes it tracks, which would
- * resurrect break-hidden panels; see applyPropBreaks). The caller runs
- * convertMapMaterial on its meshes so the baked lighting still matches
- * the map. Null when the map has no prop table. */
+ * resurrect break-hidden panels; see applyPropBreaks). Props keep their own
+ * GLTF materials and the scene's hemi + sun lighting. Null when the map has
+ * no prop table. */
 export async function loadMapProps(
   map: string,
   makeGltfLoader: () => { loadAsync: (url: string) => Promise<{ scene: THREE.Object3D }> },

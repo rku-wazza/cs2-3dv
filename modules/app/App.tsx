@@ -11,8 +11,7 @@ import { ViewmodelManager, viewmodelRuntime, WEAPON_VIEWMODELS, VIEWMODEL_CAMERA
 import { initKTX2, makeGltfLoader } from './viewmodelArms'
 import { loadMapProps } from './scene/mapProps'
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
-import { chunkMapMeshes, convertMapMaterial, findMapLights, ChunkPvs, collectPropCullEntries, collectPropPvsEntries } from './mapChunks'
-import type { DetailCullEntry } from './mapChunks'
+import { chunkMapMeshes, ChunkPvs, collectPropCullEntries, collectPropPvsEntries } from './mapChunks'
 import { type SilhouetteRig, makeSilhouetteRig, disposeSilhouetteRig, createSilhouetteMeshes, removeSilhouetteMeshes } from './scene/xray'
 import { hudScene, hudCamera, updatePlayerLabels, labelOccluded, clearLabelOcclusion, disposeLabels, labelOcclusionBudget } from './hud/labels'
 import { firstPointAtOrAfter, firstPointAfter, latestAtOrBefore } from './scene/util'
@@ -926,120 +925,46 @@ function App() {
       try {
         propsGroup = await loadMapProps(replaySummary.map, makeGltfLoader)
       } catch (e) { console.warn('[map-props] load failed', e) }
-      // The packed GLB carries real tiled albedo textures (WebP) per material.
-      // GLTFLoader gives MeshStandardMaterial; lighting is baked per-vertex
-      // into a color attribute (mapChunks.bakeVertexLighting) and the map
-      // draws with MeshBasicMaterial (zero per-fragment lighting). Meshes
-      // that can't be baked (multi-material groups) keep Lambert with the
-      // hemi + sun lights. Translucent decal materials (bombsite
-      // letters, graffiti, road markings) keep alpha blending + no depth
-      // writes; alpha-tested foliage/grates keep their MASK cutoff.
-      // Facing: keep the export's own culling (opaque geometry is FrontSide);
-      // forcing DoubleSide made the GPU shade every backface of 1M+ tris.
-      object.updateMatrixWorld(true)
-      // Pack-time collision proxy (scripts/pack-maps.mjs): a decimated,
-      // world-space copy of the structural geometry. Building one MeshBVH over
-      // the rendered triangles pulled ~200 MB into the heap right after the
-      // 460 MB viewmodel warmup and killed the app on de_inferno (3.91M opaque
-      // tris); the proxy is a few hundred thousand triangles and occludes the
-      // same walls, floors and crates for audio/label/tracer rays.
-      const proxyFound: { geo: THREE.BufferGeometry | null } = { geo: null }
-      const proxyNode = object.getObjectByName('map-collision-proxy')
-      if (proxyNode) {
-        const proxyMesh = proxyNode as THREE.Mesh
-        proxyFound.geo = proxyMesh.geometry
-        proxyNode.parent?.remove(proxyNode)
-      }
-      const bakeLights = findMapLights(api.scene)
-      // The break-linked props bake the same vertex lighting as the map so
-      // their look matches (they just skip the chunk/PVS/collision merges).
-      if (propsGroup) {
-        propsGroup.updateMatrixWorld(true)
-        propsGroup.traverse(child => {
-          const mesh = child as THREE.Mesh
-          if (mesh.isMesh) convertMapMaterial(mesh, bakeLights)
-        })
-      }
-      // Solid collision: merge every opaque mesh into ONE invisible mesh with
-      // a single MeshBVH, so label + audio occlusion rays traverse one BVH
-      // instead of looping over 240+ child meshes per query. Transparent,
-      // alpha-tested (decals/graffiti/glass/foliage) geometry is excluded —
-      // it neither blocks sound nor meaningfully occludes labels.
+      // Untextured world: the packer strips materials/UVs and bakes every
+      // primitive's palette into COLOR_0, so the map is a flat vertex-coloured
+      // surface drawn with MeshBasicMaterial (no lighting bake).
       object.traverse(child => {
         const mesh = child as THREE.Mesh
         if (!mesh.isMesh) return
-        const out = convertMapMaterial(mesh, bakeLights)
-        // Audio occluder = opaque geometry only (decals, glass and foliage
-        // must not block sound).
-        mesh.userData.audioOccluder = !out.transparent && !(out.alphaTest > 0)
-        // No per-sub-mesh BVH: label + audio rays only ever query the merged
-        // collision mesh below, so per-sub-mesh BVHs were dead weight (and
-        // expensive: one BVH build per sub-mesh at load).
+        const prev = mesh.material
+        mesh.material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })
+        if (Array.isArray(prev)) prev.forEach(m => m.dispose())
+        else prev?.dispose()
+        // Every surface is opaque now: all of it blocks sound and labels.
+        mesh.userData.audioOccluder = true
         mesh.raycast = acceleratedRaycast
       })
-      // Merge solid world geometry into one collision mesh (world space —
-      // matrixWorld applies the meshopt decode scale/offset nodes).
-      // Fallback path only (no proxy baked): decorative clutter is dropped so
-      // the BVH stays structural — audio/tracer rays do not need the 84k-tri
-      // lamp posts or the bicycle frames.
-      const COLLISION_DECOR_RE = /(vespa|trike|bicycle|chair|table|lamp|gutter|cable|curb|bollard|statue|planter|barrel|bag_|_bag|scaffold|door_detail|roofkit|parasol|basket|pot_|vase|cart_|wheel|lantern|awning|cloth|hanging|spindle|debris|bottle|paper|poster|sign_|_sign|leaf|_bush|fern|grass|flower|cress|ivy|vine|cypress|willow|foliage|tree|_trim)/i
-      let totalVerts = 0, totalIdx = 0
-      const baseGeo = new Map<THREE.BufferGeometry, { pos: THREE.BufferAttribute; idx: ArrayLike<number>; matrix: THREE.Matrix4 }>()
-      const collect = (root: THREE.Object3D) => {
-        root.traverse(child => {
-          const mesh = child as THREE.Mesh
-          if (!mesh.isMesh || !mesh.userData.audioOccluder || proxyFound.geo) return
-          const matName = (mesh.material as THREE.Material | undefined)?.name ?? ''
-          if (COLLISION_DECOR_RE.test(mesh.name) || COLLISION_DECOR_RE.test(matName)) return
-          const geo = mesh.geometry as THREE.BufferGeometry
-          if (baseGeo.has(geo)) return
-          const posAttr = geo.getAttribute('position') as THREE.BufferAttribute | undefined
-          if (!posAttr) return
-          const idx = geo.index?.array ?? (() => { const a = new Uint32Array(posAttr.count); for (let i = 0; i < a.length; i++) a[i] = i; return a })()
-          baseGeo.set(geo, { pos: posAttr, idx, matrix: mesh.matrixWorld })
-          totalVerts += posAttr.count
-          totalIdx += idx.length
-        })
+      object.updateMatrixWorld(true)
+      // Collision: the packer joined the whole map into ONE merged mesh, so
+      // that geometry is reused IN PLACE for the MeshBVH — no second
+      // world-space copy of positions/indices (the copy that OOMed on
+      // de_inferno). Built BEFORE chunkMapMeshes splits the source mesh.
+      let collisionGeo: THREE.BufferGeometry | null = null
+      let collisionTris = 0
+      object.traverse(child => {
+        const mesh = child as THREE.Mesh
+        if (!mesh.isMesh) return
+        const geo = mesh.geometry as THREE.BufferGeometry
+        const tris = (geo.index?.count ?? geo.getAttribute('position')?.count ?? 0) / 3
+        if (tris > collisionTris) { collisionTris = tris; collisionGeo = geo }
+      })
+      let collision: THREE.Mesh | null = null
+      if (collisionGeo) {
+        collision = new THREE.Mesh(collisionGeo, new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }))
+        collision.visible = false
+        collision.name = 'map-collision'
+        ;(collisionGeo as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(collisionGeo)
+        collision.raycast = acceleratedRaycast
       }
-      collect(object)
-      const merged = new THREE.BufferGeometry()
-      if (totalVerts > 0) {
-        const positions = new Float32Array(totalVerts * 3)
-        const indices = totalVerts < 65536 ? new Uint16Array(totalIdx) : new Uint32Array(totalIdx)
-        let vOff = 0, iOff = 0
-        const v = new THREE.Vector3()
-        for (const { pos, idx, matrix } of baseGeo.values()) {
-          for (let i = 0; i < pos.count; i++) {
-            v.fromBufferAttribute(pos, i).applyMatrix4(matrix)
-            positions[(vOff + i) * 3] = v.x
-            positions[(vOff + i) * 3 + 1] = v.y
-            positions[(vOff + i) * 3 + 2] = v.z
-          }
-          const use32 = indices instanceof Uint32Array
-          for (let i = 0; i < idx.length; i++) {
-            indices[iOff + i] = use32 ? idx[i] + vOff : (idx[i] as number) + vOff
-          }
-          vOff += pos.count
-          iOff += idx.length
-        }
-        merged.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-        merged.setIndex(new THREE.BufferAttribute(indices, 1))
-      }
-      // DoubleSide: the merged positions keep their export winding, and a
-      // FrontSide BVH lets audio/label rays pass through walls seen from
-      // their back side (leaving through the far wall of a building).
-      const collisionGeo = proxyFound.geo ?? merged
-      const collision = new THREE.Mesh(collisionGeo, new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }))
-      collision.visible = false
-      collision.name = 'map-collision'
-      ;(collisionGeo as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(collisionGeo)
-      collision.raycast = acceleratedRaycast
       api.collisionMesh = collision
-      // Split the joined map meshes into spatial chunks LAST: the collision
-      // merge above keyed vertices by whole-mesh geometry, which chunking
-      // would duplicate. Chunking replaces large meshes with per-cell meshes
-      // that share the source attributes; it also tags detail-only meshes
-      // (MASK material / merged small props) for the per-frame distance cull.
+      // Split the joined map mesh into spatial chunks LAST: every chunk shares
+      // the source attributes and owns only its index buffer, while the
+      // collision mesh above keeps the unsplit geometry alive.
       const chunks = chunkMapMeshes(object)
       // Placed props live outside the map object (they own their own break
       // visibility), so they are tagged for the same pipelines separately:
@@ -1049,8 +974,8 @@ function App() {
       api.detailCullMeshes = propCull.length ? chunks.detail.concat(propCull) : chunks.detail
       // Coarse-grid PVS over the structural chunks (conservative BVH cell
       // occlusion — hides only whole-rooms-behind-walls, never a sightline).
-      api.pvs = new ChunkPvs(collision, chunks.structural)
-      if (propPvs.length) api.pvs.addEntries(propPvs)
+      api.pvs = collision ? new ChunkPvs(collision, chunks.structural) : null
+      if (api.pvs && propPvs.length) api.pvs.addEntries(propPvs)
       object.traverse(o => { o.matrixAutoUpdate = false })
       return object
     }
