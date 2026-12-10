@@ -865,7 +865,13 @@ function App() {
         }
       })
     }
-    if (api.collisionMesh) { api.scene.remove(api.collisionMesh); api.collisionMesh.geometry.dispose(); (api.collisionMesh.material as THREE.Material).dispose(); api.collisionMesh = null }
+    if (api.collisionMesh) {
+      api.scene.remove(api.collisionMesh)
+      ;(api.collisionMesh.geometry as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = undefined
+      api.collisionMesh.geometry.dispose()
+      ;(api.collisionMesh.material as THREE.Material).dispose()
+      api.collisionMesh = null
+    }
     if (api.mesh) { const old=api.mesh;api.scene.remove(old);disposeMap(old);api.mesh = null }
     const oldProps = api.scene.getObjectByName('map-props')
     if (oldProps) { api.scene.remove(oldProps); disposeMap(oldProps) }
@@ -944,20 +950,28 @@ function App() {
       // that geometry is reused IN PLACE for the MeshBVH — no second
       // world-space copy of positions/indices (the copy that OOMed on
       // de_inferno). Built BEFORE chunkMapMeshes splits the source mesh.
-      let collisionGeo: THREE.BufferGeometry | null = null
+      const collisionPick: { geo: THREE.BufferGeometry | null; src: THREE.Mesh | null } = { geo: null, src: null }
       let collisionTris = 0
       object.traverse(child => {
         const mesh = child as THREE.Mesh
         if (!mesh.isMesh) return
         const geo = mesh.geometry as THREE.BufferGeometry
         const tris = (geo.index?.count ?? geo.getAttribute('position')?.count ?? 0) / 3
-        if (tris > collisionTris) { collisionTris = tris; collisionGeo = geo }
+        if (tris > collisionTris) { collisionTris = tris; collisionPick.geo = geo; collisionPick.src = mesh }
       })
       let collision: THREE.Mesh | null = null
-      if (collisionGeo) {
+      if (collisionPick.geo && collisionPick.src) {
+        const collisionGeo = collisionPick.geo
+        const collisionSrc = collisionPick.src
         collision = new THREE.Mesh(collisionGeo, new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }))
         collision.visible = false
         collision.name = 'map-collision'
+        // The source mesh's matrixWorld carries the meshopt quantization
+        // translation/scale; the collision mesh must inherit it or the BVH is
+        // queried in the wrong space.
+        collision.matrixAutoUpdate = false
+        collision.matrix.copy(collisionSrc.matrixWorld)
+        collision.matrixWorld.copy(collisionSrc.matrixWorld)
         ;(collisionGeo as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(collisionGeo)
         collision.raycast = acceleratedRaycast
       }
