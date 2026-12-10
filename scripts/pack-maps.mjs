@@ -8,6 +8,15 @@ import path from 'node:path'
 const EXPORT_ROOT = '/home/r3try/Data/BACKUP/cs2_files/cs2_files_export/maps_raw_glb'
 const OUT_DIR = new URL('../assets/maps/', import.meta.url).pathname
 const SCALE = 39.3701
+// Retake banners / blocker volumes / tool + fog cards that must not be part of
+// the playable map. Extracted from the 1a06547 map-materials dumps.
+const NODRAW = JSON.parse(fs.readFileSync(new URL('./nodraw-meshsets.json', import.meta.url), 'utf8'))
+const RETAKERe = /(^|\.)retake_|_retake_|wrongway|wingman/i
+// The 1a06547 material dumps flatten the mesh name's dot ("....meshset_0" ->
+// "..._meshset_0"); the GLB keeps the dot. Normalise every name to the dump
+// spelling before the lookup.
+const normMeshName = name => name.replace(/\.meshset(?=_\d+$)/, '_meshset')
+const nodrawPrims = (nodraw, name) => nodraw[normMeshName(name)] ?? nodraw[name]
 
 const srgbToLinear = c => {
   const v = c / 255
@@ -99,6 +108,39 @@ for (const mapDir of mapDirs) {
     if (ext.extensionName === KHRMeshQuantization.extensionName || ext.extensionName === EXTMeshoptCompression.extensionName) continue
     ext.dispose()
   }
+
+  // Strip retake banners / tool volumes BEFORE flatten so per-mesh names and
+  // primitive order still match the 1a06547 material dumps.
+  const dropMeshes = new Set()
+  const dropPrims = new Map()
+  const nodraw = NODRAW[map] || {}
+  const seenNodraw = new Set()
+  for (const mesh of root.listMeshes()) {
+    const name = mesh.getName()
+    const prims = nodrawPrims(nodraw, name)
+    if (prims?.length) seenNodraw.add(name)
+    if (RETAKERe.test(name)) { dropMeshes.add(mesh); continue }
+    if (!prims?.length) continue
+    const all = mesh.listPrimitives()
+    const keep = all.filter((_, i) => !prims.includes(i))
+    if (!keep.length) dropMeshes.add(mesh)
+    else dropPrims.set(mesh, new Set(prims))
+  }
+  let droppedPrims = 0
+  for (const [mesh, idx] of dropPrims) {
+    const all = mesh.listPrimitives()
+    for (const i of idx) { all[i].dispose(); droppedPrims++ }
+  }
+  for (const mesh of dropMeshes) {
+    for (const node of root.listNodes()) if (node.getMesh() === mesh) node.dispose()
+    mesh.dispose()
+  }
+  if (dropMeshes.size || droppedPrims) {
+    console.log(`[pack] ${map}: dropped ${dropMeshes.size} retake/nodraw meshes, ${droppedPrims} primitives`)
+  }
+  const seenNodrawNorm = new Set([...seenNodraw].map(normMeshName))
+  const missingNodraw = Object.keys(nodraw).filter(n => !seenNodrawNorm.has(normMeshName(n)))
+  if (missingNodraw.length) console.log(`[pack] ${map}: WARN ${missingNodraw.length} nodraw meshset names not found in GLB, e.g. ${missingNodraw[0]}`)
 
   await doc.transform(flatten())
   const baked = new Set()

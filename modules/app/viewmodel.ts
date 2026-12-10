@@ -332,15 +332,6 @@ export class WeaponViewmodel {
   private pendingThrow: { at: number; name: string } | null = null
   /** Which barrel fires the next dual-wield round (0 = left). */
   private shootParity = 0
-  /** Rapid-fire burst continuation: the game's graph keeps the attack state
-   *  LOOPING while the trigger is held; re-resetting the clip per event only
-   *  ever shows its first frames (choppy at 500+ RPM). While a burst is
-   *  active, `burstLoop` runs LoopRepeat and `burstEndT` is the demo time
-   *  after which, with no further shot, the graph hands back to Idle. */
-  private burstLoop: THREE.AnimationAction | null = null
-  private burstEndT = -1e9
-  private lastShotName: string | null = null
-  private lastShotAt = -1e9
   /** Additive flash sprites parented to each muzzle bone (real CS2 sprites,
    *  scripts/extract-fx.mjs). Shown ~2 frames per loud shot. */
   private flashes: THREE.Sprite[] = []
@@ -730,37 +721,19 @@ export class WeaponViewmodel {
       } else if (ev.kind === 'shot') {
         const anims = this.config.anims ?? {}
         let name = ev.silenced ? (anims.shootSilenced ?? 'shoot') : (anims.shootUnsilenced ?? 'shoot_unsilenced')
-        const act = this.actions[name]
-        const clipDur = act?.getClip().duration ?? 0
-        const since = ev.t - this.lastShotAt
-        // Rapid fire: cadence faster than the clip's cycle and the previous
-        // attack still running — keep THAT clip rolling (LoopRepeat) instead
-        // of restarting. Dual-wield alternates barrels per shot, so matching
-        // on the clip name alone would defeat the burst: match on cadence +
-        // the still-running previous attack, and suppress the parity flip
-        // until the burst ends.
-        const prevAct = this.lastShotName ? this.actions[this.lastShotName] : undefined
-        if (prevAct && clipDur > 0 && since < clipDur * 0.95 && prevAct.isRunning() && prevAct !== act) {
-          prevAct.setLoop(THREE.LoopRepeat, Infinity)
-          this.burstLoop = prevAct
-          this.burstEndT = ev.t + clipDur
-          vmLog('event', `${this.config.label}: shot @t=${ev.t.toFixed(2)} (${ev.silenced ? 'silenced' : 'loud'}${this.config.dualWield ? `, ${this.shootParity === 1 ? 'right' : 'left'} barrel` : ''}) -> ${prevAct.getClip().name} (burst: loop continues)`)
-        } else if (act && clipDur > 0 && this.lastShotName === name && since < clipDur * 0.95 && act.isRunning()) {
-          act.setLoop(THREE.LoopRepeat, Infinity)
-          this.burstLoop = act
-          this.burstEndT = ev.t + clipDur
-          vmLog('event', `${this.config.label}: shot @t=${ev.t.toFixed(2)} (${ev.silenced ? 'silenced' : 'loud'}${this.config.dualWield ? `, ${this.shootParity === 1 ? 'right' : 'left'} barrel` : ''}) -> ${name} (burst: loop continues)`)
-        } else {
-          if (this.config.dualWield && !name.startsWith('shoot_right')) {
-            const right = Object.keys(this.actions).find(k => k.startsWith('shoot_right1'))
-            if (right) name = this.shootParity === 1 ? right : name
-            this.shootParity ^= 1
-          }
-          this.lastShotName = name
-          vmLog('event', `${this.config.label}: shot @t=${ev.t.toFixed(2)} (${ev.silenced ? 'silenced' : 'loud'}${this.config.dualWield ? `, ${this.shootParity === 1 ? 'right' : 'left'} barrel` : ''}) -> ${name}`)
-          this.playState(name)
+        // Dual-wield alternates the left/right barrel clip per shot. Every
+        // other weapon just replays its single attack clip.
+        if (this.config.dualWield && !name.startsWith('shoot_right')) {
+          const right = Object.keys(this.actions).find(k => k.startsWith('shoot_right1'))
+          if (right) name = this.shootParity === 1 ? right : name
+          this.shootParity ^= 1
         }
-        this.lastShotAt = ev.t
+        // Every shot is a fresh attack state: playState() (dur === 0 for
+        // shoot*) stops/reset/plays from frame 0. The old burst-loop shortcut
+        // kept a finishing clip rolling and never rewound action.time, so
+        // rapid or tapped shots were swallowed.
+        vmLog('event', `${this.config.label}: shot @t=${ev.t.toFixed(2)} (${ev.silenced ? 'silenced' : 'loud'}${this.config.dualWield ? `, ${this.shootParity === 1 ? 'right' : 'left'} barrel` : ''}) -> ${name}`)
+        this.playState(name)
         this.fireFlash(ev.t, ev.silenced, ev.item)
 
         if (this.silencer) this.silencer.visible = !!ev.silenced
@@ -838,29 +811,6 @@ export class WeaponViewmodel {
         if (visible) {
           for (const m of this.bodyMeshes) m.visible = true
           this.drawOnce()
-        }
-      }
-    }
-    // Rapid-fire burst end: the looping shoot clip stops when no further
-    // shot arrives within one loop — hand the graph back to Idle exactly
-    // like the finished handler (explicit weight handoff, 0.2 s).
-    if (this.burstLoop && t > this.burstEndT) {
-      const done = this.burstLoop
-      this.burstLoop = null
-      const otherRunning = Object.entries(this.actions).some(([k, a]) => k !== 'idle' && a !== done && a.isRunning())
-      if (!otherRunning) {
-        vmLog('finish', `${this.config.label}: ${done.getClip().name} (burst) -> crossfade back to Idle`)
-        done.setLoop(THREE.LoopOnce, 1)
-        done.stopFading()
-        done.setEffectiveWeight(1)
-        this.tweenWeight(done, 1, 0, 0.2)
-        const idleA = this.actions['idle']
-        if (idleA) {
-          this.killTween(idleA)
-          idleA.stopFading().reset()
-          idleA.setEffectiveWeight(0)
-          idleA.play()
-          this.tweenWeight(idleA, 0, 1, 0.2)
         }
       }
     }
@@ -1011,7 +961,6 @@ export class WeaponViewmodel {
       a.stopFading().setEffectiveWeight(0).stop()
       this.clipTimers.delete(name)
     }
-    this.burstLoop = null
     this.throwReleaseT = null
     const at = this.queue.findIndex(e => e.t > t)
     this.queueIdx = at < 0 ? this.queue.length : at
@@ -1026,8 +975,6 @@ export class WeaponViewmodel {
       elapsed = t - ev.t
       if (ev.kind === 'shot') {
         name = ev.silenced ? (anims.shootSilenced ?? 'shoot') : (anims.shootUnsilenced ?? 'shoot_unsilenced')
-        this.lastShotName = name
-        this.lastShotAt = ev.t
         this.fireFlash(ev.t, ev.silenced, ev.item)
         if (this.silencer) this.silencer.visible = !!ev.silenced
       } else if (ev.kind === 'reload') {
@@ -1050,14 +997,6 @@ export class WeaponViewmodel {
       act.stopFading().reset().setLoop(THREE.LoopOnce, 1).setEffectiveWeight(1).play()
       act.time = elapsed
       if (idle) { this.killTween(idle); idle.stopFading().setEffectiveWeight(0).stop() }
-      if (ev?.kind === 'shot') {
-        const prev = this.queue[this.queueIdx - 2]
-        if (prev && prev.kind === 'shot' && ev.t - prev.t < dur * 0.95) {
-          act.setLoop(THREE.LoopRepeat, Infinity)
-          this.burstLoop = act
-          this.burstEndT = t + (dur - elapsed)
-        }
-      }
       this.lastT = t
       this.mixer.update(0)
       return
@@ -1098,10 +1037,8 @@ export class WeaponViewmodel {
       }
       vmLog('state', `${this.config.label}: -> ${name} (instant, graph owned at weight 1)`)
       this.killTween(a)
-      // A fresh state always replays once — a previous burst may have left
-      // this action on LoopRepeat.
+      // A fresh state always replays once.
       a.setLoop(THREE.LoopOnce, 1)
-      this.burstLoop = null
       a.stopFading().reset().setEffectiveWeight(1).play()
       // Restart the frame-sync cursor so cycle-0 events (WeaponMove1,
       // c4.draw, ButterflyKnife.draw02, …) fire on the first updated frame.

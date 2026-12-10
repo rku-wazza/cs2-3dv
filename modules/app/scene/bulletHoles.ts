@@ -110,9 +110,10 @@ export function spawnBulletHole(
     if (!group || !mats.length) return
     const mesh = pool[nextSlot++ % HOLE_POOL]!
     mesh.material = mats[Math.floor(Math.random() * mats.length)]!
-    // Orient the quad to the wall: look along -normal, then a random roll so
-    // consecutive hits don't tile the same texture rotation.
-    const target = point.clone().addScaledVector(normal, -1)
+    // Mesh.lookAt points +Z at the target, so aim along +normal to make the
+    // FrontSide quad face OUT into the room (not into the wall). Then a random
+    // roll so consecutive hits don't tile the same texture rotation.
+    const target = point.clone().addScaledVector(normal, 1)
     mesh.position.copy(point).addScaledVector(normal, HOLE_OFFSET)
     mesh.up.copy(Math.abs(normal.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0))
     mesh.lookAt(target)

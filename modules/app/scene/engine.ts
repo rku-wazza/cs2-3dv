@@ -270,7 +270,13 @@ function updateTracers(api: SceneApi, runtime: SceneRuntime, t: number) {
       if (tracerHits.length && api.collisionMesh) {
         const hit = tracerHits[0]!
         const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : tracerDirV.clone().negate()
-        const p = hit.point.clone().addScaledVector(tracerDirV, 0.5)
+        // The map renders DoubleSide, so a back-face hit can hand us a normal
+        // pointing into the wall. Flip it toward the incoming ray so the decal
+        // always faces the room.
+        if (n.dot(tracerDirV) > 0) n.negate()
+        // spawnBulletHole already nudges the quad off the surface along the
+        // normal; keep the hit point exact so the hole sits on the wall.
+        const p = hit.point.clone()
         spawnBulletHole(api.scene, p, n, surfaceAtPoint(p.x, -p.z, p.y))
       }
       // CS2 emits NO visible tracer from a silenced USP-S / M4A1-S.

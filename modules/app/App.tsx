@@ -9,7 +9,7 @@ import { radarCalibration, radarPoint } from './mapCalibration'
 import { decodeMsgpack } from './msgpack'
 import { ViewmodelManager, viewmodelRuntime, WEAPON_VIEWMODELS, VIEWMODEL_CAMERA_FOV, type VmMotion } from './viewmodel'
 import { initKTX2, makeGltfLoader } from './viewmodelArms'
-import { loadMapProps } from './scene/mapProps'
+import { loadMapProps, applyPropBreaks, resetPropBreaks } from './scene/mapProps'
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
 import { chunkMapMeshes, ChunkPvs, collectPropCullEntries, collectPropPvsEntries } from './mapChunks'
 import { type SilhouetteRig, makeSilhouetteRig, disposeSilhouetteRig, createSilhouetteMeshes, removeSilhouetteMeshes } from './scene/xray'
@@ -456,6 +456,30 @@ function App() {
   // Markers live in audio/cues.ts (spawn/prune/clear) — App holds the ref.
   const damageMarkersRef=useRef<DamageMarker[]>([])
   useEffect(()=>{sceneApi.current?.invalidate()},[replaySummary,activeRound,selected,time,cameraMode,followId,playing,fpsEnabled,xrayEnabled])
+  // Prop breaks are applied every frame by playback/step.ts only while
+  // playing. While paused/scrubbing that closure is uninstalled, so sync the
+  // break state here against the current clock (and retry until the async
+  // <map-props> overlay has finished loading). Reset only when time moved
+  // backwards or the round changed: breaks are one-way forward, so a forward
+  // scrub just re-applies the timeline.
+  const propSyncRef=useRef<{round:Round|null;t:number}>({round:null,t:-1})
+  useEffect(()=>{
+    if(playing||!activeRound)return
+    let cancelled=false,timer=0,tries=0
+    const sync=()=>{
+      if(cancelled)return
+      const api=sceneApi.current
+      const group=api?.scene.getObjectByName('map-props')
+      if(!group){ if(++tries<=40)timer=window.setTimeout(sync,250); return }
+      const t=timeRef.current,prev=propSyncRef.current
+      if(prev.round!==activeRound||t<prev.t)resetPropBreaks(group)
+      applyPropBreaks(group,activeRound.propBreaks,t)
+      propSyncRef.current={round:activeRound,t}
+      api?.invalidate()
+    }
+    sync()
+    return()=>{cancelled=true;window.clearTimeout(timer)}
+  },[playing,activeRound,time])
   useEffect(()=>{
     const api=sceneApi.current
     if(!api) return
@@ -931,14 +955,42 @@ function App() {
       try {
         propsGroup = await loadMapProps(replaySummary.map, makeGltfLoader)
       } catch (e) { console.warn('[map-props] load failed', e) }
+      // Props ship their original textured GLTF materials. Draw them as clay
+      // too so they match the untextured map: swap every mesh (single or
+      // array) to the same Lambert material, keep the source material name
+      // (isTreeLike reads it), and dispose the replaced materials + textures.
+      if (propsGroup) {
+        const disposed = new Set<THREE.Material>()
+        propsGroup.traverse(child => {
+          const mesh = child as THREE.Mesh
+          if (!mesh.isMesh) return
+          const prev = mesh.material
+          const mats = Array.isArray(prev) ? prev : prev ? [prev] : []
+          for (const m of mats) {
+            if (!m || disposed.has(m)) continue
+            disposed.add(m)
+            for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap'] as const) {
+              ;(m as THREE.MeshStandardMaterial)[key]?.dispose()
+            }
+            m.dispose()
+          }
+          const clay = new THREE.MeshLambertMaterial({ color: 0x9aa0a8, flatShading: true, side: THREE.DoubleSide })
+          // Keep every source material name so isTreeLike() still sees tree
+          // materials (a mesh may carry a material array).
+          clay.name = mats.map(m => m?.name ?? '').filter(Boolean).join(' ')
+          mesh.material = clay
+        })
+      }
       // Untextured world: the packer strips materials/UVs and bakes every
-      // primitive's palette into COLOR_0, so the map is a flat vertex-coloured
-      // surface drawn with MeshBasicMaterial (no lighting bake).
+      // primitive's palette into COLOR_0. Most maps end up near-white, so draw
+      // them as clay lit by engine.ts's hemi + sun instead of an unshaded
+      // MeshBasicMaterial (which flattened walls, floors and corners into a
+      // featureless white blob). flatShading keeps the faceted geometry crisp.
       object.traverse(child => {
         const mesh = child as THREE.Mesh
         if (!mesh.isMesh) return
         const prev = mesh.material
-        mesh.material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })
+        mesh.material = new THREE.MeshLambertMaterial({ color: 0x9aa0a8, vertexColors: true, flatShading: true, side: THREE.DoubleSide })
         if (Array.isArray(prev)) prev.forEach(m => m.dispose())
         else prev?.dispose()
         // Every surface is opaque now: all of it blocks sound and labels.

@@ -62,15 +62,10 @@ export function createPlaybackStep(deps: PlaybackStepDeps): (now: number) => voi
   hudSigRef.current='' // force one render on (re)install so stale sigs never pin a stale HUD
   let last=performance.now(),uiTick=0
   const cursor=initCueCursor(soundCues,damageEffects,timeRef.current)
-  // Breakable prop state: resolve the map-props group lazily (map reloads
-  // rebuild the scene) and restore it on round change so last round's
-  // breaks never leak into the new round.
-  let propsGroup: import('three').Object3D | null | undefined = undefined
-  {
-    const api=sceneApi.current
-    if(api) propsGroup=api.scene.getObjectByName('map-props')??null
-    if(propsGroup) resetPropBreaks(propsGroup)
-  }
+  // Breakable prop state. `undefined` = not resolved yet; NEVER null, because
+  // the props group loads asynchronously with the map. Nulling it here used to
+  // race the load and make the first step() skip applyPropBreaks forever.
+  let propsGroup: import('three').Object3D | undefined
   console.log(`[prop-breaks] round ${activeRound.number ?? '?'}: ${activeRound.propBreaks?.length ?? 0} break events`)
   const watchedDeaths=cameraMode==='pov'&&followId?activeRound.events.filter((event):event is KillEvent=>event.type==='kill'&&event.victimSteamId===followId&&!!event.attackerSteamId).sort((a,b)=>a.t-b.t):[]
   let deathIndex=watchedDeaths.findIndex(event=>event.t>timeRef.current)
@@ -81,7 +76,13 @@ export function createPlaybackStep(deps: PlaybackStepDeps): (now: number) => voi
     if(next>=end){timeRef.current=end;setTime(end);setPlaying(false);return}
     const soughtBackward=current<cursor.lastPlaybackTime-.05
     const soughtForward=current-cursor.lastPlaybackTime>dt*speed+.15
-    if(propsGroup===undefined&&sceneApi.current)propsGroup=sceneApi.current.scene.getObjectByName('map-props')??null
+    // Resolve the props group lazily: the map (and its <map-props> overlay)
+    // may still be loading on the first frames. Once found, restore its
+    // break state before applying this round's break timeline.
+    if(!propsGroup&&sceneApi.current){
+      const found=sceneApi.current.scene.getObjectByName('map-props')
+      if(found){propsGroup=found;resetPropBreaks(propsGroup)}
+    }
     if(soughtBackward||soughtForward){
       reseekCueCursor(cursor,soundCues,damageEffects,current,damageMarkersRef.current)
       if(propsGroup)resetPropBreaks(propsGroup)

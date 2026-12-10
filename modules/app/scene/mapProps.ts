@@ -96,7 +96,7 @@ function qangleRotation(pitchDeg: number, yawDeg: number, rollDeg: number): THRE
 // entity props (89 unique models) that previously cost one draw call per
 // mesh. Merging is safe because the bake bakes into the merged geometry
 // (world-space normals already applied).
-const DYNAMIC_MODEL_RE = /break|_remainder|window|glass|vent|shutter|pane|door|screen|awning|flag|banner|graffiti|chalice|vase|jar|jug|bottle|cup|plate|bowl|pizza|food|watermelon|pumpkin|melon|chicken|bird|fish|bread|cheese|apple|orange/i
+const DYNAMIC_MODEL_RE = /break|_remainder|window|glass|vent|shutter|pane|door|screen|awning|flag|banner|graffiti|wall_hole|pot|chalice|vase|jar|jug|bottle|cup|plate|bowl|pizza|food|watermelon|pumpkin|melon|chicken|bird|fish|bread|cheese|apple|orange/i
 // prop_physics_multiplayer / prop_dynamic cover most of the scenery on
 // Inferno (507 + 113 of the 666 placed entities): they CAN be moved by the
 // physics engine but never are in a demo replay, so they are batched. Only
@@ -141,6 +141,10 @@ export async function loadMapProps(
   if (!list.length) return null
   const group = new THREE.Group()
   group.name = 'map-props'
+  // Keep every entity placement (including statically batched scenery) so
+  // break diagnostics can report the true nearest prop, not just the dynamic
+  // instances that applyPropBreaks can hide.
+  group.userData.propInstances = list
   const loader = makeGltfLoader()
   let loaded = 0
   let warned = false
@@ -255,6 +259,11 @@ export async function loadMapProps(
       const im = new THREE.InstancedMesh(geo, mat, entries.length)
       im.name = 'prop-inst:' + (mat.name || 'material')
       im.castShadow = im.receiveShadow = false
+      // Instances start with _remainder copies scaled to zero; the bounding
+      // sphere computed below therefore does not cover their revealed size,
+      // so Three's frustum test could cull the whole batch once a remainder
+      // appears. These batches are few and small — skip frustum culling.
+      im.frustumCulled = false
       const base: THREE.Matrix4[] = []
       for (let k = 0; k < entries.length; k++) {
         const d = entries[k]
@@ -293,8 +302,12 @@ export async function loadMapProps(
 // panel's break never hides its neighbours. Remainders sit ±32 game units
 // from their breakable panel's origin (the jagged top corners of the pane),
 // so they get their own, larger reveal radius.
-const GAME_BREAK_RADIUS = 16
-const REMAINDER_REVEAL_RADIUS = 40
+const GAME_BREAK_RADIUS = 36
+const REMAINDER_REVEAL_RADIUS = 48
+// Break events already checked for a match (matched or not) — keeps the
+// diagnostic scan to one pass per event per round. Cleared by reset.
+const checkedBreakEvents = new Set<string>()
+const breakKey = (b: PropBreak) => `${b.t}|${b.x}|${b.y}|${b.z}`
 
 /** Apply the breaks at or before playback time `t` (seconds since round
  * freeze start): breakable panels HIDE, their broken-state *_remainder
@@ -329,6 +342,7 @@ export function applyPropBreaks(group: THREE.Object3D | null, breaks: PropBreak[
  * backwards): panels visible, remainder pieces hidden. */
 export function resetPropBreaks(group: THREE.Object3D | null) {
   if (!group) return
+  checkedBreakEvents.clear()
   resetInstancedBreaks(group)
   for (const root of group.children) {
     root.visible = (root.userData as { remainder?: boolean }).remainder !== true
@@ -362,6 +376,32 @@ function applyInstancedBreaks(group: THREE.Object3D, breaks: PropBreak[], t: num
     }
   }
   for (const m of dirty) m.instanceMatrix.needsUpdate = true
+  // Diagnose break events that never matched a prop: log the nearest prop
+  // distance once so a radius/coordinate mismatch is visible in the console.
+  // Scan ALL placements, not just the instanced ones — breakables batched as
+  // static scenery still count as a coordinate match.
+  const all = (group.userData as { propInstances?: MapPropInstance[] }).propInstances ?? []
+  for (const b of breaks) {
+    if (b.t > t) continue
+    const key = breakKey(b)
+    if (checkedBreakEvents.has(key)) continue
+    checkedBreakEvents.add(key)
+    let nearest2 = Infinity
+    let nearestModel = '(none)'
+    for (const e of all) {
+      if (e.model.includes('_remainder')) continue
+      const dx = b.x - e.game[0]
+      const dy = b.y - e.game[1]
+      const dz = b.z - e.game[2]
+      const d2 = dx * dx + dy * dy + dz * dz
+      if (d2 < nearest2) { nearest2 = d2; nearestModel = e.model }
+    }
+    if (nearest2 > GAME_BREAK_RADIUS * GAME_BREAK_RADIUS) {
+      console.log(`[prop-breaks] UNMATCHED @t=${b.t} (${b.x},${b.y},${b.z}) nearest ${nearestModel} ${Math.sqrt(nearest2).toFixed(1)}u > ${GAME_BREAK_RADIUS}u`)
+    } else {
+      console.log(`[prop-breaks] event @t=${b.t} (${b.x},${b.y},${b.z}) -> ${nearestModel} ${Math.sqrt(nearest2).toFixed(1)}u`)
+    }
+  }
 }
 
 function resetInstancedBreaks(group: THREE.Object3D) {
