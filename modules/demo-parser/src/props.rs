@@ -1,6 +1,33 @@
 //! Low-level readers over Source 2 entities, game rules, teams and game events.
 
 use source2_demo::prelude::*;
+use std::cell::Cell;
+
+thread_local! {
+    /// Cached entity index of the CCSGameRulesProxy. `get_by_class_name` walks
+    /// every entity in the demo, and the collector reads the game rules several
+    /// times per tick (win status, pause state, warmup flag, round reason).
+    /// Resolving the proxy once and re-validating the cached index turns those
+    /// repeated full scans into O(1) lookups.
+    static GAMERULES_INDEX: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// The CCSGameRulesProxy entity, resolved through the cached index.
+fn gamerules_entity<'a>(ctx: &'a Context) -> Option<&'a Entity> {
+    if let Some(idx) = GAMERULES_INDEX.with(|c| c.get()) {
+        if let Ok(e) = ctx.entities().get_by_index(idx) {
+            if e.class().name() == "CCSGameRulesProxy" {
+                return Some(e);
+            }
+        }
+    }
+    let e = ctx
+        .entities()
+        .iter()
+        .find(|e| e.class().name() == "CCSGameRulesProxy")?;
+    GAMERULES_INDEX.with(|c| c.set(Some(e.index() as usize)));
+    Some(e)
+}
 
 pub(crate) fn side_of(team: i32) -> Option<&'static str> {
     match team {
@@ -143,7 +170,7 @@ pub(crate) fn pawn_yaw(e: &Entity) -> f64 {
 
 /// Reads an i32 property from the game rules (CCSGameRulesProxy entity).
 pub(crate) fn gamerules_i32(ctx: &Context, name: &str) -> Option<i32> {
-    let proxy = ctx.entities().get_by_class_name("CCSGameRulesProxy").ok()?;
+    let proxy = gamerules_entity(ctx)?;
     match proxy.get_property(name) {
         Ok(FieldValue::Signed32(v)) => Some(*v),
         Ok(FieldValue::Unsigned32(v)) => Some(*v as i32),
@@ -196,7 +223,7 @@ pub(crate) fn team_names(ctx: &Context) -> (String, String) {
 /// in warmup). A tactical timeout reports the side that called it; an admin or
 /// technical pause (match waiting for resume) reports no side.
 pub(crate) fn pause_state(ctx: &Context) -> Option<(&'static str, Option<String>)> {
-    let proxy = ctx.entities().get_by_class_name("CCSGameRulesProxy").ok()?;
+    let proxy = gamerules_entity(ctx)?;
     let flag = |name: &str| {
         matches!(
             proxy.get_property(name),
@@ -219,9 +246,9 @@ pub(crate) fn pause_state(ctx: &Context) -> Option<(&'static str, Option<String>
 
 /// Whether the game is in the warmup period.
 pub(crate) fn in_warmup(ctx: &Context) -> bool {
-    let proxy = match ctx.entities().get_by_class_name("CCSGameRulesProxy") {
-        Ok(p) => p,
-        Err(_) => return false,
+    let proxy = match gamerules_entity(ctx) {
+        Some(p) => p,
+        None => return false,
     };
     matches!(
         proxy.get_property("m_pGameRules.m_bWarmupPeriod"),

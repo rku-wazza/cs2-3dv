@@ -18,7 +18,9 @@ tauri-build = { version = "2", features = [] }
 # already-compressed GLB/KTX2/MP3 data) inside a single-threaded macro — the
 # ~50-minute stall in every cold build, for ~2% size savings on incompressible
 # data. 'wry' must be listed explicitly once defaults are off.
-tauri = { version = "2", default-features = false, features = ["wry", "image-png"] }
+# 'devtools' keeps the web inspector in debug builds so the browser console
+# (where the [prop-breaks] diagnostics go) can be opened with a right-click.
+tauri = { version = "2", default-features = false, features = ["wry", "image-png", "devtools"] }
 cs2-demo-parser = { package = "cs2-demo-parser-wasm", path = "../modules/demo-parser", default-features = false }
 rfd = "0.15"
 serde_json = "1"
@@ -46,6 +48,32 @@ custom-protocol = ["tauri/custom-protocol"]
 # the rebuild after a frontend-only change is a small incremental pass.
 [profile.release]
 incremental = true
+
+# Dev/debug builds run the parser at opt-level 0 by default, which turns a
+# 200 MB demo into minutes of CPU. Optimize only the parse stack (the parser
+# crate and the source2-demo engine under it) so debug builds parse at close to
+# release speed, while the app crate itself stays unoptimized for fast rebuilds.
+[profile.dev.package.cs2-demo-parser-wasm]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.source2-demo]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.source2-demo-protobufs]
+opt-level = 3
+
+[profile.dev.package.snap]
+opt-level = 3
+
+[profile.dev.package.hashbrown]
+opt-level = 3
+
+[profile.dev.package.rustc-hash]
+opt-level = 3
 
 # The app crate is glue code (IPC, windows, cache): compiling it at opt-level 3
 # peaked rustc at ~3.7 GB and got OOM-killed on the 7.8 GB machine. opt-level 2

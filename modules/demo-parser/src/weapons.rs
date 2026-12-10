@@ -219,6 +219,19 @@ pub(crate) fn is_utility_weapon(weapon: &str) -> bool {
 }
 
 /// Grenade type from the in-flight projectile entity class.
+/// Whether an entity class is something a player can hold (weapon, knife,
+/// grenade, C4) or a grenade projectile. The per-frame entity pass uses this to
+/// skip the map's props before touching any property.
+pub(crate) fn is_item_class(class: &str) -> bool {
+    class.contains("Weapon")
+        || class.contains("Grenade")
+        || class.contains("Knife")
+        || class.starts_with("CItem")
+        || class == "CC4"
+        || class.starts_with("CPlantedC4")
+        || class.ends_with("Projectile")
+}
+
 pub(crate) fn proj_kind(class: &str) -> Option<GrenadeKind> {
     match class {
         "CSmokeGrenadeProjectile" => Some(GrenadeKind::Smoke),

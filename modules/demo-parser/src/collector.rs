@@ -787,6 +787,13 @@ impl Collector {
         let mut c4_seen = false;
         for e in ctx.entities().iter() {
             let cls = e.class().name();
+            // Everything below is about entities a player can hold: weapons,
+            // knives, grenades, C4 and the grenade projectiles. Skipping the
+            // map's other entities up front avoids a property lookup and a
+            // classname lowercase per entity, on every sampled frame.
+            if !is_item_class(cls) {
+                continue;
+            }
             // Inspect edges first: every held item (weapon, knife, C4,
             // grenades) carries m_bInspectPending; it flips true the tick the
             // player presses the inspect key and stays true until the
