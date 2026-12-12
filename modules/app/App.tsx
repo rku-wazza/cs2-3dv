@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { crosshairDrawing, decodeCrosshair, fitCrosshair } from '@setposgg/cs2-crosshair'
 import { crosshairToCanvas } from '@setposgg/cs2-crosshair/renderers'
 import type { Replay, ReplaySummary, Round, RoundMeta, GrenadePath, PlayerState, PlayerMotion, PlayerConnectionEvent, KillEvent, MotionFrame, GameEvent, ThrowIndexEntry, BombKeyframe, PlayerMeta } from './schema'
@@ -41,6 +40,102 @@ type TauriInvoke=(cmd:string,args?:unknown)=>Promise<unknown>
 import { DemoAudio, gunSoundCue, grenadeSoundCue, footstepCue, jumpCue, landCue, handlingCues, c4PlantCue, c4PlantedCue, c4BeepSchedule, c4DefuseCue, c4ExplosionCue, weaponSoundevent, killSoundCue, setAudioMap } from './demoAudio'
 import type { Side } from './schema'
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
+
+// ---- Baked CS2 lightmaps ----------------------------------------------------
+// scripts/extract-lightmaps.py packs the VPK's baked lighting into two WebPs:
+//   <map>.irradiance.webp  1024² diffuse GI, HDR scale 4.0, gamma 1/2.2
+//   <map>.shadows.webp     2048² shadow mask (1 = occluded, 0 = direct sun)
+// Both are stored unflipped and share the world meshes' TEXCOORD_1 (uv1)
+// lightmap atlas, so they load with flipY = false.
+type MapLightmaps = { irr: THREE.Texture; shd: THREE.Texture }
+
+async function loadMapLightmaps(map: string): Promise<MapLightmaps | null> {
+  const loader = new THREE.TextureLoader()
+  const [irrResult, shdResult] = await Promise.allSettled([
+    loader.loadAsync(`/maps/${map}.irradiance.webp`),
+    loader.loadAsync(`/maps/${map}.shadows.webp`),
+  ])
+  if (irrResult.status === 'rejected' || shdResult.status === 'rejected') {
+    if (irrResult.status === 'fulfilled') irrResult.value.dispose()
+    if (shdResult.status === 'fulfilled') shdResult.value.dispose()
+    console.warn(`[lightmaps] Failed to load baked atlases for ${map}; using dynamic lighting`,
+      irrResult.status === 'rejected' ? irrResult.reason : shdResult.status === 'rejected' ? shdResult.reason : undefined)
+    return null
+  }
+  const irr = irrResult.value
+  const shd = shdResult.value
+  try {
+    // glTF lightmap UVs have v = 0 at the top row of the atlas.
+    irr.flipY = false; irr.channel = 1; irr.colorSpace = THREE.SRGBColorSpace
+    irr.minFilter = THREE.LinearFilter; irr.magFilter = THREE.LinearFilter
+    irr.generateMipmaps = false; irr.anisotropy = 4; irr.needsUpdate = true
+    shd.flipY = false; shd.channel = 1; shd.colorSpace = THREE.NoColorSpace
+    shd.minFilter = THREE.LinearFilter; shd.magFilter = THREE.LinearFilter
+    shd.generateMipmaps = false; shd.anisotropy = 4; shd.needsUpdate = true
+    return { irr, shd }
+  } catch (error) {
+    irr.dispose()
+    shd.dispose()
+    console.warn(`[lightmaps] Failed to configure baked atlases for ${map}; using dynamic lighting`, error)
+    return null
+  }
+}
+
+// Placeholder 1×1 scalar maps contain no useful per-pixel material data. With
+// no environment map, smooth metallic surfaces can only reflect a black void.
+function stabilizePbrWithoutEnvironment(material: THREE.Material): void {
+  const pbr = material as THREE.MeshStandardMaterial
+  if (!pbr.isMeshStandardMaterial) return
+  const isTinyTexture = (texture: THREE.Texture | null): boolean => {
+    if (!texture) return false
+    const image = texture.image as { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number; data?: { width?: number; height?: number } } | undefined
+    const width = image?.width ?? image?.naturalWidth ?? image?.data?.width
+    const height = image?.height ?? image?.naturalHeight ?? image?.data?.height
+    return width !== undefined && height !== undefined && width <= 2 && height <= 2
+  }
+  let changed = false
+  if (isTinyTexture(pbr.roughnessMap)) { pbr.roughnessMap = null; changed = true }
+  if (isTinyTexture(pbr.metalnessMap)) { pbr.metalnessMap = null; changed = true }
+  if (!pbr.envMap && !pbr.metalnessMap && pbr.metalness > 0.25) {
+    pbr.metalness = 0.25
+    changed = true
+  }
+  if (pbr.roughness < 0.45) { pbr.roughness = 0.45; changed = true }
+  if (changed) pbr.needsUpdate = true
+}
+
+// Patch the installed Three.js chunks (0.187): the world's indirect diffuse
+// comes from the irradiance atlas instead of the hemisphere light, the sun is
+// masked by the baked shadow term, and IBL radiance is dimmed in dark spots so
+// interiors do not mirror the outdoor sky.
+function makeLightmappedMaterial(src: THREE.Material, lm: MapLightmaps): THREE.Material {
+  const m = (src as THREE.MeshStandardMaterial).clone()
+  m.lightMap = lm.irr
+  m.lightMapIntensity = 4.0 * Math.PI // compensates for the atlas's 4x HDR downscale and Lambert's 1/PI
+  const begin = THREE.ShaderChunk.lights_fragment_begin
+    .replace(
+      'vec3 geometryPosition = - vViewPosition;',
+      `// White atlas texels are occluded; invert to get direct-sun visibility.
+	float cs2SunVisibility = 1.0 - texture2D( cs2Shadows, vLightMapUv ).r;
+	float cs2Ambient = clamp( dot( texture2D( lightMap, vLightMapUv ).rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) + ( 1.0 - cs2SunVisibility ) * 0.5, 0.04, 1.0 );
+	vec3 geometryPosition = - vViewPosition;`)
+    .replace(
+      'getDirectionalLightInfo( directionalLight, directLight );',
+      'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= cs2SunVisibility;')
+    .replace(
+      'irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );',
+      'irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal ) * 0.0;')
+  const maps = THREE.ShaderChunk.lights_fragment_maps
+    .replace('radiance += iblRadiance;', 'radiance += iblRadiance * cs2Ambient;')
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.cs2Shadows = { value: lm.shd }
+    shader.fragmentShader = `uniform sampler2D cs2Shadows;\n${shader.fragmentShader}`
+      .replace('#include <lights_fragment_begin>', begin)
+      .replace('#include <lights_fragment_maps>', maps)
+  }
+  m.customProgramCacheKey = () => 'cs2-lightmap-v2'
+  return m
+}
 
 type HudPlayerState = PlayerState & { disconnected?: boolean }
 // Per-player viewmodel settings (steamId -> fov + offsets), refilled whenever
@@ -831,7 +926,7 @@ function App() {
       if(event.code==='Space'||key===' '){event.preventDefault();event.stopPropagation();releaseFocus();if(!event.repeat)togglePlayback();return}
       if(key==='f'){event.preventDefault();event.stopPropagation();releaseFocus();if(!event.repeat)void toggleFullscreen();return}
       if(key==='x'){event.preventDefault();event.stopPropagation();releaseFocus();if(!event.repeat){setXrayEnabled(v=>!v);clearLabelOcclusion()}return}
-      if(cameraMode==='free'&&['w','a','s','d','shift'].includes(key)){movementKeys.current.add(key);event.preventDefault();event.stopPropagation();return}
+      if(cameraMode==='free'&&['w','a','s','d','shift'].includes(key)){if(!movementKeys.current.has(key)){movementKeys.current.add(key);sceneApi.current?.invalidate()}event.preventDefault();event.stopPropagation();return}
       if(key==='arrowup'||key==='arrowdown'){event.preventDefault();event.stopPropagation();releaseFocus();const rt=runtimeRef.current;const list=(replaySummary?.players??[]).filter(p=>samplePlayers(rt.round,rt.timeRef.current).find(s=>s.steamId===p.steamId)?.alive);if(list.length){const cur=list.findIndex(p=>p.steamId===followId);const next=cur<0?0:(cur+(key==='arrowup'?1:-1)+list.length)%list.length;setFollowId(list[next].steamId);if(cameraMode!=='pov')setCameraMode('pov')}}
       else if(key==='arrowleft'||key==='arrowright'){event.preventDefault();event.stopPropagation();releaseFocus();if(event.shiftKey)changeRound(key==='arrowleft'?-1:1);else seekTo(Math.max(0,Math.min(roundEnd,timeRef.current+(key==='arrowleft'?-5:5))))}
       else if(key===','){event.preventDefault();event.stopPropagation();releaseFocus();stepFrame(-1)}
@@ -898,6 +993,9 @@ function App() {
         }
       })
     }
+    // Baked lightmaps of the map being loaded here; the effect's cleanup frees
+    // them (lightMap textures are not released by disposeMap).
+    let lightmapTex: MapLightmaps | null = null
     if (api.collisionMesh) {
       api.scene.remove(api.collisionMesh)
       ;(api.collisionMesh.geometry as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = undefined
@@ -917,7 +1015,17 @@ function App() {
     // the chunk/PVS/detail pipelines.
     let propsGroup: THREE.Group | null = null
     const finishMap = (object: THREE.Object3D) => {
-      if (cancelled) { disposeMap(object); api.collisionMesh?.geometry.dispose(); return }
+      if (cancelled) {
+        disposeMap(object)
+        if (propsGroup) disposeMap(propsGroup)
+        if (api.collisionMesh) {
+          ;(api.collisionMesh.geometry as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = undefined
+          api.collisionMesh.geometry.dispose()
+          ;(api.collisionMesh.material as THREE.Material).dispose()
+          api.collisionMesh = null
+        }
+        return
+      }
       api.scene.add(object)
       api.mesh = object
       if (propsGroup) api.scene.add(propsGroup)
@@ -932,14 +1040,9 @@ function App() {
         api.camera.far = far; api.camera.updateProjectionMatrix()
         api.vmCamera.far = far; api.vmCamera.updateProjectionMatrix()
       }
-      // Pre-compile shader programs for both passes NOW (map load + splash
-      // warmup done): without this, the first shot of a firefight pays the
-      // program-link stall. compile() walks material variants only — cheap
-      // against a built scene, and a no-op for already-compiled programs.
-      try {
-        api.renderer.compile(api.scene, api.camera)
-        api.renderer.compile(api.vmScene, api.vmCamera)
-      } catch (e) { console.warn('shader warmup failed', e) }
+      // Avoid synchronous shader compilation here: a PBR map can add hundreds
+      // of material programs, stalling or crashing WebKitGTK/Mesa on 8 GB hosts.
+      // Let Three.js compile visible programs lazily during normal rendering.
       api.invalidate()
     }
     // Packed .glb first (scripts/pack-maps.mjs — viewer-space coordinates
@@ -964,20 +1067,40 @@ function App() {
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
         hasMaterials = mats.some(m => !!m && (!!m.name || !!(m as THREE.MeshStandardMaterial).map))
       })
+      // With no scene.environment, tiny source metal/roughness maps can turn
+      // reflective props and world materials into black void reflections.
+      // Drop placeholder maps and keep their PBR response readable under hemi + sun.
+      if (hasMaterials) {
+        const seenMaterials = new Set<THREE.Material>()
+        object.traverse(child => {
+          const mesh = child as THREE.Mesh
+          if (!mesh.isMesh) return
+          const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+          for (const material of materials) {
+            if (!material || seenMaterials.has(material)) continue
+            seenMaterials.add(material)
+            stabilizePbrWithoutEnvironment(material)
+          }
+        })
+      }
+      // Baked CS2 lightmaps (1024² irradiance + 2048² sun shadow, packed by
+      // scripts/extract-lightmaps.py). Absent for clay maps and for maps that
+      // were never baked: those keep the hemi + sun lighting below.
+      const lightmaps = hasMaterials ? await loadMapLightmaps(replaySummary.map) : null
+      lightmapTex = lightmaps
+      if (cancelled) {
+        lightmapTex?.irr.dispose(); lightmapTex?.shd.dispose(); lightmapTex = null
+        return object
+      }
       // Real sky (equirect env_sky from the VPK) instead of the flat slate
       // slab that used to sit behind every outdoor sightline.
       void loadMapSky(replaySummary.map).then(tex => {
         if (!tex) return
+        if (cancelled) { tex.dispose(); return }
         api.scene.background = tex
         api.scene.backgroundIntensity = 1
-        // PBR materials need an env map for their specular/glass response;
-        // the clay maps use Lambert and sample no environment at all.
-        if (hasMaterials) {
-          api.scene.environment = tex
-          api.scene.environmentIntensity = 0.55
-        } else {
-          api.scene.environment = null
-        }
+        // Keep the equirectangular sky as a background only. Assigning it as
+        // scene.environment triggers PMREM generation and broad PBR sampling.
         api.invalidate()
       })
       // Packed sun (scene extras.sun, written by pack-maps.mjs from the map's
@@ -990,12 +1113,16 @@ function App() {
         // glTF directional intensity is illuminance (lux, ~2049 for CS2 noon).
         // three.js wants a unitless factor; 2049 / 800 ≈ 2.56 matches the
         // engine default 2.3 and keeps the arena readable.
-        api.sun.intensity = THREE.MathUtils.clamp((sunData.intensity ?? 2049) / 800, 0.5, 5)
+        api.sun.intensity = lightmaps ? 3.0 * Math.PI : THREE.MathUtils.clamp((sunData.intensity ?? 2049) / 800, 0.5, 5)
         api.sunDefaults = { color: 0xffe5c4, intensity: 2.3, position: new THREE.Vector3(-700, 1500, 800) }
       }
       try {
         propsGroup = await loadMapProps(replaySummary.map, makeGltfLoader)
       } catch (e) { console.warn('[map-props] load failed', e) }
+      if (cancelled) {
+        if (propsGroup) disposeMap(propsGroup)
+        return object
+      }
       // Props ship their original textured GLTF materials. Draw them as clay
       // too so they match the untextured map: swap every mesh (single or
       // array) to the same Lambert material, keep the source material name
@@ -1007,6 +1134,7 @@ function App() {
           const mesh = child as THREE.Mesh
           if (!mesh.isMesh) return
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+          for (const material of mats) if (material) stabilizePbrWithoutEnvironment(material)
           const transparent = mats.some(m => !!m && m.transparent)
           if (transparent) {
             for (const m of mats) if (m) { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -1 }
@@ -1035,6 +1163,32 @@ function App() {
           clay.name = mats.map(m => m?.name ?? '').filter(Boolean).join(' ')
           mesh.material = clay
         })
+      }
+      // Baked lightmaps on the world meshes that carry the UV1 atlas. Props,
+      // decals and collision hulls have no UV1, so they keep their own
+      // materials and stay lit by the hemi + sun (a material built for
+      // uv1 sampled on a mesh without it would read garbage).
+      if (lightmaps) {
+        const variants = new Map<THREE.Material, THREE.Material>()
+        object.traverse(child => {
+          const mesh = child as THREE.Mesh
+          if (!mesh.isMesh || !mesh.geometry?.getAttribute('uv1')) return
+          const isArray = Array.isArray(mesh.material)
+          const mats = (isArray ? mesh.material : [mesh.material]) as THREE.Material[]
+          const mapped = mats.map(m => {
+            if (!m || !(m as THREE.MeshStandardMaterial).isMeshStandardMaterial) return m
+            let variant = variants.get(m)
+            if (!variant) { variant = makeLightmappedMaterial(m, lightmaps); variants.set(m, variant) }
+            return variant
+          })
+          mesh.material = isArray ? mapped : mapped[0]
+        })
+        // The irradiance atlas drives the indirect light now; the hemisphere
+        // only fills meshes without a lightmap. ACES keeps the (now much
+        // brighter) baked HDR end tones from clipping.
+        api.hemi.intensity = 1.1
+        api.renderer.toneMapping = THREE.ACESFilmicToneMapping
+        api.renderer.toneMappingExposure = 1.0
       }
       // Untextured world: the packer strips materials/UVs and bakes every
       // primitive's palette into COLOR_0. Most maps end up near-white, so draw
@@ -1078,54 +1232,88 @@ function App() {
         // only the largest mesh covered a single material (and so single
         // walls) — every other material's floor/wall let rays through.
         object.updateMatrixWorld(true)
-        const parts: THREE.BufferGeometry[] = []
-        const matrices: THREE.Matrix4[] = []
-        object.traverse(child => {
-          const mesh = child as THREE.Mesh
-          if (!mesh.isMesh || !mesh.geometry) return
-          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-          if (mats.some(m => !!m && m.transparent)) return // decals/glass never occlude
+        const yieldToRender = () => new Promise<void>(resolve => setTimeout(resolve, 0))
+        // Traverse in short slices instead of retaining geometry/matrix arrays
+        // alongside the final collision buffers. A second pass copies each
+        // opaque mesh directly into those buffers in world space.
+        const visitOpaqueMeshes = async (visit: (mesh: THREE.Mesh) => void | Promise<void>) => {
+          const stack: THREE.Object3D[] = [object]
+          let visited = 0
+          while (stack.length) {
+            const child = stack.pop()!
+            const mesh = child as THREE.Mesh
+            if (mesh.isMesh && mesh.geometry) {
+              const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+              if (!mats.some(m => !!m && m.transparent)) {
+                const geo = mesh.geometry as THREE.BufferGeometry
+                if (geo.getAttribute('position')) await visit(mesh)
+                if (cancelled) return false
+              }
+            }
+            for (let i = child.children.length - 1; i >= 0; i--) stack.push(child.children[i])
+            if (++visited % 128 === 0) {
+              await yieldToRender()
+              if (cancelled) return false
+            }
+          }
+          return !cancelled
+        }
+        let vertexTotal = 0, indexTotal = 0, meshCount = 0
+        const counted = await visitOpaqueMeshes(mesh => {
           const geo = mesh.geometry as THREE.BufferGeometry
-          if (!geo.getAttribute('position')) return
-          parts.push(geo); matrices.push(mesh.matrixWorld)
+          const pos = geo.getAttribute('position')
+          vertexTotal += pos.count
+          indexTotal += geo.index?.count ?? pos.count
+          meshCount++
         })
-        if (parts.length) {
+        if (counted && meshCount) {
           // One flat copy in world space. A weld pass here looked attractive
           // but measured only ~10 MB saved (750k of 1.52M vertices are
           // shared) for a 750k-entry key map, so the plain copy stays.
-          let vertexTotal = 0, indexTotal = 0
-          for (let p = 0; p < parts.length; p++) {
-            const pos = parts[p].getAttribute('position')
-            vertexTotal += pos.count
-            indexTotal += parts[p].index?.count ?? pos.count
-          }
-          const merged = new Float32Array(vertexTotal * 3)
-          const indices = vertexTotal > 65535 ? new Uint32Array(indexTotal) : new Uint16Array(indexTotal)
+          let merged: Float32Array | null = new Float32Array(vertexTotal * 3)
+          let indices: Uint32Array | Uint16Array | null = vertexTotal > 65535 ? new Uint32Array(indexTotal) : new Uint16Array(indexTotal)
           const v3 = new THREE.Vector3()
-          let vOff = 0, iOff = 0
-          for (let p = 0; p < parts.length; p++) {
-            const geo = parts[p], mat = matrices[p]
+          let vOff = 0, iOff = 0, copiedVertices = 0
+          const copied = await visitOpaqueMeshes(async mesh => {
+            const geo = mesh.geometry as THREE.BufferGeometry
             const pos = geo.getAttribute('position')
+            const mat = mesh.matrixWorld
             for (let i = 0; i < pos.count; i++) {
               v3.fromBufferAttribute(pos as THREE.BufferAttribute, i).applyMatrix4(mat)
               const o = (vOff + i) * 3
-              merged[o] = v3.x; merged[o + 1] = v3.y; merged[o + 2] = v3.z
+              merged![o] = v3.x; merged![o + 1] = v3.y; merged![o + 2] = v3.z
+              if ((i & 0xffff) === 0xffff) {
+                await yieldToRender()
+                if (cancelled) return
+              }
             }
             const idx = geo.index
-            if (idx) for (let i = 0; i < idx.count; i++) indices[iOff + i] = idx.getX(i) + vOff
-            else for (let i = 0; i < pos.count; i++) indices[iOff + i] = vOff + i
+            if (idx) for (let i = 0; i < idx.count; i++) indices![iOff + i] = idx.getX(i) + vOff
+            else for (let i = 0; i < pos.count; i++) indices![iOff + i] = vOff + i
             vOff += pos.count; iOff += idx?.count ?? pos.count
+            copiedVertices += pos.count
+            if (copiedVertices >= 250000) {
+              copiedVertices = 0
+              await yieldToRender()
+            }
+          })
+          if (!copied) {
+            merged = null; indices = null
+            return object
           }
           const mergedGeo = new THREE.BufferGeometry()
           mergedGeo.setAttribute('position', new THREE.BufferAttribute(merged, 3))
           mergedGeo.setIndex(new THREE.BufferAttribute(indices, 1))
+          merged = null; indices = null
           collision = new THREE.Mesh(mergedGeo, new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }))
           collision.visible = false
           collision.name = 'map-collision'
           collision.matrixAutoUpdate = false
           collision.geometry.computeBoundingSphere()
           collision.geometry.computeBoundingBox()
-          ;(mergedGeo as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(mergedGeo)
+          await yieldToRender()
+          if (cancelled) { collision.geometry.dispose(); collision = null; return object }
+          ;(mergedGeo as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(mergedGeo, { targetLeafSize: 32 })
           collision.raycast = acceleratedRaycast
         }
       } else {
@@ -1172,7 +1360,8 @@ function App() {
       object.traverse(o => { o.matrixAutoUpdate = false })
       return object
     }
-    loadGlb().then(finishMap).catch(() => {
+    loadGlb().then(finishMap).catch(glbError => {
+      if (cancelled) return
       const src = `/maps/${replaySummary.map}.mesh.bin.gz`
       void fetch(src).then(async response => {
       if (!response.ok) throw new Error('No 3D map asset')
@@ -1199,10 +1388,18 @@ function App() {
       const map = new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})); map.frustumCulled=true
       map.raycast = acceleratedRaycast
       finishMap(map)
-    }).catch(() => { /* Keep a navigable scene and the 2D minimap if no geometry exists for this map. */ })
+    }).catch(error => {
+      console.warn(`[map] Failed to load geometry for ${replaySummary.map}; keeping the 2D minimap`, { glbError, error })
+    })
     })
     return () => {
       cancelled=true
+      // Baked lightmaps belong to this map: drop their GPU copies and put the
+      // lighting back to the clay/hemi defaults the next map expects.
+      lightmapTex?.irr.dispose(); lightmapTex?.shd.dispose(); lightmapTex = null
+      api.hemi.intensity = 2.1
+      api.renderer.toneMapping = THREE.NoToneMapping
+      api.renderer.toneMappingExposure = 1
       // Restore the engine's sun defaults so a following map does not inherit
       // this map's direction/colour. Textures are freed by disposeMap.
       const defaults = api.sunDefaults

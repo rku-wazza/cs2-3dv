@@ -656,6 +656,17 @@ fn main() {
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_plugin_macos_fps::init());
     builder
+        .on_window_event(|window, event| {
+            if window.label() == "splash" {
+                if let tauri::WindowEvent::CloseRequested { .. } = event {
+                    let main = window.app_handle().get_webview_window("main");
+                    if main.as_ref().is_some_and(|main| !main.is_visible().unwrap_or(false)) {
+                        log_line("splash closed before startup completed; exiting app");
+                        window.app_handle().exit(0);
+                    }
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![audio_log, cache_read_summary, cache_read_round, demo_cache_key, pick_demo_file, demo_file_info, parse_demo_path, parse_progress, parse_cancel, parse_wait])
         .register_uri_scheme_protocol("web", |_ctx, request| {
             serve_web_file(request.uri().path())

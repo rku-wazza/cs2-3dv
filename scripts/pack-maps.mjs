@@ -1,11 +1,10 @@
 import { NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS, KHRMeshQuantization, EXTMeshoptCompression } from '@gltf-transform/extensions'
-import { dedup, prune, flatten, join, weld, transformMesh, clearNodeTransform, meshopt, getBounds, textureCompress } from '@gltf-transform/functions'
+import { dedup, prune, flatten, join, weld, transformMesh, clearNodeTransform, meshopt, getBounds, compressTexture, listTextureSlots } from '@gltf-transform/functions'
 import { MeshoptEncoder } from 'meshoptimizer'
 import sharp from 'sharp'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 
 const EXPORT_ROOT = '/home/r3try/Data/BACKUP/cs2_files/cs2_files_export/maps_raw_glb'
@@ -38,7 +37,9 @@ const PROP_TABLE = (() => {
 })()
 const CS2_FILES = '/home/r3try/Data/BACKUP/cs2_files'
 const CLI = '/home/r3try/source2viewer-cli/Source2Viewer-CLI'
-const GI_ROOT = '/tmp/cs2_gi'
+const PACK_TMP_ROOT = new URL('../.pack-tmp/', import.meta.url).pathname
+let RUN_TMP_ROOT
+let GI_ROOT
 
 const srgbToLinear = c => {
   const v = c / 255
@@ -127,7 +128,7 @@ function writeGameTree(map) {
 }
 
 function exportTexturedGlb(map, csgo) {
-  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), `pack-${map}-`))
+  const outDir = fs.mkdtempSync(path.join(RUN_TMP_ROOT, `pack-${map}-`))
   const cliArgs = [
     '-i', path.join(csgo, 'maps', `${map}.vpk`),
     '-f', `maps/${map}/world.vwrld_c`,
@@ -224,7 +225,11 @@ function normalizeNormals(root) {
   }
 }
 
-for (const map of mapNames) {
+try {
+  fs.mkdirSync(PACK_TMP_ROOT, { recursive: true })
+  RUN_TMP_ROOT = fs.mkdtempSync(path.join(PACK_TMP_ROOT, 'run-'))
+  GI_ROOT = path.join(RUN_TMP_ROOT, 'cs2_gi')
+  for (const map of mapNames) {
   const out = path.join(OUT_DIR, `${map}.glb`)
   const textured = TEXTURED.has(map)
   let src = path.join(EXPORT_ROOT, map, `${map}.glb`)
@@ -350,7 +355,7 @@ for (const map of mapNames) {
     // vertex streams are trimmed: POSITION/NORMAL/TANGENT/UV0/UV1/COLOR_0 stay.
     for (const mesh of root.listMeshes()) {
       for (const prim of mesh.listPrimitives()) {
-        for (const name of ['_COLOR_0', '_TEXCOORD_4', 'TEXCOORD_2', 'TEXCOORD_3', 'JOINTS_0', 'WEIGHTS_0']) {
+        for (const name of ['_COLOR_0', '_TEXCOORD_4', 'TEXCOORD_2', 'TEXCOORD_3', 'TANGENT', 'JOINTS_0', 'WEIGHTS_0']) {
           prim.setAttribute(name, null)
         }
       }
@@ -400,43 +405,51 @@ for (const map of mapNames) {
   }
 
   if (textured) {
-    // Placeholder detachment: a 1x1 default AO/normal turns every material
-    // into a 4-texture bind for no gain. A normal slot that actually holds the
-    // *_rough_ map (4carz1024_glass) is the exporter's wrong slot mapping.
+    // Keep scalar roughness and VMAT-authored metalness, but remove all data
+    // texture bindings. glTF defaults metallicFactor to 1, which makes the
+    // diffuse response vanish, so missing VMAT metalness must default to 0.
     let detached = 0
-    const empty = new Set()
+    let metallicMaterials = 0
     for (const mat of root.listMaterials()) {
-      for (const [label, get, set] of [
-        ['occlusion', 'getOcclusionTexture', 'setOcclusionTexture'],
-        ['normal', 'getNormalTexture', 'setNormalTexture'],
-        ['metallicRoughness', 'getMetallicRoughnessTexture', 'setMetallicRoughnessTexture'],
+      const vmatMetalness = mat.getExtras()?.vmat?.FloatParams?.g_flMetalness
+      const metalness = typeof vmatMetalness === 'number' && Number.isFinite(vmatMetalness)
+        ? Math.max(0, Math.min(1, vmatMetalness))
+        : 0
+      mat.setMetallicFactor(metalness)
+      if (metalness > 0) metallicMaterials++
+
+      for (const [get, set] of [
+        ['getNormalTexture', 'setNormalTexture'],
+        ['getMetallicRoughnessTexture', 'setMetallicRoughnessTexture'],
+        ['getOcclusionTexture', 'setOcclusionTexture'],
       ]) {
-        const tex = mat[get]()
-        if (!tex) continue
-        const roughAsNormal = label === 'normal' && /_rough_/i.test(tex.getName() ?? '')
-        if (isPlaceholder(tex) || roughAsNormal) {
-          mat[set](null)
-          empty.add(tex)
-          detached++
-        }
+        if (!mat[get]()) continue
+        mat[set](null)
+        detached++
       }
     }
-    for (const tex of empty) tex.dispose()
-    if (detached) console.log(`[pack] ${map}: detached ${detached} placeholder/mismatched texture slots (${empty.size} textures)`)
+    console.log(`[pack] ${map}: set VMAT metallic factors on ${root.listMaterials().length} materials (${metallicMaterials} metallic); stripped ${detached} normal/metallicRoughness/occlusion texture slots`)
 
-    const before = root.listTextures().length
-    await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', quality: 82, resize: [1024, 1024] }))
-    console.log(`[pack] ${map}: compressed ${root.listTextures().length} textures to WebP (was ${before})`)
+    const textures = root.listTextures()
+    let retainedTextures = 0
+    for (const tex of textures) {
+      const slots = listTextureSlots(tex)
+      if (!slots.some(slot => slot === 'baseColorTexture' || slot === 'emissiveTexture')) continue
+      await compressTexture(tex, { encoder: sharp, targetFormat: 'webp', quality: 82, effort: 6, resize: [256, 256] })
+      retainedTextures++
+    }
+    console.log(`[pack] ${map}: compressed ${retainedTextures} baseColor/emissive textures to WebP q82, max 256x256`)
   }
 
   await doc.transform(
     weld({ tolerance: 0.0001 }),
     join({ keepNamed: false }),
     dedup(),
-    // Unused vertex buffers are dropped (the old `keepAttributes: true` kept
-    // TANGENT/UV1 on every primitive, which only bloated RAM: the shader
-    // derives tangents when the material has no normal map).
-    prune({ keepLeaves: false }),
+    // Unused vertex buffers are dropped, except on textured maps: TEXCOORD_1
+    // is the baked CS2 lightmap atlas that App.tsx samples, and prune cannot
+    // see that it is used (no material references it). TANGENT was stripped
+    // from textured primitives above because their normal maps are removed.
+    prune({ keepLeaves: false, keepAttributes: textured }),
     meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
   )
 
@@ -457,5 +470,10 @@ for (const map of mapNames) {
   console.log(`[pack]   viewer-space bounds min [${bbox.min.map(v => v.toFixed(0)).join(',')}] max [${bbox.max.map(v => v.toFixed(0)).join(',')}]`)
   if (temp) fs.rmSync(temp.outDir, { recursive: true, force: true })
 }
-fs.rmSync(GI_ROOT, { recursive: true, force: true })
 console.log('[pack] done')
+} finally {
+  if (RUN_TMP_ROOT) fs.rmSync(RUN_TMP_ROOT, { recursive: true, force: true })
+  try { fs.rmdirSync(PACK_TMP_ROOT) } catch (error) {
+    if (error.code !== 'ENOTEMPTY' && error.code !== 'ENOENT') throw error
+  }
+}
