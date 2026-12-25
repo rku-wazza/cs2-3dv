@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import tempfile
 
-root = Path(__file__).resolve().parent.parent
+root = Path(__file__).resolve().parent.parent.parent
 bundle_dir = root / "src-tauri/target/release/bundle/appimage"
 destination = root / "CS2-Demo-Viewer-x86_64.AppImage"
 # Newer linuxdeploy ignores the deprecated $OUTPUT variable and names the

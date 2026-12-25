@@ -9,7 +9,7 @@
     "preview": "vite preview --host 127.0.0.1",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",
-    "desktop:appimage": "tauri build --bundles appimage && python3 scripts/finalize-appimage.py"
+    "desktop:appimage": "tauri build --bundles appimage && python3 dev/scripts/finalize-appimage.py"
   },
   "dependencies": {
     "@setposgg/cs2-crosshair": "^0.2.0",

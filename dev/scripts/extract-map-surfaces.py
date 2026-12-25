@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Extract CS2 physics-surface footstep data from the map export.
 
-    python3 scripts/extract-map-surfaces.py [<map> ...]
+    python3 dev/scripts/extract-map-surfaces.py [<map> ...]
 
 Input:  <export>/maps/<map>/world_physics.vmdl  (text KV3 model doc listing
         one PhysicsHullFile per collision hull, each with its surface_prop)

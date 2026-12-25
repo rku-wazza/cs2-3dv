@@ -8,7 +8,7 @@
 // every packed map GLB. This script lists them so they can be exported
 // from the VPKs and placed by modules/app/scene/mapProps.ts.
 //
-// Usage: node scripts/extract-props.mjs [outDir]
+// Usage: node dev/scripts/extract-props.mjs [outDir]
 // Writes <outDir>/<map>.json and prints a summary.
 import fs from 'node:fs'
 import path from 'node:path'

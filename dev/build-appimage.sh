@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Build the CS2 Demo Viewer AppImage.
-# Run it from a terminal:  ./build-appimage.sh
+# Run it from the project root:  ./dev/build-appimage.sh
 # The finished AppImage is placed in this folder as: CS2-Demo-Viewer-x86_64.AppImage
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 
 echo "==> [1/4] Checking dependencies"
 pnpm install
@@ -143,7 +143,7 @@ ARCH=x86_64 "$LINUXDEPLOY" --appimage-extract-and-run \
     --output appimage
 
 echo "==> [4/4] Finalizing (Type 2 marker + copy to project root)"
-python3 scripts/finalize-appimage.py
+python3 dev/scripts/finalize-appimage.py
 
 echo
 echo "Done! Your app is here: $(pwd)/CS2-Demo-Viewer-x86_64.AppImage"

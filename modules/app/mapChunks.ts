@@ -9,17 +9,16 @@ import { acceleratedRaycast } from 'three-mesh-bvh'
 // splitting it only multiplied draw calls). Cells merge into one remainder
 // mesh per source when small, so draw calls stay bounded while frustum
 // culling finally rejects whole cells.
-const MAP_CHUNK_SIZE = 1500
-// Thresholds tuned for the balanced-power profile: aggressive splitting
-// (3500 tris) reached ~272 world draw calls for a frustum-cull win that
-// didn't pay for the extra +80 calls, so only the largest map-spanning
-// meshes split and cells merge harder (measured ~180-200 calls on
-// de_mirage at representative POVs).
+const MAP_CHUNK_SIZE = 1000
+// Thresholds tuned for the balanced-power profile: 1000u cells keep chunk
+// bounds small enough for PVS to test and hide (the old 1500u cells produced
+// 145 chunks over the 1800u PVS maxDim limit, i.e. ~397k triangles that could
+// never be culled), while the 6500-tri merge floor keeps draw calls bounded.
 const MAP_CHUNK_MIN_TRIS = 12000
 const MAP_CHUNK_MIN_SPAN = 2000
 // Cells below this triangle count merge into ONE remainder mesh per source
 // mesh instead of emitting another draw call each.
-const MAP_CHUNK_MIN_CELL_TRIS = 5000
+const MAP_CHUNK_MIN_CELL_TRIS = 6500
 
 // Detail-only distance culling: ONLY explicit vegetation / small-prop mesh
 // names are dropped past this radius from the camera. Name matching is
@@ -220,13 +219,20 @@ export function chunkMapMeshes(root: THREE.Object3D): ChunkMapResult {
     }
     parent.remove(mesh)
     // Dense cells become individual cullable chunks; sparse leftovers merge
-    // into ONE remainder mesh per source so draw calls stay bounded.
-    const remainder: number[] = []
-    for (const indices of buckets.values()) {
+    // into 2x2-cell remainder groups per source. A single whole-map remainder
+    // spanned up to 6000u and could never pass PVS maxDim, so its triangles
+    // were permanently uncullable; 2x2 groups stay within ~2000-2500u.
+    const remainder = new Map<number, number[]>()
+    for (const [key, indices] of buckets) {
       if (indices.length / 3 >= MAP_CHUNK_MIN_CELL_TRIS) emit(indices)
-      else for (const i of indices) remainder.push(i)
+      else {
+        const skey = (((key >> 16) >> 1) << 16) | ((key & 0xffff) >> 1)
+        let list = remainder.get(skey)
+        if (!list) { list = []; remainder.set(skey, list) }
+        for (const i of indices) list.push(i)
+      }
     }
-    if (remainder.length) emit(remainder)
+    for (const indices of remainder.values()) emit(indices)
   }
   return { detail, structural }
 }
@@ -291,43 +297,127 @@ const PVS_CELL_X = 256
 const PVS_CELL_Y = 160
 const PVS_CELL_Z = 256
 const PVS_MIN_DIST = 900
-const PVS_MAX_DIM = 1800
+// Large merged shells (sky walls, whole archways, long exterior walls) span
+// many sightlines: one visible sample point from an eye inside the cell was
+// enough to pop them under the old 2800u cap. Keep anything over 1200u visible.
+const PVS_MAX_DIM = 1200
 const PVS_MARGIN = 96
-const PVS_REEVAL_DIST = 80
-const PVS_BUDGET_MS = 1.5
+const PVS_BUDGET_MS = 1.8
+const PVS_MAX_CELLS = 64
+// Bump when the cell grid, ray tables or hide rules change: it is part of the
+// IndexedDB cache key, so stale solved cells stop matching.
+export const PVS_CACHE_VERSION = 2
 
 const pvsDir = new THREE.Vector3()
 const pvsEye = new THREE.Vector3()
 const pvsTarget = new THREE.Vector3()
-const pvsTmp = new THREE.Vector3()
 const pvsCenter = new THREE.Vector3()
 const pvsHits: THREE.Intersection[] = []
-// (origin offsets, target points) are module-constant tables.
-const PVS_ORIGIN_OFFSETS: [number, number, number][] = []
-for (const ox of [-40, 0, 40]) for (const oy of [-20, 0, 20]) for (const oz of [-40, 0, 40]) PVS_ORIGIN_OFFSETS.push([ox, oy, oz])
+// Eye-independent ray tables: a solved cell depends only on (cx, cy, cz).
+// Origins cover the FULL 256x160x256 cell: a 3x3x3 grid at ±112u X/Z and
+// ±64u Y (center, 8 corners, 6 face centers, 12 edge centers). A narrower
+// neighborhood let a wall that blocks the eye be blocked from the cell's
+// origins too, hiding a visible chunk (false cull at A-Site -> Jungle).
+// Candidates that probe as solid (inside a floor/wall) are skipped.
+const PVS_MAX_ORIGINS = 27
+const PVS_ORIGIN_CANDIDATES: [number, number, number][] = []
+for (const oy of [-64, 0, 64]) for (const ox of [-112, 0, 112]) for (const oz of [-112, 0, 112]) PVS_ORIGIN_CANDIDATES.push([ox, oy, oz])
+// 15 coarse targets per chunk: 8 box corners (inset 2%) + 6 face centers +
+// the box centre. Face centers close the gap where a ray slipped past a thin
+// wall between corners and hid a visible chunk.
 const PVS_TARGETS: [number, number, number][] = []
-for (const sx of [-1, 0, 1]) for (const sy of [-1, 0, 1]) for (const sz of [-1, 0, 1]) {
-  if (sx === 0 && sy === 0 && sz === 0) continue
-  if (sx * sy === 0 && sy * sz === 0 && sx * sz === 0) PVS_TARGETS.push([sx, sy, sz]) // 6 face centers
-  if (sx !== 0 && sy !== 0 && sz !== 0) PVS_TARGETS.push([sx, sy, sz]) // 8 corners
+for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) PVS_TARGETS.push([sx, sy, sz])
+for (const [sx, sy, sz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) PVS_TARGETS.push([sx, sy, sz])
+PVS_TARGETS.push([0, 0, 0])
+
+type PvsCell = {
+  key: string
+  done: boolean
+  /** World-space centre of the 256x160x256 cell (all origins derive from it). */
+  center: THREE.Vector3
+  /** Indices into ChunkPvs.entries of the chunks this cell hides. */
+  hidden: Set<number>
+  /** Remaining entry indices to test (popped from the end). */
+  queue: number[]
+  origins: THREE.Vector3[]
+  cursor: { entry: number; phase: 0 | 1; index: number } | null
 }
-PVS_TARGETS.push([0, 0, 0]) // box center — 15 targets total
+
+// Surface samples of a 2..3 division grid: n=2 → 8 corners, n=3 → 26 surface
+// points (all 27 grid points except the interior center). Keeps dense phase
+// to <= 26 rays from ONE origin instead of 108.
+const PVS_DENSE_FRACTIONS: Record<number, [number, number, number][]> = {}
+function denseFractions(n: number): [number, number, number][] {
+  let out = PVS_DENSE_FRACTIONS[n]
+  if (out) return out
+  out = PVS_DENSE_FRACTIONS[n] = []
+  for (let ix = 0; ix < n; ix++) for (let iy = 0; iy < n; iy++) for (let iz = 0; iz < n; iz++) {
+    const interior = ix > 0 && ix < n - 1 && iy > 0 && iy < n - 1 && iz > 0 && iz < n - 1
+    if (interior) continue
+    out.push([ix / (n - 1), iy / (n - 1), iz / (n - 1)])
+  }
+  return out
+}
+
+/** Stable tag for a prop-PVS entry set (part of the PVS cache key). */
+export function propPvsTag(entries: PvsEntry[]): string {
+  let h = 0x811c9dc5
+  for (const entry of entries) {
+    const pos = entry.mesh.geometry.getAttribute('position')
+    const s = `${entry.mesh.name}:${pos ? pos.count : 0}:${entry.maxDim.toFixed(1)}`
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) }
+  }
+  return `${entries.length}-${(h >>> 0).toString(36)}`
+}
 
 export class ChunkPvs {
   private raycaster = new THREE.Raycaster()
-  private cells = new Map<string, { done: boolean; framesWorked?: number; evalEye: THREE.Vector3; hidden: Set<THREE.Mesh>; queue: PvsEntry[]; origins: THREE.Vector3[] }>()
+  private cells = new Map<string, PvsCell>()
   private appliedKey: string | null = null
+  /** Called once per newly solved cell with its key and hidden entry indices. */
+  onSolved: ((key: string, hidden: number[]) => void) | null = null
+
+  constructor(private collision: THREE.Object3D, private entries: PvsEntry[]) {
+    this.raycaster.firstHitOnly = true
+  }
+
+  get entryCount(): number {
+    return this.entries.length
+  }
 
   /** Restore every hidden mesh (used by benchmark harnesses for reference
    *  frames; harmless to call during normal playback). */
   showAll() {
     const prev = this.appliedKey ? this.cells.get(this.appliedKey) : undefined
-    if (prev) for (const mesh of prev.hidden) mesh.visible = true
+    if (prev) this.setHiddenVisible(prev, true)
     this.appliedKey = null
   }
 
-  constructor(private collision: THREE.Object3D, private entries: PvsEntry[]) {
-    this.raycaster.firstHitOnly = true
+  private setHiddenVisible(cell: PvsCell, visible: boolean) {
+    for (const index of cell.hidden) {
+      const entry = this.entries[index]
+      if (entry) entry.mesh.visible = visible
+    }
+  }
+
+  private cellKey(px: number, py: number, pz: number): string {
+    return `${Math.floor(px / PVS_CELL_X)},${Math.floor(py / PVS_CELL_Y)},${Math.floor(pz / PVS_CELL_Z)}`
+  }
+
+  private newCell(key: string, ix: number, iy: number, iz: number): PvsCell {
+    return {
+      key,
+      done: false,
+      center: new THREE.Vector3((ix + 0.5) * PVS_CELL_X, (iy + 0.5) * PVS_CELL_Y, (iz + 0.5) * PVS_CELL_Z),
+      hidden: new Set(),
+      queue: [],
+      origins: [],
+      cursor: null,
+    }
+  }
+
+  private notifySolved(cell: PvsCell) {
+    this.onSolved?.(cell.key, [...cell.hidden])
   }
 
   /** Blocked = the nearest collision hit sits ≥ PVS_MARGIN before the target
@@ -345,138 +435,167 @@ export class ChunkPvs {
     return hits.length > 0 && hits[0].distance < rayDist - PVS_MARGIN
   }
 
-  /** Phase 1: coarse 15-point test (8 corners + 6 face centers + center,
-   *  inset 2%) from every surviving origin; any open ray → visible. */
-  private occludedCoarse(entry: PvsEntry, origins: THREE.Vector3[]): boolean {
+  /** Resumable occluded test with a hard frame deadline. Returns true
+   *  (occluded), false (visible) or null (aborted at deadline; cursor kept
+   *  so the next frame continues from the same ray).
+   *  Phase 1: coarse 15-point test from every surviving origin.
+   *  Phase 2: dense surface grid (8 or 26 rays) from ONE nearest origin.
+   *  Use Infinity as the deadline to solve without a frame budget. */
+  private testEntry(entryIndex: number, cell: PvsCell, deadline: number): boolean | null {
+    const cursor = cell.cursor!
+    const origins = cell.origins
+    const entry = this.entries[entryIndex]
     const box = entry.box
-    for (const origin of origins) {
-      pvsEye.copy(origin)
-      for (const [tx, ty, tz] of PVS_TARGETS) {
+    let cast = false
+    const overBudget = () => { if (!cast) return false; return performance.now() >= deadline }
+    if (cursor.phase === 0) {
+      const perOrigin = PVS_TARGETS.length
+      const total = origins.length * perOrigin
+      while (cursor.index < total) {
+        if (overBudget()) return null
+        const i = cursor.index
+        pvsEye.copy(origins[Math.floor(i / perOrigin)])
+        const [tx, ty, tz] = PVS_TARGETS[i % perOrigin]
         pvsTarget.set(
           box.min.x + (box.max.x - box.min.x) * (0.5 + 0.48 * tx),
           box.min.y + (box.max.y - box.min.y) * (0.5 + 0.48 * ty),
           box.min.z + (box.max.z - box.min.z) * (0.5 + 0.48 * tz))
-        if (!this.rayBlocked(pvsTarget)) return false
+        cast = true
+        if (!this.rayBlocked(pvsTarget)) { cursor.index = i + 1; return false }
+        cursor.index = i + 1
       }
+      cursor.phase = 1
+      cursor.index = 0
     }
-    return true
-  }
-
-  /** Phase 2: dense face grid (~256u spacing, 2..4 divisions per axis, max
-   *  96 targets) from the 4 origins nearest the chunk. Skipped for small
-   *  chunks (maxDim < 400u — the coarse grid already samples them finely
-   *  relative to their size, and dense would only burn the cell budget). */
-  private occludedDense(entry: PvsEntry, origins: THREE.Vector3[]): boolean {
     if (entry.maxDim < 400) return true
-    const box = entry.box
-    const size = box.getSize(pvsTmp)
     const center = box.getCenter(pvsCenter)
-    const sorted = origins.length <= 4 ? origins : [...origins].sort((a, b) => a.distanceToSquared(center) - b.distanceToSquared(center)).slice(0, 4)
-    const nx = Math.min(4, Math.max(2, Math.ceil(size.x / 256)))
-    const ny = Math.min(4, Math.max(2, Math.ceil(size.y / 256)))
-    const nz = Math.min(4, Math.max(2, Math.ceil(size.z / 256)))
-    for (const axis of [0, 1, 2]) {
-      const n = axis === 0 ? nx : axis === 1 ? ny : nz
-      for (let side = 0; side < 2; side++) {
-        for (let a = 0; a < n; a++) {
-          for (let b = 0; b < n; b++) {
-            const u = (a + 0.5) / n, w = (b + 0.5) / n
-            if (axis === 0) pvsTarget.set(side ? box.max.x : box.min.x, box.min.y + u * size.y, box.min.z + w * size.z)
-            else if (axis === 1) pvsTarget.set(box.min.x + u * size.x, side ? box.max.y : box.min.y, box.min.z + w * size.z)
-            else pvsTarget.set(box.min.x + u * size.x, box.min.y + w * size.y, side ? box.max.z : box.min.z)
-            for (const origin of sorted) {
-              pvsEye.copy(origin)
-              if (!this.rayBlocked(pvsTarget)) return false // any open ray → visible
-            }
-          }
-        }
-      }
+    let nearest = origins[0]
+    let best = nearest.distanceToSquared(center)
+    for (let i = 1; i < origins.length; i++) {
+      const d = origins[i].distanceToSquared(center)
+      if (d < best) { best = d; nearest = origins[i] }
+    }
+    pvsEye.copy(nearest)
+    const fractions = denseFractions(entry.maxDim > 700 ? 3 : 2)
+    while (cursor.index < fractions.length) {
+      if (overBudget()) return null
+      const [fx, fy, fz] = fractions[cursor.index]
+      pvsTarget.set(
+        box.min.x + (box.max.x - box.min.x) * fx,
+        box.min.y + (box.max.y - box.min.y) * fy,
+        box.min.z + (box.max.z - box.min.z) * fz)
+      cast = true
+      const blocked = this.rayBlocked(pvsTarget)
+      cursor.index++
+      if (!blocked) return false
     }
     return true
   }
 
-  private occluded(entry: PvsEntry, origins: THREE.Vector3[]): boolean {
-    return this.occludedCoarse(entry, origins) && this.occludedDense(entry, origins)
-  }
-
-  /** Build (or rebuild) a cell's origin neighborhood + cull queue around a
-   *  TRUE eye position. The 256u grid bounds the cache; evaluation always
-   *  starts from where the camera actually is, so a larger grid costs cache
-   *  identity only, never eye accuracy. */
-  private seedCell(cell: NonNullable<ReturnType<ChunkPvs['cells']['get']>>, ex: number, ey: number, ez: number) {
+  /** Build (or rebuild) a cell's origin neighborhood + cull queue around the
+   *  CELL CENTER (never the camera eye): a solved cell depends only on
+   *  (cx, cy, cz), so it can be pre-warmed and cached across sessions. */
+  private seedCell(cell: PvsCell) {
     const origins: THREE.Vector3[] = []
-    for (const [ox, oy, oz] of PVS_ORIGIN_OFFSETS) {
-      const origin = new THREE.Vector3(ex + ox, ey + oy, ez + oz)
-      // Discard if inside solid geometry: down/up/side probes must find
-      // open space within ~8u around the origin.
-      let inside = false
-      for (const dir of [[0, -1, 0], [0, 1, 0], [1, 0, 0]]) {
+    for (const [ox, oy, oz] of PVS_ORIGIN_CANDIDATES) {
+      if (origins.length >= PVS_MAX_ORIGINS) break
+      const origin = new THREE.Vector3(cell.center.x + ox, cell.center.y + oy, cell.center.z + oz)
+      // Discard only if the origin is enclosed by solid geometry on ALL six
+      // axis directions within ~24u (inside a wall/prop shell). A point in
+      // open air near a floor or wall has at least one open direction and
+      // must stay: rejecting it left too few origins and caused false hides.
+      let enclosed = 0
+      for (const dir of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
         pvsEye.copy(origin)
         pvsDir.set(dir[0], dir[1], dir[2])
         this.raycaster.set(pvsEye, pvsDir)
-        this.raycaster.far = 8
+        this.raycaster.far = 24
         pvsHits.length = 0
         const hits = this.raycaster.intersectObject(this.collision, false, pvsHits)
         this.raycaster.far = Infinity
-        if (hits.length > 0 && hits[0].distance < 8) { inside = true; break }
+        if (hits.length > 0 && hits[0].distance < 24) enclosed++
       }
-      if (!inside) origins.push(origin)
+      if (enclosed < 6) origins.push(origin)
     }
     cell.origins = origins
     cell.queue.length = 0
+    cell.cursor = null
     if (origins.length >= 3) {
-      for (const entry of this.entries) {
+      for (let i = 0; i < this.entries.length; i++) {
+        const entry = this.entries[i]
         if (entry.maxDim > PVS_MAX_DIM) continue // wide floors/skywalls: never cull
-        // Box-distance near guard: a chunk whose BOX reaches the eye is
-        // never tested (floors under the camera).
-        if (entry.box.distanceToPoint(pvsTmp.set(ex, ey, ez)) <= PVS_MIN_DIST) continue
-        cell.queue.push(entry)
+        // Box-distance near guard: a chunk whose BOX reaches the cell center
+        // is never tested (floors under the camera).
+        if (entry.box.distanceToPoint(cell.center) <= PVS_MIN_DIST) continue
+        cell.queue.push(i)
       }
     }
   }
 
+  /** Solve a seeded cell completely (no frame budget). */
+  private solveCell(cell: PvsCell) {
+    if (cell.origins.length >= 3) {
+      while (cell.queue.length) {
+        const entryIndex = cell.queue[cell.queue.length - 1]
+        if (!cell.cursor || cell.cursor.entry !== entryIndex) cell.cursor = { entry: entryIndex, phase: 0, index: 0 }
+        const result = this.testEntry(entryIndex, cell, Infinity)
+        if (result === null) break // defensive: Infinity never aborts
+        if (result) cell.hidden.add(entryIndex)
+        cell.queue.pop()
+        cell.cursor = null
+      }
+    }
+    cell.done = true
+    cell.cursor = null
+    this.notifySolved(cell)
+  }
+
   update(px: number, py: number, pz: number) {
-    const key = `${Math.floor(px / PVS_CELL_X)},${Math.floor(py / PVS_CELL_Y)},${Math.floor(pz / PVS_CELL_Z)}`
+    const key = this.cellKey(px, py, pz)
     let cell = this.cells.get(key)
     if (!cell) {
-      cell = { done: false, hidden: new Set(), queue: [], origins: [], framesWorked: 0, evalEye: new THREE.Vector3(px, py, pz) }
-      this.seedCell(cell, px, py, pz)
+      const ix = Math.floor(px / PVS_CELL_X), iy = Math.floor(py / PVS_CELL_Y), iz = Math.floor(pz / PVS_CELL_Z)
+      cell = this.newCell(key, ix, iy, iz)
+      this.seedCell(cell)
       this.cells.set(key, cell)
-    } else if (cell.done && cell.evalEye.distanceToSquared(pvsTmp.set(px, py, pz)) > PVS_REEVAL_DIST * PVS_REEVAL_DIST) {
-      // The camera drifted deep into the cell since this set was evaluated:
-      // re-evaluate from the true position (cheap — dense is capped and the
-      // cold-cell guard converges a rebuild in 1-3 frames).
-      for (const mesh of cell.hidden) mesh.visible = true
-      cell.hidden.clear()
-      cell.done = false
-      cell.framesWorked = 0
-      cell.evalEye.set(px, py, pz)
-      this.seedCell(cell, px, py, pz)
+    } else {
+      // Mark as most recently used.
+      this.cells.delete(key)
+      this.cells.set(key, cell)
     }
-    if (!cell.done && cell.origins.length >= 3) {
-      // Cold-cell finish guard: a fresh cell gets a one-time larger budget
-      // (4x) for its first 3 frames so it converges in 1-3 frames instead of
-      // trickling at 1.5 ms for 20+ — while trickling, the map stays fully
-      // visible (showAll) the whole time and moving players never see the
-      // culling kick in.
-      const budget = (cell.framesWorked = (cell.framesWorked ?? 0) + 1) <= 3 ? PVS_BUDGET_MS * 4 : PVS_BUDGET_MS
-      const t0 = performance.now()
-      while (cell.queue.length) {
-        const entry = cell.queue[cell.queue.length - 1]
-        if (this.occluded(entry, cell.origins)) cell.hidden.add(entry.mesh)
-        cell.queue.pop()
-        if (performance.now() - t0 > budget) break
+    if (!cell.done) {
+      if (cell.origins.length >= 3) {
+        // Hard per-frame deadline passed into the ray tests themselves: an
+        // entry that runs out of time aborts mid-test, stays queued (cursor
+        // resumes next frame) and the loop stops immediately.
+        const deadline = performance.now() + PVS_BUDGET_MS
+        while (cell.queue.length) {
+          const entryIndex = cell.queue[cell.queue.length - 1]
+          if (!cell.cursor || cell.cursor.entry !== entryIndex) cell.cursor = { entry: entryIndex, phase: 0, index: 0 }
+          const result = this.testEntry(entryIndex, cell, deadline)
+          if (result === null) break // stays on queue; resume next frame
+          if (result) cell.hidden.add(entryIndex)
+          cell.queue.pop()
+          cell.cursor = null
+        }
+        if (!cell.queue.length) { cell.done = true; cell.cursor = null; this.notifySolved(cell) }
+      } else {
+        cell.done = true // too few valid origins: never hide
+        this.notifySolved(cell)
       }
-      if (!cell.queue.length) cell.done = true
-    } else if (!cell.done) cell.done = true // too few valid origins: never hide
-    // Apply only when the completed hidden set changes — moving within a
-    // cell (or building a new one) keeps the previous state untouched.
-    if (cell.done && this.appliedKey !== key) {
-      const prev = this.appliedKey ? this.cells.get(this.appliedKey) : undefined
-      if (prev) for (const mesh of prev.hidden) mesh.visible = true
-      for (const mesh of cell.hidden) mesh.visible = false
-      this.appliedKey = key
-    } else if (!cell.done && this.appliedKey !== null && this.appliedKey !== key) {
+    }
+    // Apply when the active cell changes; re-apply the active cell's set too
+    // (addEntries invalidates it and a later solve can add hidden entries).
+    if (cell.done) {
+      if (this.appliedKey !== key) {
+        const prev = this.appliedKey ? this.cells.get(this.appliedKey) : undefined
+        if (prev) this.setHiddenVisible(prev, true)
+        this.setHiddenVisible(cell, false)
+        this.appliedKey = key
+      } else {
+        this.setHiddenVisible(cell, false)
+      }
+    } else if (this.appliedKey !== null && this.appliedKey !== key) {
       // Walking into an unbuilt 256u cell used to unhide EVERY occluded chunk
       // and leave the whole map visible until the new set converged: a full
       // map's worth of triangles plus a BVH burst, i.e. exactly the hitch felt
@@ -485,14 +604,76 @@ export class ChunkPvs {
       // near guard, so a stale hide would be visible).
       const prev = this.cells.get(this.appliedKey)
       if (prev) {
-        const reconsidered = new Set<THREE.Mesh>()
-        for (const entry of cell.queue) reconsidered.add(entry.mesh)
         if (cell.origins.length >= 3) {
-          for (const mesh of prev.hidden) if (!reconsidered.has(mesh)) mesh.visible = true
+          const reconsidered = new Set(cell.queue)
+          for (const index of prev.hidden) if (!reconsidered.has(index)) { const e = this.entries[index]; if (e) e.mesh.visible = true }
         } else {
-          for (const mesh of prev.hidden) mesh.visible = true
+          this.setHiddenVisible(prev, true)
         }
       }
+    }
+    this.evictCells(key)
+  }
+
+  /** True when the cell containing (px,py,pz) is already solved. */
+  isCellSolved(px: number, py: number, pz: number): boolean {
+    return this.cells.get(this.cellKey(px, py, pz))?.done === true
+  }
+
+  /** Solve the cell containing (px,py,pz) completely, ignoring the per-frame
+   *  deadline. Returns the new solved cell (key + hidden entry indices) when
+   *  this call solved it; null when the cell was already solved. */
+  prewarmPosition(px: number, py: number, pz: number): { key: string; hidden: number[] } | null {
+    const key = this.cellKey(px, py, pz)
+    let cell = this.cells.get(key)
+    if (!cell) {
+      const ix = Math.floor(px / PVS_CELL_X), iy = Math.floor(py / PVS_CELL_Y), iz = Math.floor(pz / PVS_CELL_Z)
+      cell = this.newCell(key, ix, iy, iz)
+      this.seedCell(cell)
+      this.cells.set(key, cell)
+    }
+    if (cell.done) return null
+    this.solveCell(cell)
+    this.evictCells(key)
+    return { key, hidden: [...cell.hidden] }
+  }
+
+  /** Solved cells as `cellKey -> hidden entry indices` (for the disk cache). */
+  exportSolved(): Record<string, number[]> {
+    const out: Record<string, number[]> = {}
+    for (const [key, cell] of this.cells) if (cell.done) out[key] = [...cell.hidden]
+    return out
+  }
+
+  /** Import previously solved cells (`cellKey -> hidden entry indices`). */
+  importSolved(cells: Record<string, number[]>) {
+    const keys = Object.keys(cells)
+    // Newest records sit at the end; PVS_MAX_CELLS bounds the live map.
+    for (let k = Math.max(0, keys.length - PVS_MAX_CELLS); k < keys.length; k++) {
+      const key = keys[k]
+      const match = /^(-?\d+),(-?\d+),(-?\d+)$/.exec(key)
+      if (!match || this.cells.has(key)) continue
+      const hidden = new Set<number>()
+      for (const index of cells[key]) if (Number.isInteger(index) && index >= 0 && index < this.entries.length) hidden.add(index)
+      const cell = this.newCell(key, Number(match[1]), Number(match[2]), Number(match[3]))
+      cell.done = true
+      cell.hidden = hidden
+      this.cells.set(key, cell)
+    }
+  }
+
+  /** Bound the cell cache: evict least-recently-used cells, never the active
+   *  cell, and restore every mesh an evicted cell had hidden. */
+  private evictCells(keepKey: string) {
+    if (this.cells.size <= PVS_MAX_CELLS) return
+    const activeHidden = this.appliedKey ? this.cells.get(this.appliedKey)?.hidden : undefined
+    for (const [key, cell] of [...this.cells]) {
+      if (this.cells.size <= PVS_MAX_CELLS) break
+      if (key === keepKey || key === this.appliedKey) continue
+      // An old cell's hidden set can overlap the active cell's set; only
+      // restore meshes the active cell does not currently hide.
+      for (const index of cell.hidden) if (!activeHidden?.has(index)) { const e = this.entries[index]; if (e) e.mesh.visible = true }
+      this.cells.delete(key)
     }
   }
 
@@ -504,13 +685,7 @@ export class ChunkPvs {
     for (const cell of this.cells.values()) {
       if (!cell.done) continue
       cell.done = false
-      cell.framesWorked = 0
-      cell.queue.length = 0
-      for (const entry of this.entries) {
-        if (entry.maxDim > PVS_MAX_DIM) continue
-        if (entry.box.distanceToPoint(cell.evalEye) <= PVS_MIN_DIST) continue
-        cell.queue.push(entry)
-      }
+      this.seedCell(cell)
     }
   }
 }

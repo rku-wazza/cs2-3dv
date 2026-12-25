@@ -7,7 +7,7 @@ await installMock()
 if (location.hash.includes('splash')) {
   await import('./splash')
 } else {
-  const [{ default: App }, React] = await Promise.all([import('./App'), import('react'), import('./style.css')])
+  const [{ default: App }, React] = await Promise.all([import('./App'), import('react'), import('./styles/index.css')])
   const { createRoot } = await import('react-dom/client')
 
   // A render error anywhere in the app used to unmount the whole tree,

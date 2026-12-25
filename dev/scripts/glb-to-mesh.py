@@ -19,7 +19,7 @@ COLOR_0/COLOR_1 attributes when present; primitives without colors get an
 orientation-based palette (floors light, ceilings mid, walls dark).
 
 Usage:
-  python3 scripts/glb-to-mesh.py <input.glb> [--map de_mirage]
+  python3 dev/scripts/glb-to-mesh.py <input.glb> [--map de_mirage]
       [--reference assets/maps/de_mirage.mesh.bin.gz]
       [--out assets/maps/de_mirage.mesh.bin.gz] [--no-align]
 """

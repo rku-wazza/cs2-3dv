@@ -22,10 +22,11 @@ import { EMPTY_GRENADE_PATHS, radarTrail, radarTrailWindows, activeTrailTime, ty
 import { csHorizontalFovToVertical, weaponZoomClass, isSniperWeapon, playerEventIndex, playerZoomStage, shortestAngleDeg, povMotionPrev, povLand } from './camera'
 import type { DemoAudio } from '../demoAudio'
 
-export type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; collisionMesh: THREE.Mesh | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; projectilePool: Map<string, THREE.Object3D>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; lastDemoT: number; lastVmFov: number; hideViewmodelForScope: boolean; bombMesh: THREE.Group; bombGlow: THREE.Sprite|null; sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; sunDefaults: { color: number; intensity: number; position: THREE.Vector3 } | null; kitTemplate: THREE.Mesh|null; kitMeshes: Map<string, THREE.Group>; detailCullMeshes: DetailCullEntry[]; pvs: ChunkPvs|null; vmScene: THREE.Scene; sil: SilhouetteRig }
+export type SceneApi = { scene: THREE.Scene; camera: THREE.PerspectiveCamera; renderer: THREE.WebGLRenderer; controls: OrbitControls; mesh: THREE.Object3D | null; collisionMesh: THREE.Mesh | null; player: THREE.Mesh; playerGroup: THREE.Group; playerMeshes: Map<string, THREE.Mesh>; trajectories: THREE.Group; projectile: THREE.Mesh; projectileModels: Map<string, THREE.Mesh>; projectilePool: Map<string, THREE.Object3D>; smokes: SmokeCloud[]; raf: number; lastFrameAt:number; lastMode:string; invalidate:()=>void; viewmodel: ViewmodelManager | null; vmCamera: THREE.PerspectiveCamera; labelPlayers: PlayerState[]; labelFollowId: string; labelFollowedSide: 'CT'|'T'|null; labelNames: Map<string,{name:string;compColor?:number}>; bombCarrierId: string|undefined; lastDemoT: number; lastVmFov: number; hideViewmodelForScope: boolean; bombMesh: THREE.Group; bombGlow: THREE.Sprite|null; sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; sunDefaults: { color: number; intensity: number; position: THREE.Vector3 } | null; kitTemplate: THREE.Mesh|null; kitMeshes: Map<string, THREE.Group>; detailCullMeshes: DetailCullEntry[]; pvs: ChunkPvs|null; vmScene: THREE.Scene; vmFallbackEnv: THREE.Texture; vmHemi: THREE.HemisphereLight; vmSun: THREE.DirectionalLight; vmIrrScale: number; sampleVmLight: ((pos: THREE.Vector3) => VmLightSample | null) | null; sil: SilhouetteRig }
 export type SceneRuntime = { round?: Round; row?: ThrowRow; timeRef: React.MutableRefObject<number>; cameraMode: string; followId: string; playing: boolean; speed:number; fpsEnabled:boolean; xrayEnabled:boolean; lookOffset:React.MutableRefObject<{yaw:number;pitch:number}>; movementKeys:React.MutableRefObject<Set<string>>; connectionHistory:Map<string,PlayerConnectionEvent[]>; demoTickRate:number; zoomEventCache?: { round: Round; index: Map<string, GameEvent[]> } }
 export type ThrowRow = { roundIndex: number; meta: RoundMeta; path: GrenadePath; index: number }
 export type SmokeCloud = { mesh: THREE.Mesh; start: number; end: number }
+export type VmLightSample = { r: number; g: number; b: number; sunVis: number }
 
 export type FpsStats = { enabled:boolean; startedAt:number; endedAt:number; sampleStart:number; sampleFrames:number; frames:number; current:number; average:number; min:number; max:number; playingFrames:number; playingMs:number; pausedFrames:number; pausedMs:number; motionTickTransitions:number; repeatedPoseFrames:number; skippedMotionTicks:number; followedTransformChanges:number; playbackClockAdvances:number; playbackClockSameRenders:number; playbackTimelineDelta:number; lastClockTime:number|null; lastMotionRound:number|null; lastMotionTick:number|null; lastFollowId:string; lastFollowTransform:string|null; rafIntervals:number[]; stageMs:{scene:number[];world:number[];vm:number[];labels:number[];step:number[];other:number[]} }
 // Per-stage frame-time samples (ms): scene = updateSceneFrame + camera,
@@ -259,7 +260,7 @@ function updateSceneFrame(api: SceneApi, runtime: SceneRuntime,dt:number,demoDt=
     for(const [key,mesh] of api.kitMeshes)if(!wanted.has(key))mesh.visible=false
   }
   for(const mesh of api.playerMeshes.values())mesh.visible=false
-  for(const state of players){const mesh=api.playerMeshes.get(state.steamId);if(!mesh)continue;const connection=latestAtOrBefore(runtime.connectionHistory.get(state.steamId),demoTick);if(connection?.connected===false)continue;mesh.visible=state.alive;if(mode==='pov'&&state.steamId===id)mesh.visible=false;if(mesh.userData.side!==state.side){(mesh.material as THREE.MeshStandardMaterial).color.set(state.side==='CT'?'#75a9e7':'#e9a05e');mesh.userData.side=state.side;const silGroup=api.sil.meshes.get(state.steamId);if(silGroup)for(const child of silGroup.children)(child as THREE.Mesh).material=api.sil.materials[state.side]}const duck=state.duck??0;mesh.scale.y=1-0.25*duck;mesh.position.set(state.x,state.z+29*mesh.scale.y,-state.y);mesh.rotation.y=THREE.MathUtils.degToRad(state.yaw)}
+  for(const state of players){const mesh=api.playerMeshes.get(state.steamId);if(!mesh)continue;const connection=latestAtOrBefore(runtime.connectionHistory.get(state.steamId),demoTick);if(connection?.connected===false)continue;mesh.visible=state.alive;if(mode==='pov'&&state.steamId===id)mesh.visible=false;if(mesh.userData.side!==state.side){(mesh.material as THREE.MeshStandardMaterial).color.set(state.side==='CT'?'#5ca8f6':'#e4bd68');mesh.userData.side=state.side;const silGroup=api.sil.meshes.get(state.steamId);if(silGroup)for(const child of silGroup.children)(child as THREE.Mesh).material=api.sil.materials[state.side]}const duck=state.duck??0;mesh.scale.y=1-0.25*duck;mesh.position.set(state.x,state.z+29*mesh.scale.y,-state.y);mesh.rotation.y=THREE.MathUtils.degToRad(state.yaw)}
   for(const object of api.trajectories.children){const line=object as THREE.Line;line.visible=t>=line.userData.startTime&&t<=line.userData.endTime+4}
   for(const [id,group] of api.sil.meshes){const pm=api.playerMeshes.get(id);if(!pm||!pm.visible){group.visible=false;continue}group.visible=true;group.position.copy(pm.position);group.quaternion.copy(pm.quaternion);group.scale.copy(pm.scale)}
   for(const smoke of api.smokes){const age=t-smoke.start,remaining=smoke.end-t;smoke.mesh.visible=age>=0&&remaining>0;if(smoke.mesh.visible)smoke.mesh.scale.setScalar(Math.min(1,Math.max(.01,age/1.1)))}
@@ -465,6 +466,9 @@ export function createSceneController(hostEl: HTMLElement | null, deps: SceneCon
     // vmScene holds only the rig (10-30 objects).
     const vmScene = new THREE.Scene()
     vmScene.add(vmCamera)
+        // Viewmodel lights: defaults until the map probe sampler overrides them.
+    const vmHemi = new THREE.HemisphereLight(0xcce4ff, 0x35302a, 2.1)
+    const vmSun = new THREE.DirectionalLight(0xffe5c4, 2.3); vmSun.position.set(-700, 1500, 800)
     const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', alpha: false })
     renderer.autoClear = false
     // Silhouette target clears to (0,0,0,0): alpha 0 marks "no player here"
@@ -479,6 +483,12 @@ export function createSceneController(hostEl: HTMLElement | null, deps: SceneCon
     // the passes separately in the FPS log.
     renderer.info.autoReset = false
     host.appendChild(renderer.domElement)
+    // Viewmodel environment reflections (PBR metals): neutral fallback; the
+    // loaded map sky replaces it (App), like CS2's env cubemap on viewmodels.
+    const vmPmrem = new THREE.PMREMGenerator(renderer)
+    const vmFallbackEnv = vmPmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    vmPmrem.dispose()
+    vmScene.environment = vmFallbackEnv
     const hemi = new THREE.HemisphereLight(0xcce4ff, 0x35302a, 2.1)
     scene.add(hemi)
     const sun = new THREE.DirectionalLight(0xffe5c4, 2.3); sun.position.set(-700, 1500, 800); scene.add(sun)
@@ -526,7 +536,7 @@ export function createSceneController(hostEl: HTMLElement | null, deps: SceneCon
     // matrices; any camera satisfies renderer.render.
     const compositeCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
     const silhouetteResizeVec = new THREE.Vector2()
-    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, collisionMesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, projectilePool, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined,lastDemoT:-1, lastVmFov:-1, hideViewmodelForScope:false, bombMesh: bombGroup, bombGlow: null, sun, hemi, sunDefaults: null, kitTemplate: null, kitMeshes: new Map(), detailCullMeshes: [], pvs: null, vmScene, sil }
+    const api:SceneApi = { scene, camera, renderer, controls, mesh: null, collisionMesh: null, player, playerGroup, playerMeshes, trajectories, projectile, projectileModels, projectilePool, smokes:[], raf: 0,lastFrameAt:performance.now(),lastMode:'',invalidate:()=>{}, viewmodel:null, vmCamera, labelPlayers:[], labelFollowId:'', labelFollowedSide:null, labelNames:new Map(), bombCarrierId:undefined,lastDemoT:-1, lastVmFov:-1, hideViewmodelForScope:false, bombMesh: bombGroup, bombGlow: null, sun, hemi, sunDefaults: null, kitTemplate: null, kitMeshes: new Map(), detailCullMeshes: [], pvs: null, vmScene, vmFallbackEnv, vmHemi, vmSun, vmIrrScale: 4.0 * Math.PI, sampleVmLight: null, sil }
     if(typeof window!=='undefined'){(window as any).__sceneApi=api;(window as any).__THREE=THREE} // TEMP-DEBUG
         ensureBombModel(api)
     // Warm the defuser kit model too, so the first dropped kit never waits on
@@ -550,9 +560,7 @@ export function createSceneController(hostEl: HTMLElement | null, deps: SceneCon
     // The vm scene needs its own lights (objects can only be in one parent;
     // the world hemi+sun stay with `scene`). Same direction/intensity as the
     // world pair, and enabled on the viewmodel layer.
-    const vmHemi = new THREE.HemisphereLight(0xcce4ff, 0x35302a, 2.1)
     vmHemi.layers.enable(1); vmScene.add(vmHemi)
-    const vmSun = new THREE.DirectionalLight(0xffe5c4, 2.3); vmSun.position.set(-700, 1500, 800)
     vmSun.layers.enable(1); vmScene.add(vmSun)
     // Eagerly load every weapon model behind a startup loading screen so
     // demo playback never stalls on a first-time load (each GLB now carries
@@ -684,6 +692,40 @@ export function createSceneController(hostEl: HTMLElement | null, deps: SceneCon
       scene.background = null
       // Scoped snipers render no viewmodel pass at all (the scope overlay
       // replaces the gun, like the game).
+      // Viewmodel lighting follows the map like CS2's dynamic objects: the
+      // probe sampler at the eye gives indirect irradiance colour + sun
+      // visibility, and the sun copies the map's light_environment.
+      const vmSample = api.sampleVmLight ? api.sampleVmLight(camera.position) : null
+      if (vmSample) {
+        // Dim reflections in dark rooms the same way the probe ambient drops.
+        const vmSampleLuma = vmSample.r * 0.2126 + vmSample.g * 0.7152 + vmSample.b * 0.0722
+        api.vmScene.environmentIntensity = Math.min(1.0, vmSampleLuma * 6)
+        // CS2's viewmodel keeps a near-neutral ambient in coloured rooms; the
+        // raw map lightmap is strongly tinted (orange walls), so keep only a
+        // small part of the tint and let brightness drive the shading.
+        const luma = vmSampleLuma
+        const tint = 0.25
+        const ar = luma + (vmSample.r - luma) * tint
+        const ag = luma + (vmSample.g - luma) * tint
+        const ab = luma + (vmSample.b - luma) * tint
+        api.vmHemi.color.setRGB(ar, ag, ab)
+        api.vmHemi.groundColor.copy(api.vmHemi.color)
+        // The sampled irradiance is already in the lightmap's units, so the
+        // hemisphere must not scale it again (vmIrrScale * sample blew the
+        // viewmodel out in sunlight).
+        api.vmHemi.intensity = 1
+        api.vmSun.color.copy(api.sun.color)
+        api.vmSun.intensity = api.sun.intensity * vmSample.sunVis
+      } else {
+        // No lightmap sampler (clay map): keep the old fixed fill, follow the
+        // world sun so the weapon still matches the map sky.
+        if (api.vmScene.environment !== api.vmFallbackEnv) api.vmScene.environment = api.vmFallbackEnv
+        api.vmScene.environmentIntensity = 1.0
+        api.vmHemi.color.setHex(0xcce4ff); api.vmHemi.groundColor.setHex(0x35302a); api.vmHemi.intensity = 2.1
+        api.vmSun.color.copy(api.sun.color)
+        api.vmSun.intensity = api.sun.intensity
+      }
+      api.vmSun.position.copy(api.sun.position)
       const tVm=measure?performance.now():0
       if (!api.hideViewmodelForScope) {
         renderer.clearDepth()

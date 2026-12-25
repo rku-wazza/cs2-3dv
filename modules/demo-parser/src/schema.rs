@@ -275,6 +275,10 @@ pub(crate) struct PlayerMotion {
     /// non-zero (recoil/flinch active). Omitted at rest to keep msgpack tight.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) view_punch: Option<[f64; 3]>,
+    /// Aim punch (degrees, pitch/yaw/roll) from
+    /// m_pAimPunchServices.m_predictableBaseAngle: Some only while non-zero.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) aim_punch: Option<[f64; 3]>,
     /// Airborne state from m_fFlags bit 0: Some(true) ONLY while explicitly
     /// airborne; None when grounded or when the flag prop is absent (never a
     /// fallback 0 on a missing property).
@@ -306,6 +310,12 @@ pub(crate) struct PlayerState {
     /// scope overlay.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) scoped: Option<bool>,
+    /// Camera punch (deg) while active; omitted at rest (mirrors PlayerMotion).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) view_punch: Option<[f64; 3]>,
+    /// Aim punch (deg) while active; omitted at rest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) aim_punch: Option<[f64; 3]>,
     pub(crate) health: i32,
     pub(crate) alive: bool,
     pub(crate) side: String,
@@ -515,6 +525,10 @@ pub(crate) struct BombKeyframe {
     pub(crate) z: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) carrier_steam_id: Option<String>,
+    /// Bombsite of the planted bomb: 0 = A, 1 = B (CPlantedC4.m_nBombSite).
+    /// Absent on dropped/carried keyframes and on older caches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) site: Option<u8>,
 }
 
 #[derive(Serialize, Clone)]

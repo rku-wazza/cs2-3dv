@@ -1,0 +1,516 @@
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586533_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586534_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586535_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586536_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586537_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586538_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586539_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586540_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586541_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586542_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586543_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586544_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586545_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586546_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586547_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586548_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586549_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586550_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586551_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586552_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586553_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586554_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586555_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586556_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586557_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586558_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586559_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586560_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586561_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586562_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586563_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586564_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586565_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586566_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586567_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586568_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586569_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586570_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586571_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586572_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586573_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586574_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586575_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586533_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586534_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586535_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586536_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586537_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586538_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586539_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586540_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586541_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586542_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586543_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586544_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586545_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586546_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586547_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586548_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586549_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586550_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586551_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586552_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586553_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586554_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586555_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586556_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586557_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586558_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586559_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586560_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586561_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586562_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586563_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586564_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586565_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586566_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586567_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586568_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586569_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586570_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586571_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586572_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586573_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586574_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/de_dust2.vpk:maps/de_dust2/lightmaps/env_light_probe_volume_378586575_octree.dat
+Exception: ValveResourceFormat.Utils.UnexpectedMagicException: Unexpected header. You likely tried to read a file that is not actually a resource (usually ends in '_c'). for variable 'HeaderVersion': 25423 (0x634F)
+   at ValveResourceFormat.Resource.Read(Stream input, Boolean leaveOpen, ReadMode mode) in /_/ValveResourceFormat/Resource/Resource.cs:line 242
+   at CLI.Decompiler.ProcessResource(String path, Stream stream, String originalPath, IFileLoader fileLoader, Package package) in /_/CLI/Decompiler.cs:line 1084
+

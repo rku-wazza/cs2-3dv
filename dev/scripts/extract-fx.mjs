@@ -5,7 +5,7 @@
 //   - scripts/weapons.vdata (m_nTracerFrequency per weapon)
 // Nothing here is procedurally drawn — every texture is the game's own.
 //
-// Usage: node scripts/extract-fx.mjs   → assets/fx/{muzzle,tracer,bulletholes}/
+// Usage: node dev/scripts/extract-fx.mjs   → assets/fx/{muzzle,tracer,bulletholes}/
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'

@@ -1,4 +1,5 @@
 //! Low-level readers over Source 2 entities, game rules, teams and game events.
+//! Eye/punch angle readers live in `crate::aim`.
 
 use source2_demo::prelude::*;
 use std::cell::Cell;
@@ -115,58 +116,8 @@ pub(crate) fn world_coord(e: &Entity, cell: &str, vec: &str) -> f64 {
     c * 512.0 - 16384.0 + v
 }
 
-/// Eye angles (degrees) as the game's `setang` takes them: (pitch, yaw), pitch up
-/// negative. Both come 180 degrees off in m_angEyeAngles (see `pawn_yaw`); checked
-/// against another parser (awpy) on the same throws: same values once corrected.
-pub(crate) fn pawn_eye_angles(e: &Entity) -> (f64, f64) {
-    let wrap = |v: f64| {
-        let v = (v - 180.0).rem_euclid(360.0);
-        if v > 180.0 { v - 360.0 } else { v }
-    };
-    match e.get_property("m_angEyeAngles") {
-        Ok(FieldValue::Vector3D(a)) => (wrap(a[0] as f64), wrap(a[1] as f64)),
-        _ => (0.0, 0.0),
-    }
-}
 
-/// Camera punch angles (degrees) from `m_pCameraServices.m_vecCsViewPunchAngle`:
-/// the recoil/flinch kick the game adds on top of the recorded eye angles.
-/// Encoding quirk measured on GOTV demos: resting axes are exact 0.0, while
-/// non-zero axes carry the same 180° offset as m_angEyeAngles (179.01° =
-/// -0.99°, 180.07° = +0.07°). Returns None when the prop is absent or every
-/// axis rounds below 0.01 (no punch to apply).
-pub(crate) fn pawn_view_punch(e: &Entity) -> Option<[f64; 3]> {
-    let a = match e.get_property("m_pCameraServices.m_vecCsViewPunchAngle") {
-        Ok(FieldValue::Vector3D(a)) => a,
-        _ => return None,
-    };
-    let wrap = |v: f64| {
-        let v = (v - 180.0).rem_euclid(360.0);
-        if v > 180.0 { v - 360.0 } else { v }
-    };
-    let mut out = [0.0f64; 3];
-    for (i, c) in a.iter().enumerate() {
-        let c = *c as f64;
-        out[i] = if c.abs() < 1e-4 { 0.0 } else { (wrap(c) * 100.0).round() / 100.0 };
-    }
-    if out.iter().any(|c| c.abs() >= 0.01) { Some(out) } else { None }
-}
 
-/// Aim yaw (degrees): m_angEyeAngles is a Vector3D [pitch, yaw, roll]. The value
-/// comes 180 degrees off from the convention the viewer expects (validated against
-/// movement direction and the offline parser format), so we correct it here.
-pub(crate) fn pawn_yaw(e: &Entity) -> f64 {
-    match e.get_property("m_angEyeAngles") {
-        Ok(FieldValue::Vector3D(a)) => {
-            let mut y = a[1] as f64 + 180.0;
-            if y > 180.0 {
-                y -= 360.0;
-            }
-            y
-        }
-        _ => 0.0,
-    }
-}
 
 /// Reads an i32 property from the game rules (CCSGameRulesProxy entity).
 pub(crate) fn gamerules_i32(ctx: &Context, name: &str) -> Option<i32> {

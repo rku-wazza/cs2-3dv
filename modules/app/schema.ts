@@ -298,6 +298,9 @@ export interface BombKeyframe {
   z?: number
   /** Carrier, when `carried`. */
   carrierSteamId?: string
+  /** Bombsite of the planted bomb (0 = A, 1 = B, from CPlantedC4.m_nBombSite).
+   *  Absent on older caches. */
+  site?: number
 }
 
 export interface Frame {
@@ -328,6 +331,8 @@ export interface PlayerMotion {
   scoped?: boolean
   /** Camera punch angles (deg, pitch/yaw/roll) while recoil/flinch is active. */
   viewPunch?: [number, number, number]
+  /** Aim punch angles (deg, pitch/yaw/roll) while recoil is active; absent in old cached JSONs. */
+  aimPunch?: [number, number, number]
   /** Explicitly airborne (m_fFlags bit 0 cleared); absent when grounded. */
   air?: boolean
 }
@@ -372,6 +377,8 @@ export interface PlayerState {
   defuser?: boolean
   /** Camera punch angles (deg, pitch/yaw/roll) while recoil/flinch is active. */
   viewPunch?: [number, number, number]
+  /** Aim punch angles (deg, pitch/yaw/roll) while recoil is active; absent in old cached JSONs. */
+  aimPunch?: [number, number, number]
   /** Explicitly airborne (m_fFlags bit 0 cleared); absent when grounded. */
   air?: boolean
   /** Grenades in inventory, as short labels (omitted when empty). */

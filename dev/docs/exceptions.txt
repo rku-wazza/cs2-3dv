@@ -1,0 +1,54 @@
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/pak01_dir.vpk:materials/de_mirage/hr_mirage/mirage_plaster_blend_3.vmat_c
+Exception: System.TypeInitializationException: The type initializer for 'SkiaSharp.SKImageInfo' threw an exception.
+ ---> System.TypeInitializationException: The type initializer for 'SkiaSharp.SkiaApi' threw an exception.
+ ---> System.DllNotFoundException: Unable to load shared library 'libSkiaSharp' or one of its dependencies. In order to help diagnose loading problems, consider using a tool like strace. If you're using glibc, consider setting the LD_DEBUG environment variable: 
+/usr/bin/libSkiaSharp.so: cannot open shared object file: No such file or directory
+/usr/bin/liblibSkiaSharp.so: cannot open shared object file: No such file or directory
+/usr/bin/libSkiaSharp: cannot open shared object file: No such file or directory
+/usr/bin/liblibSkiaSharp: cannot open shared object file: No such file or directory
+
+   at SkiaSharp.SkiaApi.sk_version_get_milestone()
+   at SkiaSharp.SkiaSharpVersion.get_Native()
+   at SkiaSharp.SkiaSharpVersion.CheckNativeLibraryCompatible(Boolean throwIfIncompatible)
+   at SkiaSharp.SkiaApi..cctor()
+   at System.Runtime.CompilerServices.InitHelpers.CallClassConstructor(Void* cctor, Void* instantiatingArg, Exception* pException)
+
+   --- End of inner exception stack trace ---
+   at SkiaSharp.SKImageInfo..cctor()
+   at System.Runtime.CompilerServices.InitHelpers.CallClassConstructor(Void* cctor, Void* instantiatingArg, Exception* pException)
+
+   --- End of inner exception stack trace ---
+   at ValveResourceFormat.ResourceTypes.Texture.GenerateBitmap(UInt32 depth, CubemapFace face, UInt32 mipLevel, TextureCodec decodeFlags) in /_/ValveResourceFormat/Resource/ResourceTypes/Texture.cs:line 879
+   at ValveResourceFormat.IO.TextureExtract.ToMaterialMaps(IEnumerable`1 mapsToUnpack) in /_/ValveResourceFormat/IO/Extract/TextureExtract.cs:line 252
+   at ValveResourceFormat.IO.MaterialExtract.ToContentFile() in /_/ValveResourceFormat/IO/Extract/MaterialExtract.cs:line 99
+   at CLI.Decompiler.DecompileResource(Resource resource, IFileLoader fileLoader) in /_/CLI/Decompiler.cs:line 1273
+   at CLI.Decompiler.ProcessVPKEntries(String parentPath, Package package, GameFileLoader fileLoader, String type, Dictionary`2 manifestData) in /_/CLI/Decompiler.cs:line 1987
+
+---------------
+File: /home/r3try/Data/BACKUP/cs2_files/pak01_dir.vpk:materials/de_mirage/hr_mirage/mirage_plaster_blend_3.vmat_c
+Exception: System.TypeInitializationException: The type initializer for 'SkiaSharp.SKImageInfo' threw an exception.
+ ---> System.TypeInitializationException: The type initializer for 'SkiaSharp.SkiaApi' threw an exception.
+ ---> System.DllNotFoundException: Unable to load shared library 'libSkiaSharp' or one of its dependencies. In order to help diagnose loading problems, consider using a tool like strace. If you're using glibc, consider setting the LD_DEBUG environment variable: 
+/usr/bin/libSkiaSharp.so: cannot open shared object file: No such file or directory
+/usr/bin/liblibSkiaSharp.so: cannot open shared object file: No such file or directory
+/usr/bin/libSkiaSharp: cannot open shared object file: No such file or directory
+/usr/bin/liblibSkiaSharp: cannot open shared object file: No such file or directory
+
+   at SkiaSharp.SkiaApi.sk_version_get_milestone()
+   at SkiaSharp.SkiaSharpVersion.get_Native()
+   at SkiaSharp.SkiaSharpVersion.CheckNativeLibraryCompatible(Boolean throwIfIncompatible)
+   at SkiaSharp.SkiaApi..cctor()
+   at System.Runtime.CompilerServices.InitHelpers.CallClassConstructor(Void* cctor, Void* instantiatingArg, Exception* pException)
+
+   --- End of inner exception stack trace ---
+   at SkiaSharp.SKImageInfo..cctor()
+   at System.Runtime.CompilerServices.InitHelpers.CallClassConstructor(Void* cctor, Void* instantiatingArg, Exception* pException)
+
+   --- End of inner exception stack trace ---
+   at ValveResourceFormat.ResourceTypes.Texture.GenerateBitmap(UInt32 depth, CubemapFace face, UInt32 mipLevel, TextureCodec decodeFlags) in /_/ValveResourceFormat/Resource/ResourceTypes/Texture.cs:line 879
+   at ValveResourceFormat.IO.TextureExtract.ToMaterialMaps(IEnumerable`1 mapsToUnpack) in /_/ValveResourceFormat/IO/Extract/TextureExtract.cs:line 252
+   at ValveResourceFormat.IO.MaterialExtract.ToContentFile() in /_/ValveResourceFormat/IO/Extract/MaterialExtract.cs:line 99
+   at CLI.Decompiler.DecompileResource(Resource resource, IFileLoader fileLoader) in /_/CLI/Decompiler.cs:line 1273
+   at CLI.Decompiler.ProcessVPKEntries(String parentPath, Package package, GameFileLoader fileLoader, String type, Dictionary`2 manifestData) in /_/CLI/Decompiler.cs:line 1987
+

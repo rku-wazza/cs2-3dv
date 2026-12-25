@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pack de_mirage's baked CS2 lightmaps into web assets.
 
-Usage: python3 scripts/extract-lightmaps.py de_mirage
+Usage: python3 dev/scripts/extract-lightmaps.py de_mirage
 
 Source (VPK, decompiled with Source2Viewer-CLI):
   maps/<map>/lightmaps/irradiance.vtex_c            -> 8192x8192 linear float32 EXR

@@ -385,8 +385,8 @@ export class WeaponViewmodel {
   private constructor(private config: WeaponViewmodelConfig, gltfScene: THREE.Object3D, animations: THREE.AnimationClip[], arms: ArmsModel | null) {
     this.root = gltfScene
     this.group.add(gltfScene)
-    // GLTFLoader's PBR (MeshStandardMaterial) is wasted shader work on the
-    // viewmodel: convert to Lambert to match the baked world shading.
+    // Keep GLTFLoader's PBR materials (metalness, roughness, AO, normal maps)
+    // so metal weapons shade like the game; the engine lights them per map.
     convertViewmodelMaterials(this.group)
     // Viewmodels are always in front of the camera: never frustum-cull them.
     // SkinnedMesh bounding spheres get computed from a transient skinned pose

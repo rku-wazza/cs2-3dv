@@ -30,8 +30,8 @@ const labelDir = new THREE.Vector3()
 const labelRaycaster = new THREE.Raycaster()
 labelRaycaster.firstHitOnly = true
 
-const LABEL_CT_COLOR = '#74b8ff'
-const LABEL_T_COLOR = '#f2c94c'
+const LABEL_CT_COLOR = '#5ca8f6'
+const LABEL_T_COLOR = '#e4bd68'
 
 // One rasterized offscreen canvas per icon src; the 2D label pass blits it
 // onto the label canvas. SVG sources rasterize once here instead of paying

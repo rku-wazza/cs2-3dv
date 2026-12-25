@@ -76,7 +76,7 @@ const only = process.argv[2] // optional single weapon to (re)pack
     const modelDir = path.join(MODELS, 'ak47') // skeleton template source; arms are weapon-independent
     const clipsDir = path.join(ANIMS, CLIP_DIR.ak47)
     try {
-      execFileSync(process.execPath, ['--max-old-space-size=8192', 'scripts/pack-viewmodel.mjs', modelDir, clipsDir, raw],
+      execFileSync(process.execPath, ['--max-old-space-size=8192', 'dev/scripts/pack-viewmodel.mjs', modelDir, clipsDir, raw],
         { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, VM_PACK_MODE: 'arms' } })
       execFileSync(process.execPath, ['node_modules/.pnpm/@gltf-transform+cli@4.5.1_@types+node@26.6.6/node_modules/@gltf-transform/cli/bin/cli.js', 'webp', raw, outGlb], { stdio: ['ignore', 'pipe', 'inherit'] })
       fs.rmSync(raw, { force: true })
@@ -101,7 +101,7 @@ for (const [weapon, clipDir] of Object.entries(CLIP_DIR)) {
   const raw = path.join(TMP, weapon + '_raw.glb')
   const outGlb = path.join(OUT, weapon + '.glb')
   try {
-    execFileSync(process.execPath, ['--max-old-space-size=8192', 'scripts/pack-viewmodel.mjs', modelDir, clipsDir, raw],
+    execFileSync(process.execPath, ['--max-old-space-size=8192', 'dev/scripts/pack-viewmodel.mjs', modelDir, clipsDir, raw],
       { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, VM_PACK_MODE: 'weapon' } })
     execFileSync(process.execPath, ['node_modules/.pnpm/@gltf-transform+cli@4.5.1_@types+node@26.6.6/node_modules/@gltf-transform/cli/bin/cli.js', 'webp', raw, outGlb], { stdio: ['ignore', 'pipe', 'inherit'] })
     const mb = (fs.statSync(outGlb).size / 1e6).toFixed(1)
@@ -142,7 +142,7 @@ for (const [modelRel, clipRel, outName] of GRENADES) {
   const raw = path.join(TMP, outName + '_raw.glb')
   const outGlb = path.join(OUT, outName + '.glb')
   try {
-    execFileSync(process.execPath, ['--max-old-space-size=8192', 'scripts/pack-viewmodel.mjs', modelDir, clipsDir, raw],
+    execFileSync(process.execPath, ['--max-old-space-size=8192', 'dev/scripts/pack-viewmodel.mjs', modelDir, clipsDir, raw],
       { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, VM_PACK_MODE: 'weapon' } })
     execFileSync(process.execPath, ['node_modules/.pnpm/@gltf-transform+cli@4.5.1_@types+node@26.6.6/node_modules/@gltf-transform/cli/bin/cli.js', 'webp', raw, outGlb], { stdio: ['ignore', 'pipe', 'inherit'] })
     const mb = (fs.statSync(outGlb).size / 1e6).toFixed(1)
@@ -165,7 +165,7 @@ for (const knife of KNIVES) {
   const raw = path.join(TMP, knife + '_raw.glb')
   const outGlb = path.join(OUT, knife + '.glb')
   try {
-    execFileSync(process.execPath, ['--max-old-space-size=8192', 'scripts/pack-viewmodel.mjs', modelDir, clipsDir, raw],
+    execFileSync(process.execPath, ['--max-old-space-size=8192', 'dev/scripts/pack-viewmodel.mjs', modelDir, clipsDir, raw],
       { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, VM_PACK_MODE: 'weapon' } })
     execFileSync(process.execPath, ['node_modules/.pnpm/@gltf-transform+cli@4.5.1_@types+node@26.6.6/node_modules/@gltf-transform/cli/bin/cli.js', 'webp', raw, outGlb], { stdio: ['ignore', 'pipe', 'inherit'] })
     const mb = (fs.statSync(outGlb).size / 1e6).toFixed(1)

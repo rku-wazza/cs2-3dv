@@ -1600,8 +1600,6 @@ export class DemoAudio {
 // the game switches to for the final 10 seconds.
 // ============================================================================
 
-const C4_BEEP_SOUNDS = ['c4/c4_beep2.wav', 'c4/c4_beep3.wav']
-const C4_BEEP_FAST = ['c4/c4_beep2_10sec.wav', 'c4/c4_beep3_10sec.wav']
 
 /** Plant sequence, 1:1 with the c4.glb plant_c4 animation (anim-events.json,
  *  30 fps): c4.initiate at frame 3 (+0.10s) and the SEVEN c4.keypressquiet
@@ -1638,14 +1636,16 @@ export function c4PlantedCue(t: number, position: Point3): DemoSoundCue {
   return { t, sounds: ['c4/c4_plant_quiet.wav'], position, kind: 'bomb', gain: 0.4, pitch: 1, curve: [[0, 1], [85, 1], [299, 0]], soundevent: 'c4.plantquiet' }
 }
 
-/** One C4 beep, transcribed from the decompiled soundevents: the game
- *  alternates C4.PlantSound (c4_beep2, vol 0.9, pitch 1.0) and
- *  C4.PlantSoundB (c4_beep3, vol 0.5, pitch 0.9); for the final 10 seconds
- *  it switches to the _10sec takes (vol 0.9 / 0.6). All beeps share the
- *  distance curve: linear from full at 0 to silence at 1300u — beeps are
- *  NOT map-wide. */
-export function c4BeepCue(t: number, position: Point3, urgent: boolean, alt: boolean): DemoSoundCue {
-  return alt
+/** One C4 beep, transcribed from the decompiled soundevents. The game picks
+ *  ONE take per planted bombsite and repeats it on every beep — it does NOT
+ *  alternate takes. Site A: C4.PlantSound (c4_beep2, vol 0.9, pitch 1.0).
+ *  Site B: C4.PlantSoundB (c4_beep3, vol 0.5, pitch 0.9 — the lower-pitched
+ *  B beep). For the final 10 seconds the matching _10sec take plays
+ *  (vol 0.9 / 0.6). All beeps share the distance curve: linear from full at
+ *  0 to silence at 1300u — beeps are NOT map-wide.
+ *  `siteB` is true when CPlantedC4.m_nBombSite == 1; unknown defaults to A. */
+export function c4BeepCue(t: number, position: Point3, urgent: boolean, siteB: boolean): DemoSoundCue {
+  return siteB
     ? { t, sounds: [urgent ? 'c4/c4_beep3_10sec.wav' : 'c4/c4_beep3.wav'], position, kind: 'bomb', gain: urgent ? 0.6 : 0.5, pitch: 0.9, curve: 'linear1300', soundevent: urgent ? 'C4.PlantSoundB_10sec' : 'C4.PlantSoundB' }
     : { t, sounds: [urgent ? 'c4/c4_beep2_10sec.wav' : 'c4/c4_beep2.wav'], position, kind: 'bomb', gain: 0.9, pitch: 1, curve: 'linear1300', soundevent: urgent ? 'C4.PlantSound_10sec' : 'C4.PlantSound' }
 }
@@ -1690,7 +1690,7 @@ export function c4MilestoneCue(t: number, name: 'C4.10Seconds' | 'C4.ExplodeWarn
  *  after the arm click (~1 s apart in the calm phase, then from 10 s
  *  remaining the interval shrinks toward ~0.11 s and the fast _10sec takes
  *  take over). */
-export function c4BeepSchedule(plantT: number, detonationT: number, position: Point3, stopT?: number): DemoSoundCue[] {
+export function c4BeepSchedule(plantT: number, detonationT: number, position: Point3, stopT?: number, site?: number): DemoSoundCue[] {
   const cues: DemoSoundCue[] = []
   const total = detonationT - plantT
   if (total <= 0) return cues
@@ -1710,14 +1710,13 @@ export function c4BeepSchedule(plantT: number, detonationT: number, position: Po
   // The game beeps right after the arm click; the first beep lands ~0.05 s
   // after plant instead of a silent 1 s gap.
   let t = plantT + 0.05
-  // Alternation counter for A/B beep takes: milestones live on their own
-  // exact-timer cues, so this counts only beeps.
-  let beepIndex = 0
+  // Site B (m_nBombSite == 1) uses its own lower-pitched take on every beep;
+  // site A (0) and unknown keep the A take. No A/B alternation.
+  const siteB = site === 1
   while (t < detonationT - 0.05 && t < stop) {
     const remaining = detonationT - t
     const urgent = remaining <= 10
-    cues.push(c4BeepCue(t, position, urgent, (beepIndex % 2) === 1))
-    beepIndex++
+    cues.push(c4BeepCue(t, position, urgent, siteB))
     // CS2's timer: ~1 s beeps through most of the count; the acceleration
     // only kicks in over the FINAL 10 s, tapering continuously down to
     // ~0.11 s at detonation (verified against the game at 24 s remaining:

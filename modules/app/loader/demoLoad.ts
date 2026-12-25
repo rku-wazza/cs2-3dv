@@ -30,6 +30,8 @@ export type DemoLoaderDeps = {
   setProgress: (v:string)=>void
   setRoundFilter: (v:string)=>void
   fetchRound: (roundIndex:number)=>Promise<Round|null>
+  /** Pre-solve (and cache) PVS cells along a round's followed-player path. */
+  prewarmPvs: (map:string, round:Round|null, generation:number, playerId:string)=>Promise<void>
   inputRef: {current:HTMLInputElement|null}
   cacheKeyRef: {current:string|null}
   roundCacheRef: {current:Map<number,Round>}
@@ -67,6 +69,11 @@ export function createDemoLoader(deps: DemoLoaderDeps) {
       deps.setActiveRound(round)
       const firstAlive=round?.frames.flatMap(frame=>frame.players).find(player=>player.alive)
       if(firstAlive) deps.setFollowId(firstAlive.steamId)
+      if(round&&deps.prewarmPvs){
+        deps.setProgress('Preparing visibility\u2026')
+        await deps.prewarmPvs(summary.map,round,generation,firstAlive?.steamId??'')
+        if(generation!==deps.loadGeneration.current)return
+      }
       deps.setProgressPercent(100)
       deps.setProgress('')
     }catch(e){

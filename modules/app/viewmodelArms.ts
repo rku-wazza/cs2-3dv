@@ -135,29 +135,25 @@ export function setArmsTeam(side: 'CT' | 'T' | undefined) {
   })
 }
 
-// Viewmodel materials: GLTFLoader hands us MeshStandardMaterial (PBR: env
-// fresnel + roughness/metalness products per fragment over ~29k skinned tris
-// every frame). The world draws baked MeshBasic / Lambert; matching that on
-// the viewmodel removes the PBR cost with near-identical shading.
+// Viewmodel materials: keep GLTFLoader's MeshStandardMaterial PBR instead of
+// flattening to Lambert. Weapons like the Deagle are bare metal: their
+// look comes from metalness/roughness (shared ORM map) + normal map + the
+// map environment reflection. Lambert dropped all three, so silver guns
+// rendered as flat grey. Scene environment is supplied by engine/App.
 export function convertViewmodelMaterials(root: THREE.Object3D) {
   root.traverse(o => {
     const mesh = o as THREE.Mesh
     if (!mesh.isMesh) return
-    const convert = (src: THREE.MeshStandardMaterial): THREE.MeshLambertMaterial => new THREE.MeshLambertMaterial({
-      color: src.color.clone(), map: src.map ?? null, normalMap: src.normalMap ?? null,
-      emissive: src.emissive?.clone() ?? new THREE.Color(0), emissiveMap: src.emissiveMap ?? null,
-      transparent: src.transparent, opacity: src.opacity, alphaTest: src.alphaTest, side: src.side,
-      depthWrite: src.depthWrite,
-    })
-    if (Array.isArray(mesh.material)) {
-      if (!mesh.material.some(m => (m as THREE.MeshStandardMaterial).isMeshStandardMaterial)) return
-      mesh.material = mesh.material.map(m => (m as THREE.MeshStandardMaterial).isMeshStandardMaterial ? convert(m as THREE.MeshStandardMaterial) : m)
-    } else {
-      const src = mesh.material as THREE.MeshStandardMaterial
-      if (!src?.isMeshStandardMaterial) return
-      mesh.material = convert(src)
-      src.dispose()
+    const configure = (m: THREE.Material) => {
+      const pbr = m as THREE.MeshStandardMaterial
+      if (!pbr.isMeshStandardMaterial) return
+      // ORM: R = AO (uv1), G = roughness, B = metalness.
+      pbr.aoMapIntensity = 0.9
+      pbr.envMapIntensity = 1.0
+      pbr.needsUpdate = true
     }
+    if (Array.isArray(mesh.material)) mesh.material.forEach(configure)
+    else if (mesh.material) configure(mesh.material)
   })
 }
 

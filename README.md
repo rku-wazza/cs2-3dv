@@ -12,7 +12,7 @@ A Linux desktop app for reviewing Counter-Strike 2 demos in 3D, built with Tauri
 - **Fast replay loads** — parses are cached on disk keyed by the demo file's content hash; re-opening the same demo (even after moving the file) loads instantly.
 - **Boot splash** — a small always-on-top splash appears at launch and shows the model preload/build progress; the main window only opens fully loaded. All 35 weapon models are fetched and built behind the splash (priority weapons built eagerly on 8 GB machines), so playback never hitches on a first weapon use.
 - **CS2-faithful killfeed** — team-colored names (ally blue / enemy yellow, sampled from the game), weapon + modifier icons in the game's exact order.
-- **Diagnostics** — the viewmodel state machine (state changes, IK grip states, ghost-guard sweeps, load failures) streams into `~/.local/state/cs2-demo-viewer/run.log`; browser harnesses (`vmcycle.html`, real `ViewmodelManager` + weapon dropdown) reproduce viewmodel timelines without the app.
+- **Diagnostics** — the viewmodel state machine (state changes, IK grip states, ghost-guard sweeps, load failures) streams into `~/.local/state/cs2-demo-viewer/run.log`; browser harnesses (`dev/fixtures/vmcycle.html`, real `ViewmodelManager` + weapon dropdown) reproduce viewmodel timelines without the app.
 
 ## Screens
 
@@ -33,7 +33,7 @@ Local build:
 
 ```bash
 pnpm install
-./build-appimage.sh
+./dev/build-appimage.sh
 ```
 
 First build compiles the whole Rust/Tauri stack from scratch: expect
@@ -66,14 +66,16 @@ pnpm desktop:dev  # desktop window with hot reload
 - `modules/app/` — React/Three.js UI, audio engine (`demoAudio.ts`), first-person viewmodels (`viewmodel.ts`, animgraph-derived state machine + hand-IK layer + ghost guard), boot splash (`splash.tsx`), run-log diagnostics (`vmLog.ts`)
 - `modules/demo-parser/` — Rust parser crate (positions, weapons, kills, grenades, footsteps, bomb state; diagnostic scan binaries included)
 - `src-tauri/` — desktop wrapper: native demo file picking, background parsing, the 4 GB replay cache, run-log diagnostics
-- `scripts/` — build tooling and the viewmodel packers (`pack-viewmodel.mjs`, `pack-all-viewmodels.mjs`) that turn CS2's exported first-person animation rigs into per-weapon GLBs
+- `dev/scripts/` — build tooling and the viewmodel packers (`pack-viewmodel.mjs`, `pack-all-viewmodels.mjs`) that turn CS2's exported first-person animation rigs into per-weapon GLBs
 - `assets/` — map meshes, radar images, sound library (~1150 clips in CS2's own layout), HUD weapon icons, the shared arms rig and the 65 per-weapon viewmodel GLBs (all guns, all 22 knives, the grenades + C4 + decoy, and the Zeus taser)
-- `Docs/` — the full project file guide, feature checklist and status history
-- `build-appimage.sh` — one-command Linux AppImage build
+- `dev/docs/` — project summary, the soundevents ground-truth extract (`dev/docs/cs2_soundevents_weapons_extract.json`) and the asset tool crash log (`dev/docs/exceptions.txt`)
+- `dev/fixtures/` — local test fixtures and browser harnesses (`vmcycle.html`, `vmshot.html`)
+- `dev/scripts/` also holds `glb-to-mesh.py`, the GLB → app map mesh converter
+- `dev/build-appimage.sh` — one-command Linux AppImage build
 
 ## Notes
 
 - Maps are rendered from decimated geometry with averaged colors — a tactical preview, not a photoreal reproduction.
 - Player bodies are procedural stand-ins; character models are not extracted yet.
 - Parser assets originate from an open-source CS2 demo parser project; its license/attribution ships with the redistributed parser files.
-- Full documentation for every file (including how to add weapons, sounds and maps) lives in [`Docs/PROJECT_FILE_GUIDE.txt`](Docs/PROJECT_FILE_GUIDE.txt).
+- Full project overview lives in [`dev/docs/PROJECT_SUMMARY.md`](dev/docs/PROJECT_SUMMARY.md).

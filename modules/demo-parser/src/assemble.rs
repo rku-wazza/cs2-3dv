@@ -409,6 +409,8 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                     pitch: p.pitch,
                     duck: p.duck,
                     scoped: p.scoped,
+                    view_punch: p.view_punch,
+                    aim_punch: p.aim_punch,
                     health: p.health,
                     alive: p.alive,
                     side: p.side.clone(),
@@ -446,7 +448,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                 players: mf.players.iter().map(|p| PlayerMotion {
                     steam_id: p.steam_id.clone(), x: p.x, y: p.y, z: p.z,
                     yaw: p.yaw, pitch: p.pitch, alive: p.alive, duck: p.duck,
-                    scoped: p.scoped, view_punch: p.view_punch, air: p.air,
+                    scoped: p.scoped, view_punch: p.view_punch, aim_punch: p.aim_punch, air: p.air,
                 }).collect(),
             });
         }
@@ -467,7 +469,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             None => continue,
         };
         let start = rounds[idx].freeze_start_tick;
-        let t = round1((tick as f64 - start as f64) / DEMO_TICK_RATE);
+        let t = tick_t(tick, start);
         match ev {
             RawEvent::Kill {
                 attacker,
@@ -522,6 +524,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                             y: *y,
                             z: *z,
                             carrier_steam_id: None,
+                            site: None,
                         });
                     }
                     BombKind::Defused => {
@@ -537,6 +540,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                             y: None,
                             z: None,
                             carrier_steam_id: None,
+                            site: None,
                         });
                     }
                     BombKind::Exploded => {
@@ -552,6 +556,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                             y: None,
                             z: None,
                             carrier_steam_id: None,
+                            site: None,
                         });
                     }
                 }
@@ -569,7 +574,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             None => continue,
         };
         let start = rounds[idx].freeze_start_tick;
-        let t = round1((tick as f64 - start as f64) / DEMO_TICK_RATE);
+        let t = tick_t(tick, start);
         let end_t = if matches!(kind, GrenadeKind::Smoke | GrenadeKind::Fire) {
             // First free end with the same entityid right after the detonation. The
             // entityid is recycled across rounds, so we cap it to a short window
@@ -582,13 +587,13 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             match m {
                 Some((j, e)) => {
                     used[j] = true;
-                    round1((e.1 as f64 - start as f64) / DEMO_TICK_RATE)
+                    tick_t(e.1, start)
                 }
                 // No pair: use the typical duration as a fallback.
-                None => round1(t + if kind == GrenadeKind::Smoke { 18.0 } else { 7.0 }),
+                None => round4(t + if kind == GrenadeKind::Smoke { 18.0 } else { 7.0 }),
             }
         } else {
-            round1(t + kind.instant_duration())
+            round4(t + kind.instant_duration())
         };
         rounds[idx].events.push(Event::Grenade {
             tick,
@@ -607,7 +612,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             let start = rounds[idx].freeze_start_tick;
             rounds[idx].events.push(Event::Shot {
                 tick: *tick,
-                t: round1((*tick as f64 - start as f64) / DEMO_TICK_RATE),
+                t: tick_t(tick, start),
                 x: *x,
                 y: *y,
                 z: *z,
@@ -626,7 +631,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             let start = rounds[idx].freeze_start_tick;
             rounds[idx].events.push(Event::Footstep {
                 tick: *tick,
-                t: round1((*tick as f64 - start as f64) / DEMO_TICK_RATE),
+                t: tick_t(tick, start),
                 x: *x,
                 y: *y,
                 z: *z,
@@ -639,7 +644,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             let start = rounds[idx].freeze_start_tick;
             rounds[idx].events.push(Event::Equip {
                 tick: *tick,
-                t: round1((*tick as f64 - start as f64) / DEMO_TICK_RATE),
+                t: tick_t(tick, start),
                 steam_id: steam_id.clone(),
                 weapon: weapon.clone(),
                 x: *x,
@@ -653,7 +658,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             let start = rounds[idx].freeze_start_tick;
             rounds[idx].events.push(Event::Reload {
                 tick: *tick,
-                t: round1((*tick as f64 - start as f64) / DEMO_TICK_RATE),
+                t: tick_t(tick, start),
                 steam_id: steam_id.clone(),
                 weapon: weapon.clone(),
                 x: *x,
@@ -667,7 +672,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             let start = rounds[idx].freeze_start_tick;
             rounds[idx].events.push(Event::Inspect {
                 tick: *tick,
-                t: round1((*tick as f64 - start as f64) / DEMO_TICK_RATE),
+                t: tick_t(tick, start),
                 steam_id: steam_id.clone(),
             });
         }
@@ -677,7 +682,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             let start = rounds[idx].freeze_start_tick;
             rounds[idx].events.push(Event::Pickup {
                 tick: *tick,
-                t: round1((*tick as f64 - start as f64) / DEMO_TICK_RATE),
+                t: tick_t(tick, start),
                 steam_id: steam_id.clone(),
                 weapon: weapon.clone(),
                 x: *x,
@@ -694,8 +699,8 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             if let Some(steam) = c.userid_to_steam.get(uid) {
                 let start = rounds[idx].freeze_start_tick;
                 rounds[idx].blinds.push(Blind {
-                    t: round1((*tick as f64 - start as f64) / DEMO_TICK_RATE),
-                    duration: round1(*dur),
+                    t: tick_t(tick, start),
+                    duration: round4(*dur),
                     steam_id: steam.clone(),
                     flasher_steam_id: flasher.clone(),
                 });
@@ -741,8 +746,8 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
         }
         let start = rounds[idx].freeze_start_tick;
         rounds[idx].defuses.push(Defuse {
-            start_t: round1((*btick as f64 - start as f64) / DEMO_TICK_RATE),
-            end_t: round1((end_tick as f64 - start as f64) / DEMO_TICK_RATE),
+            start_t: tick_t(btick, start),
+            end_t: tick_t(end_tick, start),
             defused,
             has_kit: *has_kit,
             steam_id: c.userid_to_steam.get(uid).cloned(),
@@ -773,7 +778,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             });
             rounds[idx].events.push(Event::Damage {
                 tick: *tick,
-                t: round1((*tick as f64 - start as f64) / DEMO_TICK_RATE),
+                t: tick_t(tick, start),
                 attacker: attacker.clone(),
                 victim: victim.clone(),
                 amount,
@@ -792,7 +797,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             let start = rounds[idx].freeze_start_tick;
             rounds[idx].events.push(Event::Zoom {
                 tick: *tick,
-                t: round1((*tick as f64 - start as f64) / DEMO_TICK_RATE),
+                t: tick_t(tick, start),
                 steam_id: steam_id.clone(),
             });
         }
@@ -802,7 +807,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             let start = rounds[idx].freeze_start_tick;
             rounds[idx].events.push(Event::PlantStart {
                 tick: *tick,
-                t: round1((*tick as f64 - start as f64) / DEMO_TICK_RATE),
+                t: tick_t(tick, start),
                 steam_id: steam_id.clone(),
                 site: *site,
                 abort: *abort,
@@ -844,7 +849,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
         let start = round.freeze_start_tick;
         round.events.push(Event::PlantStart {
             tick: arm_tick,
-            t: round1((arm_tick as f64 - start as f64) / DEMO_TICK_RATE),
+            t: tick_t(arm_tick, start),
             steam_id: Some(planter),
             site: 0,
             abort: false,
@@ -855,7 +860,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             let start = rounds[idx].freeze_start_tick;
             rounds[idx].events.push(Event::Notice {
                 tick: *tick,
-                t: round1((*tick as f64 - start as f64) / DEMO_TICK_RATE),
+                t: tick_t(tick, start),
                 kind: *kind,
             });
         }
@@ -865,7 +870,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             let start = rounds[idx].freeze_start_tick;
             rounds[idx].events.push(Event::Jump {
                 tick: *tick,
-                t: round1((*tick as f64 - start as f64) / DEMO_TICK_RATE),
+                t: tick_t(tick, start),
                 steam_id: steam_id.clone(),
                 x: *x,
                 y: *y,
@@ -901,7 +906,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             continue;
         }
         let start = rounds[idx].freeze_start_tick;
-        let t = round1((*tick as f64 - start as f64) / DEMO_TICK_RATE);
+        let t = tick_t(tick, start);
         let kf = match sample {
             C4Sample::Carried(s) => BombKeyframe {
                 t,
@@ -910,6 +915,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                 y: None,
                 z: None,
                 carrier_steam_id: Some(s.clone()),
+                site: None,
             },
             C4Sample::Ground(x, y, z) => BombKeyframe {
                 t,
@@ -918,6 +924,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                 y: Some(*y),
                 z: Some(*z),
                 carrier_steam_id: None,
+                site: None,
             },
         };
         rounds[idx].bomb.push(kf);
@@ -943,10 +950,11 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                     .iter()
                     .filter(|(tick, ..)| (*tick as f64 - kf_tick).abs() <= 8.0)
                     .min_by_key(|(tick, ..)| ((*tick as f64) - kf_tick).abs() as i64);
-                if let Some((_, x, y, z)) = best {
+                if let Some((_, x, y, z, site)) = best {
                     kf.x = Some(*x);
                     kf.y = Some(*y);
                     kf.z = Some(*z);
+                    kf.site = *site;
                 }
             }
         }
@@ -988,8 +996,8 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             x,
             y,
             z,
-            start_t: round1((start_tick as f64 - start as f64) / DEMO_TICK_RATE),
-            end_t: round1((end_tick as f64 - start as f64) / DEMO_TICK_RATE),
+            start_t: tick_t(start_tick, start),
+            end_t: tick_t(end_tick, start),
         });
     };
     // run = (entity idx, label, x, y, z, start_tick, last_tick)
@@ -1074,8 +1082,8 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
                 x,
                 y,
                 z,
-                start_t: round1((drop_tick as f64 - start as f64) / DEMO_TICK_RATE),
-                end_t: round1((end_tick as f64 - start as f64) / DEMO_TICK_RATE),
+                start_t: tick_t(drop_tick, start),
+                end_t: tick_t(end_tick, start),
             });
         }
     }
@@ -1100,7 +1108,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
         if *tick > deadline {
             continue;
         }
-        let t = round1((*tick as f64 - start as f64) / DEMO_TICK_RATE).max(0.0);
+        let t = tick_t(tick, start).max(0.0);
         rounds[idx].purchases.push(Purchase {
             tick: *tick,
             t,
@@ -1125,7 +1133,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
             last = Some(key);
             if let Some(idx) = round_of(tick, &rounds) {
                 let start = rounds[idx].freeze_start_tick;
-                let t = round1((tick as f64 - start as f64) / DEMO_TICK_RATE).max(0.0);
+                let t = tick_t(tick, start).max(0.0);
                 rounds[idx].prop_breaks.push(PropBreak { t, x: round1(x), y: round1(y), z: round1(z) });
             }
         }
@@ -1136,7 +1144,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
         for (tick, steam) in &c.knife_fires {
             if let Some(idx) = round_of(*tick, &rounds) {
                 let start = rounds[idx].freeze_start_tick;
-                let t = round1((*tick as f64 - start as f64) / DEMO_TICK_RATE).max(0.0);
+                let t = tick_t(tick, start).max(0.0);
                 rounds[idx].knife_attacks.push(KnifeAttack { t, steam_id: steam.clone() });
             }
         }
@@ -1224,7 +1232,7 @@ pub(crate) fn build_replay(c: &Collector) -> Replay {
         let points = flight
             .iter()
             .map(|&(tk, x, y, z)| GrenadePoint {
-                t: round1((tk as f64 - start as f64) / DEMO_TICK_RATE),
+                t: tick_t(tk, start),
                 x: round1(x),
                 y: round1(y),
                 z: round1(z),
@@ -1487,13 +1495,25 @@ fn grenade_throw(t: &crate::collector::RawThrow) -> GrenadeThrow {
         x: round2(t.x),
         y: round2(t.y),
         z: round2(feet + eye),
-        pitch: round2(t.pitch),
-        yaw: round2(t.yaw),
+        pitch: (t.pitch * 1000.0).round() / 1000.0,
+        yaw: (t.yaw * 1000.0).round() / 1000.0,
         jump: t.airborne,
         crouch: t.crouched && !t.airborne,
     }
 }
 
+fn round4(n: f64) -> f64 { (n * 10000.0).round() / 10000.0 }
 fn round2(n: f64) -> f64 {
     (n * 100.0).round() / 100.0
+}
+
+/// Event time from a tick: full precision to 0.0001 s (1/64 s = 0.015625 s
+/// steps stay distinct), so Shot/Kill/grenade `t` aligns 1:1 with the 64 Hz
+/// motion stream instead of drifting +/-50 ms under `round1`.
+trait TickArg { fn as_tick(self) -> u32; }
+impl TickArg for u32 { fn as_tick(self) -> u32 { self } }
+impl TickArg for &u32 { fn as_tick(self) -> u32 { *self } }
+fn tick_t<T: TickArg>(tick: T, start: u32) -> f64 {
+    let tick = tick.as_tick();
+    ((tick as f64 - start as f64) / DEMO_TICK_RATE * 10000.0).round() / 10000.0
 }

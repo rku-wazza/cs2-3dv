@@ -125,7 +125,10 @@ async fn demo_cache_key(path: String) -> Result<String, String> {
         // v6: propBreaks now also come from mid-round deletions of breakable
         // entities in the entity stream (GOTV demos whose build fires
         // neither break_* events nor entity_killed); v5 caches lack them.
-        Ok(format!("demo-sha256-v6|{}", hex))
+        // v7: revamped aim sampling (0.001 deg rounding, tick-end timing,
+        // aimPunch) + viewPunch decay to 0 by punch age; v6 caches keep the
+        // frozen stale recoil angle between shots and the old 0.1 deg rounding.
+        Ok(format!("demo-sha256-v7|{}", hex))
     })
     .await
     .map_err(|e| e.to_string())?

@@ -2,8 +2,8 @@
 // offscreen target, then a dilated outline composite over the world pass.
 import * as THREE from 'three'
 
-const XRAY_CT_COLOR = '#5cb2ff'
-const XRAY_T_COLOR = '#f5a638'
+const XRAY_CT_COLOR = '#5ca8f6'
+const XRAY_T_COLOR = '#e4bd68'
 // Silhouette-pass shaders: the silhouette meshes render ONLY into the
 // offscreen target (coverage + team tag in r); the composite paints the
 // outline band over the world pass.

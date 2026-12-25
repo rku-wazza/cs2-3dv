@@ -149,7 +149,8 @@ return handlingCues(event.t,'pickup',event.weapon,event.steamId,local?undefined:
     // with e.g. 25s still on the clock. `endT` stays the round-end cutoff —
     // a defuse stops the schedule without accelerating toward itself.
     const detonationT=explodedEvent?.t??(defusedEvent?plantedEvent.t+40:(goneT??plantedEvent.t+40))
-    cues.push(...c4BeepSchedule(plantedEvent.t,detonationT,bombPos,endT))
+    // Bombsite from CPlantedC4.m_nBombSite (0 = A, 1 = B): picks the beep take.
+    cues.push(...c4BeepSchedule(plantedEvent.t,detonationT,bombPos,endT,plantedKey.site))
     // Detonation still plays when bomb_exploded is absent (2026 demos):
     // fall back to the 'gone' keyframe, but not when the round was defused.
     const explodeT=explodedEvent?.t??(!defusedEvent?goneT:undefined)

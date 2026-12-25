@@ -11,10 +11,14 @@ use source2_demo::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+mod aim;
 mod assemble;
 mod collector;
+mod events;
+mod motion;
 mod props;
 mod schema;
+mod voice;
 mod weapons;
 
 use assemble::{build_replay, build_summary, build_voice_blob};

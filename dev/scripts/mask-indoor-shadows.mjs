@@ -8,7 +8,7 @@ import { MeshBVH } from 'three-mesh-bvh'
 import sharp from 'sharp'
 
 const MAP = process.argv[2]
-if (MAP !== 'de_mirage') throw new Error('Usage: node scripts/mask-indoor-shadows.mjs de_mirage')
+if (MAP !== 'de_mirage') throw new Error('Usage: node dev/scripts/mask-indoor-shadows.mjs de_mirage')
 
 const ROOT = new URL('../assets/maps/', import.meta.url)
 const GLB_PATH = new URL(`${MAP}.glb`, ROOT)
@@ -233,14 +233,10 @@ function proxyStatistics(buffer) {
       const raster = barycentricSetup(uvA, uvB, uvC)
       if (!raster) continue
 
-      point.copy(a).add(b).add(c).multiplyScalar(1 / 3)
-      rayOrigin.copy(point).addScaledVector(up, 0.5)
-      ray.set(rayOrigin, up)
-      const overhead = bvh.raycastFirst(ray, THREE.DoubleSide, 0.5, 512)
-      const values = overhead?.face?.normal?.y < -0.9 ? roof : !overhead ? open : null
-      if (!values) continue
       proxyTriangles++
       const { ax, ay, bx, by, cx, cy, determinant, minX, maxX, minY, maxY } = raster
+      // Classify each texel on its own overhead ray: a floor triangle can reach
+      // outside the roof, and those texels are sunlit by design.
       for (let y = minY; y <= maxY; y++) {
         const py = y + 0.5
         for (let x = minX; x <= maxX; x++) {
@@ -248,7 +244,25 @@ function proxyStatistics(buffer) {
           const wa = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / determinant
           const wb = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / determinant
           const wc = 1 - wa - wb
-          if (wa >= -1e-8 && wb >= -1e-8 && wc >= -1e-8) values.push(buffer[y * WIDTH + x])
+          if (wa < -1e-8 || wb < -1e-8 || wc < -1e-8) continue
+          point.set(
+            a.x * wa + b.x * wb + c.x * wc,
+            a.y * wa + b.y * wb + c.y * wc,
+            a.z * wa + b.z * wb + c.z * wc,
+          )
+          rayOrigin.copy(point).addScaledVector(up, 0.5)
+          ray.set(rayOrigin, up)
+          const overhead = bvh.raycastFirst(ray, THREE.DoubleSide, 0.5, 512)
+          rayOrigin.copy(point).addScaledVector(faceNormal, 0.5)
+          ray.set(rayOrigin, toSun)
+          const sunBlocked = !!bvh.raycastFirst(ray, THREE.DoubleSide, 0.5, MAX_RAY_DISTANCE)
+          if (overhead?.face?.normal?.y < -0.9) {
+            // A texel under a roof must be occluded in the atlas.
+            if (sunBlocked) roof.push(buffer[y * WIDTH + x])
+          } else if (!overhead && !sunBlocked) {
+            // A texel with clear sky above and a clear sun ray must be sunlit.
+            open.push(buffer[y * WIDTH + x])
+          }
         }
       }
     }
@@ -268,8 +282,8 @@ function proxyStatistics(buffer) {
 }
 function validateStats(stats, stage) {
   if (!stats.roofProxy.count || !stats.openProxy.count) throw new Error(`${stage}: roof/open proxy has no samples`)
-  if (!(stats.roofProxy.mean < 20)) throw new Error(`${stage}: roof-proxy mean ${stats.roofProxy.mean.toFixed(2)} is not below 20/255`)
-  if (!(stats.openProxy.mean > 90)) throw new Error(`${stage}: open-proxy mean ${stats.openProxy.mean.toFixed(2)} is not above 90/255`)
+  if (!(stats.roofProxy.mean > 235)) throw new Error(`${stage}: roof-proxy mean ${stats.roofProxy.mean.toFixed(2)} is not above 235/255`)
+  if (!(stats.openProxy.mean < 165)) throw new Error(`${stage}: open-proxy mean ${stats.openProxy.mean.toFixed(2)} is not below 165/255`)
 }
 
 const beforeStats = proxyStatistics(before)
@@ -285,10 +299,6 @@ for (const primitive of primitives) {
     if (!ids) continue
     const areaXZ = Math.abs((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x)) * 0.5
     if (areaXZ <= 20 || faceNormal.y <= 0.9) continue
-    point.copy(a).add(b).add(c).multiplyScalar(1 / 3)
-    rayOrigin.copy(point).addScaledVector(up, 0.5)
-    ray.set(rayOrigin, up)
-    if (!bvh.raycastFirst(ray, THREE.DoubleSide, 0.5, 512)) continue
     getUV(primitive, ids.ia, uvA)
     getUV(primitive, ids.ib, uvB)
     getUV(primitive, ids.ic, uvC)
@@ -299,7 +309,7 @@ for (const primitive of primitives) {
       const py = y + 0.5
       for (let x = minX; x <= maxX; x++) {
         const pixel = y * WIDTH + x
-        if (shadows[pixel] === 0) continue
+        if (shadows[pixel] === 255) continue
         const px = x + 0.5
         const wa = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / determinant
         const wb = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / determinant
@@ -314,8 +324,8 @@ for (const primitive of primitives) {
         rayOrigin.copy(point).addScaledVector(faceNormal, 0.5)
         ray.set(rayOrigin, toSun)
         if (bvh.raycastFirst(ray, THREE.DoubleSide, 0.5, MAX_RAY_DISTANCE)) {
-          if (shadows[pixel] !== 0) changedPixels++
-          shadows[pixel] = 0
+          if (shadows[pixel] !== 255) changedPixels++
+          shadows[pixel] = 255
           rayHits++
         }
       }
@@ -328,7 +338,10 @@ for (const primitive of primitives) {
 }
 
 const afterStats = proxyStatistics(shadows)
-console.log(`Rasterized ${processedTriangles} UV1 triangles; ${testedPixels} visible shadow samples ray-tested; ${rayHits} rays hit opaque geometry; ${changedPixels} atlas texels cleared.`)
+for (let i = 0; i < shadows.length; i++) {
+  if (shadows[i] < before[i]) throw new Error(`Texel ${i} got darker (${before[i]} -> ${shadows[i]}); the mask must only add occlusion`)
+}
+console.log(`Rasterized ${processedTriangles} UV1 triangles; ${testedPixels} visible shadow samples ray-tested; ${rayHits} rays hit opaque geometry; ${changedPixels} atlas texels marked occluded.`)
 console.log('Roof/open shadow proxies (grayscale 0-255):')
 console.log('  before:', JSON.stringify(beforeStats))
 console.log('  after: ', JSON.stringify(afterStats))

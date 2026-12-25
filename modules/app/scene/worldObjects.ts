@@ -24,7 +24,13 @@ export const projectileModelLoads = new Map<string, Promise<void>>()
 // StrictMode double-mounts the scene in dev — a load that wrote straight
 // into a captured api left the second mount with fallback boxes forever.
 const projectileTemplates = new Map<string, THREE.Mesh>()
+// The LED is the top of the screen mesh. Its exact local position in the
+// bomb group's space is measured from runtime bounds, and the glow sprite
+// is placed at that point even though engine.ts writes its own fixed
+// height into glow.position every frame.
+const C4_SCREEN_MESH = 'weapon_c4.c4_screen'
 let c4Template: THREE.Group | null = null
+let c4LedPos = new THREE.Vector3(0, 0, 0)
 let c4GlowTemplate: THREE.Sprite | null = null
 let c4ModelLoad: Promise<void> | null = null
 let c4GlowLoad: Promise<void> | null = null
@@ -60,60 +66,118 @@ export function ensureProjectileModel(api: SceneApi, kind: string) {
   projectileModelLoads.set(kind, load)
 }
 
+// The sprite is a child of the bomb group, so its position is in the
+// group's own space (the same space the LED point was converted to).
+// engine.ts writes a fixed height into glow.position every frame; the
+// matrix rebuild pins the sprite to the measured LED point instead.
+function attachC4Glow(api: SceneApi) {
+  const sprite = c4GlowTemplate!.clone()
+  sprite.position.set(c4LedPos.x, c4LedPos.y, c4LedPos.z)
+  ;(sprite as THREE.Sprite & { updateMatrix: () => void }).updateMatrix = function updateMatrix(): void {
+    this.position.set(c4LedPos.x, c4LedPos.y, c4LedPos.z)
+    this.matrix.compose(this.position, this.quaternion, this.scale)
+    this.matrixWorldNeedsUpdate = true
+  }
+  api.bombGlow = sprite
+  api.bombMesh.add(sprite)
+}
+
 export function ensureBombModel(api: SceneApi) {
-  if (c4Template && !api.bombMesh.userData.model) {
+  // The model and the glow are built once; every call just attaches a clone
+  // to the live scene.
+  if (c4Template && c4GlowTemplate && !api.bombMesh.userData.model) {
     const group = c4Template.clone()
     api.bombMesh.add(group)
     api.bombMesh.userData.model = group
+    // Refresh world matrices so world-space bounds are valid.
+    api.bombMesh.updateMatrixWorld(true)
+    // Find the screen mesh, fall back to the model group.
+    let target: THREE.Object3D | undefined
+    api.bombMesh.traverse(o => { if (!target && (o as THREE.Object3D).name === C4_SCREEN_MESH) target = o as THREE.Object3D })
+    const targetObj: THREE.Object3D = target ?? group
+    // Runtime bounds of the target in world space.
+    const box = new THREE.Box3().setFromObject(targetObj)
+    // LED point: on top of the screen's top face.
+    const center = new THREE.Vector3()
+    box.getCenter(center)
+    const worldPoint = new THREE.Vector3(center.x, box.max.y + 0.15, center.z)
+    const localPoint = api.bombMesh.worldToLocal(worldPoint)
+    c4LedPos.set(localPoint.x, localPoint.y, localPoint.z)
+    attachC4Glow(api)
   }
-  if (c4GlowTemplate && !api.bombGlow) {
-    api.bombGlow = c4GlowTemplate.clone()
-    api.bombMesh.add(api.bombGlow)
-  }
-  if (c4Template && api.bombGlow) return
   if (!c4ModelLoad) {
     c4ModelLoad = (async () => {
-    try {
-      const gltf = await makeGltfLoader().loadAsync('/models/c4.glb')
-      // Non-arms C4 meshes only: body + screen (skip viewmodel arms/glove).
-      const parts: THREE.Mesh[] = []
-      gltf.scene.traverse(o => {
-        const mesh = o as THREE.Mesh
-        if (mesh.isMesh && /body|screen/i.test(mesh.name) && !/arms|glove|sleeve/i.test(mesh.name)) parts.push(mesh)
-      })
-      if (!parts.length) return
-      const group = new THREE.Group()
-      for (const part of parts) {
-        const geo = part.geometry
-        if (!geo.boundingSphere) geo.computeBoundingSphere()
-        const mat = part.material as THREE.MeshStandardMaterial
-        group.add(new THREE.Mesh(geo, mat))
+      try {
+        const gltf = await makeGltfLoader().loadAsync('/models/c4.glb')
+        // Non-arms C4 meshes only: body + screen (skip viewmodel arms/glove).
+        const parts: THREE.Mesh[] = []
+        gltf.scene.traverse(o => {
+          const mesh = o as THREE.Mesh
+          if (mesh.isMesh && /body|screen/i.test(mesh.name) && !/arms|glove|sleeve/i.test(mesh.name)) parts.push(mesh)
+        })
+        if (!parts.length) return
+        const group = new THREE.Group()
+        for (const part of parts) {
+          const geo = part.geometry
+          if (!geo.boundingSphere) geo.computeBoundingSphere()
+          const mat = part.material as THREE.MeshStandardMaterial
+          const mesh = new THREE.Mesh(geo, mat)
+          mesh.name = part.name
+          group.add(mesh)
+        }
+        // The GLB is the viewmodel prop but already lies flat in model space —
+        // the bomb's long axis is Z, its thin axis is Y, and the screen faces
+        // +Y (screen mesh Y is constant at the top face). No rotation needed:
+        // model space maps straight onto world space, screen up. Just normalize
+        // the footprint to the game's ~20u-wide bomb.
+        const box = new THREE.Box3().setFromObject(group)
+        const size = new THREE.Vector3(); box.getSize(size)
+        const maxDim = Math.max(size.x, size.y, size.z) || 1
+        group.scale.setScalar(20 / maxDim)
+        c4Template = group
+      } catch {
+        // Keep the box fallback when the model cannot be loaded.
       }
-      // The GLB is the viewmodel prop but already lies flat in model space —
-      // the bomb's long axis is Z, its thin axis is Y, and the screen faces
-      // +Y (screen mesh Y is constant at the top face). No rotation needed:
-      // model space maps straight onto world space, screen up. Just normalize
-      // the footprint to the game's ~20u-wide bomb.
-      const box = new THREE.Box3().setFromObject(group)
-      const size = new THREE.Vector3(); box.getSize(size)
-      const maxDim = Math.max(size.x, size.y, size.z) || 1
-      group.scale.setScalar(20 / maxDim)
-      c4Template = group
-    } catch { /* keep the box fallback */ }
-  })()
+    })()
   }
+  if (c4Template && c4GlowTemplate && !api.bombGlow) attachC4Glow(api)
   if (!c4GlowLoad) {
     c4GlowLoad = (async () => {
       try {
-        const tex = await new THREE.TextureLoader().loadAsync('/models/c4_led_cookie.png')
+        // In-memory 64x64 radial soft glow: solid white center, alpha 0 at
+        // the edges. The baked cookie has a dark vertical bar in the middle,
+        // so it is not used.
+        const size = 64
+        const canvas = document.createElement('canvas')
+        canvas.width = size
+        canvas.height = size
+        const ctx = canvas.getContext('2d')
+        if (!ctx) throw new Error('no 2d context')
+        const img = ctx.createImageData(size, size)
+        for (let y = 0; y < size; y++) {
+          for (let x = 0; x < size; x++) {
+            const dx = x - (size - 1) / 2
+            const dy = y - (size - 1) / 2
+            const d = Math.sqrt(dx * dx + dy * dy) / ((size - 1) / 2)
+            // d is 0 at the center and 1 at the edges.
+            const alpha = d <= 0.2 ? 1 : 1 - THREE.MathUtils.smoothstep(d, 0.2, 1)
+            const i = (y * size + x) * 4
+            img.data[i] = 255
+            img.data[i + 1] = 255
+            img.data[i + 2] = 255
+            img.data[i + 3] = Math.round(alpha * 255)
+          }
+        }
+        ctx.putImageData(img, 0, 0)
+        const tex = new THREE.CanvasTexture(canvas)
         tex.colorSpace = THREE.SRGBColorSpace
-        // The LED itself: the cookie sprite at the old sphere's footprint
-        // (~3.5u), additive so it glows over the bomb body.
+        // The sprite is sized to the bomb (~1.4u) and sits on the LED, so
+        // its edge stays outside the bomb body.
         const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
           map: tex, color: '#ff2a1a', transparent: true, opacity: 0,
           blending: THREE.AdditiveBlending, depthWrite: false, depthTest: true,
         }))
-        sprite.scale.setScalar(3.5)
+        sprite.scale.setScalar(1.4)
         sprite.visible = false
         c4GlowTemplate = sprite
       } catch { /* no LED visual without the texture */ }

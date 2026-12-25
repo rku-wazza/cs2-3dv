@@ -20,8 +20,8 @@ Outputs (assets/audio/):
                      labels (viewmodel.ts) to their soundevents.
 
 Usage:
-  python3 scripts/extract-cs2-audio.py               # rebuild both manifests
-  python3 scripts/extract-cs2-audio.py --copy-missing # copy audio files referenced
+  python3 dev/scripts/extract-cs2-audio.py               # rebuild both manifests
+  python3 dev/scripts/extract-cs2-audio.py --copy-missing # copy audio files referenced
                             # by soundevents.json but missing from assets/sounds/
 
 No app code is touched; source2viewer is NOT invoked (text files only).
@@ -188,7 +188,7 @@ def deref(v, default=None):
     return default if v is None else v
 
 # --------------------------------------------------- model / clip directory map
-# Mirrors scripts/pack-all-viewmodels.mjs exactly (same model file names).
+# Mirrors dev/scripts/pack-all-viewmodels.mjs exactly (same model file names).
 
 CLIP_DIR = {
     'ak47': 'rifle/rifle_ak', 'aug': 'rifle/rifle_aug', 'awp': 'rifle/rifle_awp',

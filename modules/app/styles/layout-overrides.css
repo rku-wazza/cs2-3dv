@@ -1,0 +1,683 @@
+/* Layout overrides: roster base tweak, body grid, fullscreen layering, menus, killfeed placement.
+   layout-overrides.css — imported in order by index.css. Do not reorder imports. */
+/* ESL-inspired roster cards: outer-edge K/D, inner-edge health, weapon and carried utility. */.broadcast-rosters {
+  top: 70px;
+  bottom: 72px;
+  align-items: center;
+}
+.roster-side {
+  width: 190px;
+  max-width: 24%;
+  gap: 4px;
+}
+.roster-player.left {
+  grid-template-areas: "kd info hp";
+  border-left: 2px solid transparent;
+}
+.roster-player.right {
+  grid-template-areas: "hp info kd";
+  grid-template-columns: 27px minmax(0,1fr) 30px;
+  border-left: 1px solid #ffffff24;
+  border-right: 2px solid transparent;
+}
+.roster-kd {
+  grid-area: kd;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  justify-items: center;
+  column-gap: 2px;
+  color: #e7edf1;
+}
+.roster-kd b {
+  font-size: 10px;
+  line-height: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.roster-kd small {
+  font-size: 7px;
+  line-height: 8px;
+  color: #9eabb5;
+}
+.roster-health {
+  grid-area: hp;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: #f2f5f7;
+}
+.roster-player.dead .roster-health {
+  color: #e08d87;
+}
+.roster-player.dead .roster-kd {
+  opacity: .65;
+}
+@media(max-width:1100px) {
+  .roster-side {
+    width: 170px;
+    max-width: 25%;
+  }
+  .roster-player {
+    height: 62px;
+    padding: 4px;
+    gap: 0 4px;
+    grid-template-columns: 27px minmax(0,1fr) 24px;
+  }
+}
+/* Ensure inherited legacy span rules cannot pull the K/D indicator across the card. */.roster-player>.roster-kd {
+  grid-area: 1 / 1 / 2 / 2;
+  align-self: center;
+}
+.roster-player>.roster-health {
+  grid-area: 1 / 3 / 2 / 4;
+}
+.roster-player.right>.roster-health {
+  grid-area: 1 / 1 / 2 / 2;
+}
+.roster-player.right>.roster-info {
+  grid-area: 1 / 2 / 2 / 3;
+}
+.roster-player.right>.roster-kd {
+  grid-area: 1 / 3 / 2 / 4;
+}
+.roster-kd {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 12px 8px;
+}
+.roster-kd>b:nth-child(1) {
+  grid-column: 1;
+  grid-row: 1;
+}
+.roster-kd>small:nth-child(2) {
+  grid-column: 1;
+  grid-row: 2;
+}
+.roster-kd>b:nth-child(3) {
+  grid-column: 2;
+  grid-row: 1;
+}
+.roster-kd>small:nth-child(4) {
+  grid-column: 2;
+  grid-row: 2;
+}
+.roster-player.dead .roster-info>i em {
+  background: #d36e68;
+}
+.mini-radar {
+  position: absolute;
+  z-index: 8;
+  left: 14px;
+  bottom: 14px;
+  width: 210px;
+  padding: 6px;
+  background: rgba(7,12,18,.9);
+  border: none;
+  border-radius: 0;
+  box-shadow: 0 4px 18px #0009;
+  pointer-events: none;
+}
+.mini-radar-head {
+  height: 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 3px 5px;
+  color: #e8eef3;
+  font: 700 9px 'Segoe UI',Arial,sans-serif;
+  letter-spacing: .07em;
+}
+.mini-radar-head span {
+  color: #aebbc5;
+  font-size: 8px;
+}
+.mini-radar-map {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  background: #19212a;
+  isolation: isolate;
+}
+.mini-radar-map>img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  opacity: .92;
+  user-select: none;
+}
+.radar-player {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border: 2px solid;
+  border-radius: 50%;
+  background: #081018;
+  box-shadow: 0 0 0 1px #000b,0 0 5px #000;
+  display: grid;
+  place-items: center;
+}
+.radar-player:after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: -6px;
+  border-left: 2px solid transparent;
+  border-right: 2px solid transparent;
+  border-bottom: 5px solid currentColor;
+}
+.radar-player i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+}
+.radar-trails {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.radar-player {
+  z-index: 2;
+}
+/* Let the replay use the former navigation rail and size overlays to the actual scene. */.body-grid {
+  grid-template-columns: minmax(0,1fr);
+}
+.sidebar {
+  display: none;
+}
+.content {
+  max-width: none;
+  padding: clamp(18px,2.4vw,34px);
+}
+.viewer-grid {
+  grid-template-columns: minmax(0,1fr) minmax(280px,330px);
+  gap: clamp(12px,1.25vw,17px);
+}
+.viewer-frame {
+  container-type: size;
+  height: min(72vh,760px);
+  min-height: 400px;
+  --hud-zoom: 1;
+}
+/* HUD "virtual fullscreen" layer: overlays lay out at the fullscreen frame's
+   dimensions (the layer is sized frame/zoom and container queries evaluate at
+   that size, so the fullscreen rules and proportions apply), then the whole
+   layer is scaled down to exactly cover the real frame. Windowed mode is thus
+   a uniform miniature of the fullscreen HUD, icons and text included. */.hud-space {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(100%/var(--hud-zoom,1));
+  height: calc(100%/var(--hud-zoom,1));
+  transform: scale(var(--hud-zoom,1));
+  transform-origin: 0 0;
+  pointer-events: none;
+  container-type: size;
+  z-index: 6;
+}
+/* z-index 6: the scale() transform creates a stacking context, so without an
+   explicit level the whole HUD layer sat at effective 0 — UNDER the scope
+   overlay (z-index 4) and flash overlay (4/5). The HUD (radar, killfeed,
+   rosters, scoreboard) must stay readable through the scope, like CS2. */.viewer-column:fullscreen .viewer-frame {
+  height: auto;
+  min-height: 0;
+}
+.cs-hud {
+  width: min(520px,70cqw);
+  padding: clamp(5px,1cqh,8px) clamp(8px,1.2cqw,14px);
+}
+.broadcast-team {
+  min-width: clamp(94px,17cqw,150px);
+  column-gap: clamp(4px,.8cqw,10px);
+}
+.broadcast-team .team-name {
+  font-size: clamp(10px,.95cqw,13px);
+  text-align: center;
+  justify-self: stretch;
+}
+.broadcast-team>b {
+  font-size: clamp(17px,1.7cqw,23px);
+}
+.round-clock {
+  margin: 0 clamp(6px,1.1cqw,15px);
+  min-width: clamp(64px,6.3cqw,86px);
+  padding: 0 clamp(5px,.9cqw,12px);
+}
+.broadcast-rosters {
+  top: 56px;
+  bottom: auto;
+  align-items: flex-start;
+  gap: clamp(3px,.35cqh,4px);
+}
+.roster-side {
+  width: clamp(132px,16cqw,190px);
+  max-width: 23%;
+  gap: clamp(2px,.35cqh,4px);
+}
+.roster-title {
+  padding: clamp(3px,.65cqh,5px) clamp(5px,.6cqw,7px);
+  font-size: clamp(8px,.72cqw,10px);
+}
+.roster-kd b {
+  font-size: clamp(8px,.74cqw,10px);
+  line-height: 1.1;
+}
+.roster-health {
+  font-size: clamp(10px,.9cqw,12px);
+}
+.mini-radar {
+  width: clamp(128px,15.5cqw,210px);
+  left: clamp(8px,1cqw,14px);
+  bottom: clamp(8px,1cqh,14px);
+}
+.mini-radar-head {
+  font-size: clamp(8px,.68cqw,9px);
+}
+.radar-player {
+  width: clamp(8px,.82cqw,11px);
+  height: clamp(8px,.82cqw,11px);
+}
+.radar-player:after {
+  top: clamp(-6px,-.45cqw,-4px);
+}
+.spectator-player-card {
+  width: max-content;
+  min-width: 0;
+  bottom: clamp(8px,1cqh,12px);
+}
+.spectator-player-card>div {
+  min-width: clamp(68px,6.2cqw,84px);
+  padding: clamp(6px,.75cqh,8px) clamp(8px,1cqw,13px);
+}
+.spectator-player-card .focus-player {
+  min-width: clamp(150px,13cqw,178px);
+}
+.spectator-player-card strong {
+  font-size: clamp(16px,1.4cqw,19px);
+}
+.spectator-player-card .focus-player strong {
+  font-size: clamp(12px,1.02cqw,14px);
+}
+@container (max-height:440px) {
+  .broadcast-rosters {
+    display: none;
+  }
+  .mini-radar {
+    width: clamp(112px,27cqh,150px);
+  }
+}
+@media(max-width:1100px) {
+  .viewer-grid {
+    grid-template-columns: minmax(0,1fr) 280px;
+  }
+  .content {
+    padding: 18px;
+  }
+  .mini-radar {
+    width: clamp(128px,15.5cqw,180px);
+  }
+}
+@media(max-width:940px) {
+  .viewer-grid {
+    grid-template-columns: minmax(0,1fr);
+  }
+  .utility-panel {
+    height: 420px;
+    min-height: 320px;
+  }
+  .viewer-frame {
+    height: min(68vh,640px);
+  }
+}
+.trajectory-legend {
+  position: static;
+  top: auto;
+  left: auto;
+  z-index: auto;
+  transform: none;
+  margin-left: auto;
+  flex: 0 1 auto;
+  max-width: 100%;
+  gap: clamp(4px,.8cqw,10px);
+  padding: clamp(4px,.55cqw,6px) clamp(6px,.7cqw,9px);
+  font-size: clamp(8px,.74cqw,10px);
+}
+.trajectory-legend i {
+  width: clamp(5px,.52cqw,7px);
+  height: clamp(5px,.52cqw,7px);
+  flex: 0 0 auto;
+}
+/* Use the window title bar only; keep the viewer itself inside the window without a page scrollbar. */.topbar {
+  display: none;
+}
+.body-grid {
+  min-height: 100vh;
+}
+.app-shell.empty-app {
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+.empty-app .body-grid {
+  height: 100%;
+  min-height: 0;
+}
+.empty-app .content {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 0 auto;
+  padding: clamp(12px,2vh,20px) clamp(18px,2.4vw,34px);
+}
+.empty-app .page-head {
+  flex: 0 0 auto;
+  margin-bottom: 12px;
+}
+.empty-app .viewer-grid {
+  flex: 1;
+  min-height: 0;
+}
+.empty-app .viewer-column {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.empty-app .viewer-frame {
+  height: auto;
+  min-height: 0;
+  flex: 1;
+}
+.empty-app .transport {
+  flex: 0 0 52px;
+}
+.empty-app .utility-panel {
+  height: auto;
+  min-height: 0;
+}
+.empty-state .load-btn {
+  text-transform: none;
+  font-size: 12px;
+  padding: 11px 18px;
+}
+/* WebKitGTK otherwise paints native select controls white in the desktop build. */:root {
+  color-scheme: dark;
+}
+select,select option {
+  -webkit-appearance: none;
+  appearance: none;
+  color-scheme: dark;
+  background-color: #131b24!important;
+  color: #d3dce4!important;
+}
+select {
+  border: 1px solid #303c48!important;
+  border-radius: 4px!important;
+  background-image: linear-gradient(45deg,transparent 50%,#91a0ad 50%),linear-gradient(135deg,#91a0ad 50%,transparent 50%)!important;
+  background-position: calc(100% - 11px) 50%,calc(100% - 7px) 50%!important;
+  background-repeat: no-repeat!important;
+  background-size: 4px 4px!important;
+  padding-right: 23px!important;
+}
+select option {
+  background-color: #111923!important;
+  color: #d3dce4!important;
+}
+select:disabled {
+  background-color: #111820!important;
+  color: #84919d!important;
+  opacity: .72;
+}
+button:focus,button:focus-visible,input:focus,input:focus-visible,select:focus,select:focus-visible,summary:focus,summary:focus-visible,[tabindex]:focus {
+  outline: none!important;
+}
+button,input,select,summary {
+  -webkit-tap-highlight-color: transparent;
+}
+.fps-menu {
+  position: relative;
+  flex: 0 0 auto;
+  z-index: 12;
+  color: #d3dce4;
+  font: 11px 'Segoe UI',Arial,sans-serif;
+}
+.fps-menu>summary {
+  list-style: none;
+  cursor: pointer;
+  border: 1px solid #315348;
+  background: #111923;
+  color: #59dfc0;
+  padding: 7px 9px;
+  white-space: nowrap;
+}
+.fps-menu>summary::-webkit-details-marker {
+  display: none;
+}
+.fps-menu[open]>summary {
+  background: #15231f;
+}
+.fps-menu-panel {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 0;
+  width: 220px;
+  padding: 12px;
+  display: grid;
+  gap: 9px;
+  border: 1px solid #35414d;
+  border-radius: 4px;
+  background: #0d1219;
+  box-shadow: 0 8px 24px #0009;
+  color: #d3dce4;
+}
+.fps-menu-panel>strong {
+  font-size: 11px;
+}
+.fps-menu-panel>span {
+  font-size: 10px;
+  color: #9aa8b4;
+  white-space: nowrap;
+}
+.fps-menu-panel>button {
+  border: 1px solid #35414d;
+  background: #161f29;
+  color: #d3dce4;
+  padding: 8px;
+  font: 10px 'Segoe UI',Arial,sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.fps-menu-panel>button.active {
+  border-color: #315348;
+  background: #15231f;
+  color: #59dfc0;
+}
+/* Settings menu: same shell as the FPS menu, opened toward the right edge. */.settings-menu-panel {
+  left: auto;
+  right: 0;
+  width: 236px;
+  gap: 7px;
+}
+.settings-menu-panel>.settings-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font: 10px 'Segoe UI',Arial,sans-serif;
+  color: #9aa8b4;
+}
+.settings-menu-panel>.settings-row>span {
+  color: #9aa8b4;
+  white-space: nowrap;
+}
+.settings-menu-panel>.settings-row>b {
+  color: #59dfc0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.settings-menu-panel>input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: #52ddbc;
+  cursor: pointer;
+}
+.fps-menu-panel>button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+/* Keep the killfeed in the upper right while giving both rosters a clear row below it. */.killfeed {
+  position: absolute;
+  z-index: 8;
+  top: clamp(10px,1cqh,14px);
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  pointer-events: none;
+}
+.killfeed:empty {
+  display: none;
+}
+.mini-radar {
+  top: clamp(10px,1cqh,14px);
+  bottom: auto;
+  width: clamp(160px,16cqw,210px);
+}
+.broadcast-rosters {
+  top: clamp(260px,40cqh,320px);
+  bottom: auto;
+  align-items: flex-start;
+  gap: clamp(4px,.5cqh,6px);
+}
+.roster-side {
+  width: clamp(172px,17cqw,230px);
+  max-width: 24%;
+  gap: clamp(3px,.5cqh,5px);
+}
+.roster-title {
+  padding: 6px 8px;
+  font-size: 10px;
+}
+.roster-kd b {
+  font-size: 10px;
+  line-height: 12px;
+}
+.roster-kd small {
+  font-size: 8px;
+  line-height: 9px;
+}
+.roster-player>.roster-health {
+  font-size: clamp(18px,1.7cqw,22px);
+  font-weight: 900;
+  text-shadow: 0 1px 4px #000;
+}
+.roster-player.right {
+  grid-template-columns: clamp(42px,3.4cqw,50px) minmax(0,1fr) clamp(27px,2.5cqw,34px);
+}
+.roster-title {
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.broadcast-team .team-name {
+  text-align: center;
+  justify-self: stretch;
+}
+/* Fullscreen controls are independent overlays; the scene canvas never resizes as they appear. */.viewer-column:fullscreen .viewer-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.viewer-column:fullscreen .replay-tools,.viewer-column:fullscreen .transport {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  margin: 0;
+  transition: opacity .16s ease,transform .16s ease;
+}
+.viewer-column:fullscreen .replay-tools {
+  top: 0;
+  height: 36px;
+  padding: 0 8px;
+  background: rgba(8,13,19,.94);
+  border-bottom: 1px solid #26323d;
+}
+.viewer-column:fullscreen .transport {
+  bottom: 0;
+  height: 52px;
+  padding: 0 10px;
+  background: rgba(8,13,19,.96);
+  border: 1px solid #25313e;
+}
+.viewer-column:fullscreen.top-chrome-hidden .replay-tools {
+  opacity: 0;
+  transform: translateY(-105%);
+  pointer-events: none;
+}
+.viewer-column:fullscreen.bottom-chrome-hidden .transport {
+  opacity: 0;
+  transform: translateY(105%);
+  pointer-events: none;
+}
+/* Command preview appears on hover/focus and stays readable over the 3D scene. */.toolbar-copy-actions button[data-preview] {
+  position: relative;
+}
+.toolbar-copy-actions button[data-preview]:not(:disabled):hover::after,.toolbar-copy-actions button[data-preview]:not(:disabled):focus-visible::after {
+  content: attr(data-preview);
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 8px);
+  right: 0;
+  width: max-content;
+  max-width: min(620px,calc(100vw - 32px));
+  padding: 9px 11px;
+  border: 1px solid #485562;
+  border-radius: 8px;
+  background: #0a0a0ab3;
+  color: #edf3f6;
+  box-shadow: 0 5px 18px #0009;
+  font: 11px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.viewer-column:fullscreen .replay-tools {
+  background: rgba(0,0,0,.7);
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 12px;
+  overflow: visible;
+}
+.viewer-column:fullscreen .transport {
+  border-radius: 12px;
+  overflow: visible;
+}
+.viewer-column:fullscreen .replay-tools select,.viewer-column:fullscreen .replay-tools button {
+  border-radius: 0;
+}
+/* Center HUD readings within their dedicated columns. */.spectator-player-card>div:not(.focus-player) {
+  align-items: center;
+  text-align: center;
+}
+/* Fullscreen bars round only their inward-facing corners. */.viewer-column:fullscreen .replay-tools {
+  background: rgba(0,0,0,.9);
+  border-radius: 0 0 12px 12px;
+}
+.viewer-column:fullscreen .transport {
+  border-radius: 12px 12px 0 0;
+}
+/* Fullscreen chrome uses straight edges; only the controls keep their own shape. */.viewer-column:fullscreen .replay-tools, .viewer-column:fullscreen .transport {
+  border-radius: 0!important;
+}

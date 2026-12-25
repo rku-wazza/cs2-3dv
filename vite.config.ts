@@ -11,7 +11,7 @@ const devFixtures = () => ({
       if (req.url?.startsWith('/cache-test.bin')) {
         const fs = require('node:fs')
         res.setHeader('Content-Type', 'application/octet-stream')
-        fs.createReadStream('dev-fixtures/cache-test.bin').pipe(res)
+        fs.createReadStream('dev/fixtures/cache-test.bin').pipe(res)
         return
       }
       // Split v3 cache fixture (summary.msgpack + round-N.msgpack) for the
