@@ -27,6 +27,7 @@ import { createPlaybackStep, emitPlaybackTime, onPlaybackTick } from './playback
 import { createDemoLoader, type ErrorDiagnostic } from './loader/demoLoad'
 import { RecordedCrosshair, MiniRadar, ScoreboardHud, RosterSidebar, Killfeed, RosterPlayer, PovDefuseBar, SpectatorCard } from './hud'
 import { UtilityPanel, TimelineBar, TopBar, ReplayTools } from './ui'
+import { syncRangeVisual } from './ui/RangeSlider'
 import { samplePlayers, samplePlayersInto, motionFrameAt, ensureProjectileModel, ensureBombModel, ensureDefuserModel, makeDefuseKitMesh, resetKitModelLoad } from './scene/worldObjects'
 
 import { equipmentIcon, rosterGun, rosterWeapon, KNIFE_ACTIVE, typeName, kindColor } from './hud/hudShared'
@@ -1273,7 +1274,10 @@ function App() {
   useEffect(()=>{
     const update=(t:number)=>{
       const slider=seekSliderRef.current
-      if(slider&&!slider.matches(':active'))slider.value=String(Math.min(t,roundEnd))
+      if(slider&&!slider.matches(':active')){
+        slider.value=String(Math.min(t,roundEnd))
+        syncRangeVisual(slider,formatClock)
+      }
       const code=timecodeRef.current
       if(code)code.textContent=`${formatClock(t)} / ${formatClock(roundEnd)}`
     }

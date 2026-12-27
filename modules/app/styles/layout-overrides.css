@@ -607,20 +607,6 @@ button,input,select,summary {
   margin: 0;
   transition: opacity .16s ease,transform .16s ease;
 }
-.viewer-column:fullscreen .replay-tools {
-  top: 0;
-  height: 36px;
-  padding: 0 8px;
-  background: rgba(8,13,19,.94);
-  border-bottom: 1px solid #26323d;
-}
-.viewer-column:fullscreen .transport {
-  bottom: 0;
-  height: 52px;
-  padding: 0 10px;
-  background: rgba(8,13,19,.96);
-  border: 1px solid #25313e;
-}
 .viewer-column:fullscreen.top-chrome-hidden .replay-tools {
   opacity: 0;
   transform: translateY(-105%);
@@ -654,30 +640,8 @@ button,input,select,summary {
   overflow-wrap: anywhere;
   pointer-events: none;
 }
-.viewer-column:fullscreen .replay-tools {
-  background: rgba(0,0,0,.7);
-  border: 1px solid rgba(255,255,255,.16);
-  border-radius: 12px;
-  overflow: visible;
-}
-.viewer-column:fullscreen .transport {
-  border-radius: 12px;
-  overflow: visible;
-}
-.viewer-column:fullscreen .replay-tools select,.viewer-column:fullscreen .replay-tools button {
-  border-radius: 0;
-}
 /* Center HUD readings within their dedicated columns. */.spectator-player-card>div:not(.focus-player) {
   align-items: center;
   text-align: center;
 }
-/* Fullscreen bars round only their inward-facing corners. */.viewer-column:fullscreen .replay-tools {
-  background: rgba(0,0,0,.9);
-  border-radius: 0 0 12px 12px;
-}
-.viewer-column:fullscreen .transport {
-  border-radius: 12px 12px 0 0;
-}
-/* Fullscreen chrome uses straight edges; only the controls keep their own shape. */.viewer-column:fullscreen .replay-tools, .viewer-column:fullscreen .transport {
-  border-radius: 0!important;
-}
+

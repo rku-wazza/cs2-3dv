@@ -1,0 +1,328 @@
+/* Theme tokens shared by the app and the boot splash. The default :root is Raycast. */
+
+:root {
+  /* Colors */
+  --ray-primary: #ffffff;
+  --ray-primary-pressed: #e8e8e8;
+  --ray-on-primary: #000000;
+  --ray-ink: #f4f4f6;
+  --ray-body: #cdcdcd;
+  --ray-charcoal: #d3d3d4;
+  --ray-mute: #9c9c9d;
+  --ray-ash: #6a6b6c;
+  --ray-stone: #434345;
+  --ray-on-dark: #ffffff;
+  --ray-on-dark-mute: rgba(255, 255, 255, 0.72);
+  --ray-canvas: #07080a;
+  --ray-surface: #0d0d0d;
+  --ray-surface-elevated: #101111;
+  --ray-surface-card: #121212;
+  --ray-button-fg: #18191a;
+  --ray-hairline: #242728;
+  --ray-hairline-soft: rgba(255, 255, 255, 0.08);
+  --ray-hairline-strong: rgba(255, 255, 255, 0.16);
+  --ray-accent-blue: #57c1ff;
+  --ray-accent-blue-soft: rgba(87, 193, 255, 0.15);
+  --ray-accent-red: #ff6161;
+  --ray-accent-red-soft: rgba(255, 97, 97, 0.15);
+  --ray-accent-green: #59d499;
+  --ray-accent-green-soft: rgba(89, 212, 153, 0.15);
+  --ray-accent-yellow: #ffc533;
+  --ray-accent-yellow-soft: rgba(255, 197, 51, 0.15);
+  --ray-hero-stripe-start: #ff5757;
+  --ray-hero-stripe-end: #a1131a;
+  --ray-key-bg-start: #121212;
+  --ray-key-bg-end: #0d0d0d;
+
+  /* HUD stays dark over the 3D scene in every theme. */
+  --ray-hud-surface: #0d0d0d;
+  --ray-hud-border: #242728;
+  --ray-hud-ink: #f4f4f6;
+  --ray-hud-mute: #9c9c9d;
+
+  /* Radii */
+  --ray-button-radius: var(--ray-radius-md);
+  --ray-radius-xs: 4px;
+  --ray-radius-sm: 6px;
+  --ray-radius-md: 8px;
+  --ray-radius-lg: 10px;
+  --ray-radius-xl: 16px;
+  --ray-radius-full: 9999px;
+
+  /* Spacing */
+  --ray-space-xxs: 2px;
+  --ray-space-xs: 4px;
+  --ray-space-sm: 8px;
+  --ray-space-md: 12px;
+  --ray-space-lg: 16px;
+  --ray-space-xl: 24px;
+  --ray-space-xxl: 32px;
+  --ray-space-section: 96px;
+
+  color-scheme: dark;
+}
+
+:root[data-theme="apple"] {
+  --ray-primary: #0066cc;
+  --ray-primary-pressed: #0055aa;
+  --ray-on-primary: #ffffff;
+  --ray-ink: #1d1d1f;
+  --ray-body: #1d1d1f;
+  --ray-charcoal: #333333;
+  --ray-mute: #7a7a7a;
+  --ray-ash: #86868b;
+  --ray-stone: #b0b0b5;
+  --ray-on-dark: #1d1d1f;
+  --ray-on-dark-mute: rgba(29, 29, 31, 0.65);
+  --ray-canvas: #f5f5f7;
+  --ray-surface: #ffffff;
+  --ray-surface-elevated: #fafafc;
+  --ray-surface-card: #f0f0f2;
+  --ray-button-fg: #e8e8ed;
+  --ray-hairline: #e0e0e0;
+  --ray-hairline-soft: rgba(0, 0, 0, 0.06);
+  --ray-hairline-strong: rgba(0, 0, 0, 0.16);
+  --ray-accent-blue: #0066cc;
+  --ray-accent-blue-soft: rgba(0, 102, 204, 0.12);
+  --ray-accent-red: #d70015;
+  --ray-accent-red-soft: rgba(215, 0, 21, 0.12);
+  --ray-accent-green: #248a3d;
+  --ray-accent-green-soft: rgba(36, 138, 61, 0.12);
+  --ray-accent-yellow: #b25000;
+  --ray-accent-yellow-soft: rgba(178, 80, 0, 0.12);
+  --ray-hero-stripe-start: #ff5757;
+  --ray-hero-stripe-end: #a1131a;
+  --ray-key-bg-start: #ffffff;
+  --ray-key-bg-end: #f5f5f7;
+  --ray-button-radius: var(--ray-radius-full);
+  --ray-radius-xs: 5px;
+  --ray-radius-sm: 8px;
+  --ray-radius-md: 11px;
+  --ray-radius-lg: 18px;
+  --ray-radius-xl: 18px;
+  --ray-radius-full: 9999px;
+  --ray-hud-surface: #272729;
+  --ray-hud-border: rgba(255, 255, 255, 0.16);
+  color-scheme: light;
+}
+
+:root[data-theme="deepseek"] {
+  --ray-primary: #4176e6;
+  --ray-primary-pressed: #3463cc;
+  --ray-on-primary: #ffffff;
+  --ray-ink: #121c31;
+  --ray-body: #1e232c;
+  --ray-charcoal: #1e232c;
+  --ray-mute: #575757;
+  --ray-ash: #81858c;
+  --ray-stone: #a6aab1;
+  --ray-on-dark: #121c31;
+  --ray-on-dark-mute: rgba(18, 28, 49, 0.65);
+  --ray-canvas: #f9f8f8;
+  --ray-surface: #ffffff;
+  --ray-surface-elevated: #ebf2f9;
+  --ray-surface-card: #e9eef7;
+  --ray-button-fg: #c0d0ee;
+  --ray-hairline: #eae9e9;
+  --ray-hairline-soft: rgba(21, 36, 67, 0.06);
+  --ray-hairline-strong: #c3ccd9;
+  --ray-accent-blue: #4176e6;
+  --ray-accent-blue-soft: #c0d0ee;
+  --ray-accent-red: #c94a4a;
+  --ray-accent-red-soft: rgba(201, 74, 74, 0.14);
+  --ray-accent-green: #2f9e6e;
+  --ray-accent-green-soft: rgba(47, 158, 110, 0.15);
+  --ray-accent-yellow: #b07a00;
+  --ray-accent-yellow-soft: rgba(176, 122, 0, 0.15);
+  --ray-hero-stripe-start: #4176e6;
+  --ray-hero-stripe-end: #254163;
+  --ray-key-bg-start: #ffffff;
+  --ray-key-bg-end: #ebf2f9;
+  --ray-button-radius: var(--ray-radius-full);
+  --ray-radius-xs: 4px;
+  --ray-radius-sm: 10px;
+  --ray-radius-md: 12px;
+  --ray-radius-lg: 16px;
+  --ray-radius-xl: 24px;
+  --ray-radius-full: 9999px;
+  --ray-hud-surface: #0f0f0f;
+  --ray-hud-border: rgba(255, 255, 255, 0.16);
+  color-scheme: light;
+}
+
+:root[data-theme="claude"] {
+  --ray-primary: #cc785c;
+  --ray-primary-pressed: #a9583e;
+  --ray-on-primary: #ffffff;
+  --ray-ink: #141413;
+  --ray-body: #3d3d3a;
+  --ray-charcoal: #252523;
+  --ray-mute: #6c6a64;
+  --ray-ash: #8e8b82;
+  --ray-stone: #b4b0a6;
+  --ray-on-dark: #252523;
+  --ray-on-dark-mute: rgba(37, 37, 35, 0.65);
+  --ray-canvas: #faf9f5;
+  --ray-surface: #f5f0e8;
+  --ray-surface-elevated: #efe9de;
+  --ray-surface-card: #e8e0d2;
+  --ray-button-fg: #ddd5c8;
+  --ray-hairline: #e6dfd8;
+  --ray-hairline-soft: #ebe6df;
+  --ray-hairline-strong: rgba(20, 20, 19, 0.18);
+  --ray-accent-blue: #5db8a6;
+  --ray-accent-blue-soft: rgba(93, 184, 166, 0.16);
+  --ray-accent-red: #c64545;
+  --ray-accent-red-soft: rgba(198, 69, 69, 0.14);
+  --ray-accent-green: #5db872;
+  --ray-accent-green-soft: rgba(93, 184, 114, 0.16);
+  --ray-accent-yellow: #d4a017;
+  --ray-accent-yellow-soft: rgba(212, 160, 23, 0.15);
+  --ray-hero-stripe-start: #cc785c;
+  --ray-hero-stripe-end: #a9583e;
+  --ray-key-bg-start: #efe9de;
+  --ray-key-bg-end: #f5f0e8;
+  --ray-button-radius: var(--ray-radius-md);
+  --ray-radius-xs: 4px;
+  --ray-radius-sm: 6px;
+  --ray-radius-md: 8px;
+  --ray-radius-lg: 12px;
+  --ray-radius-xl: 16px;
+  --ray-radius-full: 9999px;
+  --ray-hud-surface: #181715;
+  --ray-hud-border: rgba(250, 249, 245, 0.16);
+  color-scheme: light;
+}
+
+/* Dark variants, using the dark surface/text colors from each design file. --- */
+:root[data-theme="apple"][data-mode="dark"] {
+  --ray-primary: #0066cc;
+  --ray-primary-pressed: #0071e3;
+  --ray-on-primary: #ffffff;
+  --ray-ink: #f5f5f7;
+  --ray-body: #d2d2d7;
+  --ray-charcoal: #e0e0e5;
+  --ray-mute: #a1a1a6;
+  --ray-ash: #7a7a7a;
+  --ray-stone: #5a5a5e;
+  --ray-on-dark: #f5f5f7;
+  --ray-on-dark-mute: rgba(255, 255, 255, 0.72);
+  --ray-canvas: #000000;
+  --ray-surface: #272729;
+  --ray-surface-elevated: #2a2a2c;
+  --ray-surface-card: #333336;
+  --ray-button-fg: #3a3a3c;
+  --ray-hairline: #3a3a3c;
+  --ray-hairline-soft: rgba(255, 255, 255, 0.08);
+  --ray-hairline-strong: rgba(255, 255, 255, 0.24);
+  --ray-accent-blue: #2997ff;
+  --ray-accent-blue-soft: rgba(41, 151, 255, 0.16);
+  --ray-accent-red: #ff453a;
+  --ray-accent-red-soft: rgba(255, 69, 58, 0.15);
+  --ray-accent-green: #30d158;
+  --ray-accent-green-soft: rgba(48, 209, 88, 0.15);
+  --ray-accent-yellow: #ff9f0a;
+  --ray-accent-yellow-soft: rgba(255, 159, 10, 0.15);
+  --ray-hero-stripe-start: #ff5757;
+  --ray-hero-stripe-end: #a1131a;
+  --ray-key-bg-start: #2a2a2c;
+  --ray-key-bg-end: #252527;
+  --ray-button-radius: var(--ray-radius-full);
+  --ray-radius-xs: 5px;
+  --ray-radius-sm: 8px;
+  --ray-radius-md: 11px;
+  --ray-radius-lg: 18px;
+  --ray-radius-xl: 18px;
+  --ray-radius-full: 9999px;
+  --ray-hud-surface: #272729;
+  --ray-hud-border: rgba(255, 255, 255, 0.16);
+  color-scheme: dark;
+}
+
+:root[data-theme="deepseek"][data-mode="dark"] {
+  --ray-primary: #4176e6;
+  --ray-primary-pressed: #3463cc;
+  --ray-on-primary: #ffffff;
+  --ray-ink: #f9f8f8;
+  --ray-body: #d9e2f0;
+  --ray-charcoal: #ffffff;
+  --ray-mute: #9aa0a8;
+  --ray-ash: #858585;
+  --ray-stone: #5c626b;
+  --ray-on-dark: #f9f8f8;
+  --ray-on-dark-mute: rgba(255, 255, 255, 0.65);
+  --ray-canvas: #0a0a0a;
+  --ray-surface: #0f0f0f;
+  --ray-surface-elevated: #1d1d1d;
+  --ray-surface-card: #1e293a;
+  --ray-button-fg: #254163;
+  --ray-hairline: #2a2d33;
+  --ray-hairline-soft: rgba(255, 255, 255, 0.08);
+  --ray-hairline-strong: rgba(255, 255, 255, 0.16);
+  --ray-accent-blue: #4176e6;
+  --ray-accent-blue-soft: #254163;
+  --ray-accent-red: #ff6b6b;
+  --ray-accent-red-soft: rgba(255, 107, 107, 0.15);
+  --ray-accent-green: #4cc38a;
+  --ray-accent-green-soft: rgba(76, 195, 138, 0.15);
+  --ray-accent-yellow: #ffc533;
+  --ray-accent-yellow-soft: rgba(255, 197, 51, 0.15);
+  --ray-hero-stripe-start: #4176e6;
+  --ray-hero-stripe-end: #254163;
+  --ray-key-bg-start: #1d1d1d;
+  --ray-key-bg-end: #0f0f0f;
+  --ray-button-radius: var(--ray-radius-full);
+  --ray-radius-xs: 4px;
+  --ray-radius-sm: 10px;
+  --ray-radius-md: 12px;
+  --ray-radius-lg: 16px;
+  --ray-radius-xl: 24px;
+  --ray-radius-full: 9999px;
+  --ray-hud-surface: #0f0f0f;
+  --ray-hud-border: rgba(255, 255, 255, 0.16);
+  color-scheme: dark;
+}
+
+:root[data-theme="claude"][data-mode="dark"] {
+  --ray-primary: #cc785c;
+  --ray-primary-pressed: #a9583e;
+  --ray-on-primary: #ffffff;
+  --ray-ink: #faf9f5;
+  --ray-body: #e8e0d2;
+  --ray-charcoal: #faf9f5;
+  --ray-mute: #a09d96;
+  --ray-ash: #8e8b82;
+  --ray-stone: #6c6a64;
+  --ray-on-dark: #faf9f5;
+  --ray-on-dark-mute: rgba(250, 249, 245, 0.68);
+  --ray-canvas: #181715;
+  --ray-surface: #1f1e1b;
+  --ray-surface-elevated: #252320;
+  --ray-surface-card: #2d2a26;
+  --ray-button-fg: #3a3732;
+  --ray-hairline: #34312c;
+  --ray-hairline-soft: rgba(250, 249, 245, 0.08);
+  --ray-hairline-strong: rgba(250, 249, 245, 0.22);
+  --ray-accent-blue: #5db8a6;
+  --ray-accent-blue-soft: rgba(93, 184, 166, 0.16);
+  --ray-accent-red: #c64545;
+  --ray-accent-red-soft: rgba(198, 69, 69, 0.2);
+  --ray-accent-green: #5db872;
+  --ray-accent-green-soft: rgba(93, 184, 114, 0.16);
+  --ray-accent-yellow: #e8a55a;
+  --ray-accent-yellow-soft: rgba(232, 165, 90, 0.15);
+  --ray-hero-stripe-start: #cc785c;
+  --ray-hero-stripe-end: #a9583e;
+  --ray-key-bg-start: #252320;
+  --ray-key-bg-end: #1f1e1b;
+  --ray-button-radius: var(--ray-radius-md);
+  --ray-radius-xs: 4px;
+  --ray-radius-sm: 6px;
+  --ray-radius-md: 8px;
+  --ray-radius-lg: 12px;
+  --ray-radius-xl: 16px;
+  --ray-radius-full: 9999px;
+  --ray-hud-surface: #181715;
+  --ray-hud-border: rgba(250, 249, 245, 0.16);
+  color-scheme: dark;
+}

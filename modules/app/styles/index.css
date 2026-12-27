@@ -70,6 +70,7 @@
    styles/roster-cards.css .......... roster card overrides and team colors
    styles/overlays.css .............. bomb fuse, defuse, win banner, killfeed, flatten
    styles/pov-and-final.css ......... POV panel, parse bar, scope, flash, damage band
+   styles/design-system.css ......... DESIGN.md tokens and component overrides
 ==============================================================================*/
 
 @import './base-chrome.css';
@@ -78,6 +79,7 @@
 @import './roster-cards.css';
 @import './overlays.css';
 @import './pov-and-final.css';
+@import './design-system.css';
 
 
 

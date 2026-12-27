@@ -16,3 +16,4 @@ dev-fixtures/
 arms_test/
 # Large local test data (kept on disk, not part of the source)
 assets/*.dem
+DESIGN*.md

@@ -4,7 +4,25 @@
 // no three.js, no demo graph, just the status text driven by Tauri events.
 import React from 'react'
 import { createRoot } from 'react-dom/client'
+import './styles/theme-tokens.css'
 import './splash.css'
+
+// The splash is a separate window on the same origin, so it shares the saved
+// theme and mode values written by TopBar. Apply them before the first render.
+function applySavedTheme() {
+  let theme = 'raycast'
+  let mode = 'dark'
+  try {
+    theme = localStorage.getItem('cs2dv-theme') || theme
+    const savedMode = localStorage.getItem('cs2dv-mode')
+    if (savedMode === 'light' || savedMode === 'dark') mode = savedMode
+    else if (theme !== 'raycast') mode = 'light'
+  } catch { /* storage is unavailable */ }
+  document.documentElement.dataset.theme = theme
+  document.documentElement.dataset.mode = mode
+}
+
+applySavedTheme()
 
 function Splash() {
   const ref = React.useRef<HTMLDivElement>(null)

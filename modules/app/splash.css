@@ -1,9 +1,9 @@
 /* Boot splash window (index.html#splash in its own frameless Tauri window).
    Text only — the load finishes in a few seconds, a progress bar would
    barely be seen and read as frozen. */
-html,body{margin:0;height:100%;background:#0b1016;font-family:Segoe UI,Arial,sans-serif;overflow:hidden}
-.splash{position:fixed;inset:0;display:grid;place-items:center}
-.splash-status{color:#52ddbc;font-size:15px;letter-spacing:.06em;animation:splashPulse 1.6s ease-in-out infinite}
+html,body{margin:0;height:100%;background:transparent;color:var(--ray-ink);font-family:Inter,"Inter Fallback",system-ui,"Segoe UI",Arial,sans-serif;font-feature-settings:"calt" 1,"kern" 1,"liga" 1,"ss03" 1;overflow:hidden}
+.splash{position:fixed;inset:0;display:grid;place-items:center;box-sizing:border-box;background:var(--ray-canvas);border:1px solid var(--ray-hairline);border-radius:16px;overflow:hidden}
+.splash-status{color:var(--ray-ink);font-size:15px;font-weight:500;letter-spacing:.02em;animation:splashPulse 1.6s ease-in-out infinite}
 /* The dot area keeps a fixed width so animating dots never re-center
    (shift) the status text; only the dots themselves move. */
 .splash-status::after{content:'';display:inline-block;width:1.5em;text-align:left;animation:splashDots 1.2s steps(4,end) infinite}

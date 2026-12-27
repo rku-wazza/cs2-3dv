@@ -704,6 +704,7 @@ fn main() {
             let _splash = WebviewWindowBuilder::new(app, "splash", splash_url)
                 .title("CS2 Demo Viewer")
                 .decorations(false)
+                .transparent(true)
                 .always_on_top(true)
                 .resizable(false)
                 .skip_taskbar(true)
